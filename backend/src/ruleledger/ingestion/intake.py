@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from uuid import uuid4
 
-from ruleledger.ingestion.blocks import MAX_PAYLOAD, ParseReviewRequired, parse_text
+from ruleledger.ingestion.blocks import MAX_PAYLOAD, ParseReviewRequired
+from ruleledger.ingestion.documents import parse_document
 
 
 class IntakeRejected(ValueError):
@@ -111,7 +112,7 @@ def process_one(connection, organization_id: str) -> bool:
     if lease is None:
         return False
     try:
-        blocks = parse_text(lease.payload,lease.media_type)
+        blocks = parse_document(lease.payload,lease.media_type)
     except ParseReviewRequired:
         return finish_job(connection,lease,failure='review_required')
     except Exception:
