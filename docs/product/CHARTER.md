@@ -1,0 +1,7 @@
+# Ruleledger product charter
+
+An enterprise's authoritative operational knowledge layer: answer which rule applies today or at an earlier date, identify its provenance and exceptions, and route unsupported or disputed knowledge to owners. Capture information continuously from approved business sources, including documents, selected communication channels and authorized transcripts. Favor a unified, department-aware system with governed shared policies, not unrestricted search. Every important change is controlled by a configured authority and auditable human oversight.
+
+Initial wedge: finance/shared-services operations; accessible college departments are an alternative design partner for cross-domain validation. No claim of proven demand or buyer commitment. Research confirms strong incumbent alternatives. Differentiate through fact-level time, applicability, verified answers and change propagation; compare against existing tools in real workflows.
+
+Release sequence: secure generic foundation; approved AWS and AI gateway; connector framework; one repository and employee assistant; controlled pilot; cost and scale validation. Avoid broad integration work before a design partner establishes actual requirements. Existing project reports and planning reference files remain in the parent workspace. Commercial reuse permission from collaborator has been confirmed by founder; third-party licenses and source-data permissions still require review.

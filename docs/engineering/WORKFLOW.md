@@ -1,0 +1,7 @@
+# Engineering workflow and release gates
+
+One independent private repository, main branch as protected integration baseline, short-lived feature branches. No long-running enterprise branch needed because the legacy MVP is a separate repository. First commit contains only bootstrap and reviewed planning. Enable required pull-request checks and protected main when repository permissions allow; do not claim settings are enabled until verified. Use release tags after tested milestones.
+
+Default CI starts with bootstrap tests. Expand to lint/type checks, deterministic unit, database integration, multi-tenant authorization, connector fixtures, frontend build and evaluation as components land. Pin and review dependencies, generate SBOM, scan dependencies/secrets/images and document license decisions. Store no runtime credentials in source control. Document architecture choices in ADRs. Releases require evidence tied to commit and version, review and rollback plan. No silent production migrations.
+
+M0 gate: private repository, clean tracked files, planning references, approved product scope. M1 gate: generic secure domain and synthetic acceptance. M2: reproducible AWS staging, model quality/cost and storage. M3: one connector and employee interface. M4: owner-reviewed pilot, measured performance and business outcome. No confidential customer data before explicit security and contractual gates.

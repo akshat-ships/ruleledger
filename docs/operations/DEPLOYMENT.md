@@ -1,0 +1,5 @@
+# Deployment plan (not active)
+
+Local development with synthetic data, separate AWS staging, then dedicated customer deployment. Reference architecture: ECS Fargate web/API/workers, RDS PostgreSQL/pgvector, private S3, Bedrock approved model policy, IAM, KMS, Secrets Manager, CloudWatch and EventBridge. Use Terraform and versioned immutable image artifacts. Independent authorization, retention and regional policy required. No customer resources or spending approved yet.
+
+Future release pipeline: test and evaluate isolated fixtures; dependency and image review; build and publish artifacts; deploy staging with short-lived workload credentials; verify migration and smoke tests; authorized release approval; production migration task and rolling deployment; observe, rollback application when appropriate and restore data only through approved recovery procedure. Define customer-specific availability and recovery commitments after tests. Current CI performs bootstrap checks only; no active deployment workflow, cloud role or production secrets exist.
