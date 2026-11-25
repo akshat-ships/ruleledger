@@ -96,12 +96,19 @@ class PublicationTests(unittest.TestCase):
         from ruleledger.ingestion.intake import process_one
         self.assertTrue(self._register_ingestion())
         self.assertTrue(self._register_ingestion(revision_id='rev-2'))
-        self.assertTrue(self._register_ingestion(source_id='binary',origin_uri='synthetic:binary',media_type='application/pdf',payload=b'%PDF'))
+        self.assertTrue(self._register_ingestion(source_id='binary',origin_uri='synthetic:binary',media_type='application/octet-stream',payload=b'unsupported'))
         for _ in range(3):
             self.assertTrue(process_one(self.db,'a'))
         self.assertEqual(self.db.execute("SELECT count(*) FROM ingestion_jobs WHERE status='parsed'").fetchone()[0],2)
         self.assertEqual(self.db.execute("SELECT status FROM ingestion_jobs WHERE source_id='binary'").fetchone()[0],'needs_review')
         self.assertEqual(self.db.execute("SELECT count(*) FROM canonical_blocks WHERE source_id='binary'").fetchone()[0],0)
+
+    def test_csv_worker_stores_table_rows(self):
+        from ruleledger.ingestion.intake import process_one
+        self._register_ingestion(media_type='text/csv',payload=b'Rule,Value\nDeadline,30 November')
+        self.assertTrue(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute("SELECT kind,locator FROM canonical_blocks ORDER BY ordinal").fetchall(),
+                         [('table_row','row:1'),('table_row','row:2')])
 
     def test_ingestion_expired_lease_is_fenced(self):
         from ruleledger.ingestion.blocks import parse_text

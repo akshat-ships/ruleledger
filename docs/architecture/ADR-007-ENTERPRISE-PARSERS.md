@@ -1,0 +1,7 @@
+# ADR-007 — Native enterprise document parsers
+
+Proposed internal synthetic-data slice. Extend the canonical block interface to plain text, Markdown, CSV, DOCX, XLSX, PPTX and text-layer PDF. Adapt legacy Office parser concepts but keep explicit source locators (paragraph, table row, sheet and cell, slide/shape and page). Spreadsheet formulas are preserved as formula text, never executed. Keep originals, no automatic fact publication. Unsupported or unreadable inputs, empty PDF pages requiring OCR, encrypted PDFs and out-of-limit inputs go to review.
+
+Use python-docx, openpyxl, python-pptx and pypdf with pinned top-level versions. The previous PyMuPDF dependency offers AGPL/commercial licensing; choose BSD-licensed pypdf for the initial commercial product path, then benchmark layout fidelity before adoption. Review transitive licenses and lock dependencies before release. References: https://pypi.org/project/pypdf/ and https://pymupdf.readthedocs.io/en/latest/about.html .
+
+Limits: 1 MiB synthetic upload, bounded Office expanded package size/entry count and cell/page/block counts. These checks are not a sandbox or malware scanner; actual user uploads require isolated worker resource/time budgets, file-type validation, malware review and S3. Current native parsers do not prove format-invariant extraction, preserve all embedded objects, handle scans, notes, legacy Office binaries, HTML/email or media; these remain review/implementation gates. No actual customer data or external model calls.
