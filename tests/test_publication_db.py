@@ -71,6 +71,24 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             self._publish('c2')
 
+    def test_organization_row_security_for_non_owner(self):
+        from psycopg import sql
+        role = 'ruleledger_read_' + uuid4().hex
+        role_ident = sql.Identifier(role)
+        self.db.execute(sql.SQL('CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS').format(role_ident))
+        try:
+            self.db.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(self.schema), role_ident))
+            self.db.execute(sql.SQL('GRANT SELECT ON principals TO {}').format(role_ident))
+            with self.db.transaction():
+                self.db.execute(sql.SQL('SET LOCAL ROLE {}').format(role_ident))
+                self.assertTrue(self.db.execute("SELECT row_security_active('principals')").fetchone()[0])
+                self.db.execute("SELECT set_config('ruleledger.organization_id','a',true)")
+                self.assertEqual(self.db.execute('SELECT DISTINCT organization_id FROM principals').fetchall(), [('a',)])
+        finally:
+            self.db.execute(sql.SQL('REVOKE SELECT ON principals FROM {}').format(role_ident))
+            self.db.execute(sql.SQL('REVOKE USAGE ON SCHEMA {} FROM {}').format(sql.Identifier(self.schema), role_ident))
+            self.db.execute(sql.SQL('DROP ROLE {}').format(role_ident))
+
     def test_reviewer_requires_current_evidence_grant(self):
         digest = review_candidate(self.db, organization_id='a', workspace_id='admissions',
                                   candidate_id='c1', reviewer_id='owner')[2]
