@@ -1,0 +1,7 @@
+# ADR-011 — Hybrid claim retrieval
+
+Proposed internal synthetic slice. Store model-specific embeddings of published claim versions in PostgreSQL pgvector, with statement digests to exclude stale index entries. Use 1,024 dimensions for the first Titan V2-compatible contract; invalid/non-finite/zero vectors are rejected. Exact cosine search shares the existing temporal, applicability and current evidence authorization predicate. Indexing checks authorized evidence before and after embedding, and inference is outside a database transaction. The reader must use a fresh READ COMMITTED context; RRF combines bounded lexical and vector candidates, then exact lookup rechecks versions and citations before returning.
+
+No ANN quality claim or calibrated similarity threshold; exact search first to evaluate recall and permission behavior. No live model requests; fixture embeddings verify mechanics only, not semantic accuracy. Bedrock client is opt-in and injected; endpoint and retention policy are separate deployment gates. The vector table has an organization RLS policy, but existing API remains lexical-only and does not require vector grants. Worker role isolation, cost metering, indexing queue, production vector index tuning, semantic reranker and independent retrieval evaluation remain pending.
+
+References: https://github.com/pgvector/pgvector and https://docs.aws.amazon.com/bedrock/latest/userguide/titan-embedding-models.html .

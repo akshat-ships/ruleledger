@@ -94,6 +94,28 @@ class PublicationTests(unittest.TestCase):
         self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
         self.assertEqual(search_claims(self.db,**args),[])
 
+    def test_hybrid_index_search_and_revocation(self):
+        from datetime import UTC,datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.hybrid import index_claim,search_vectors,hybrid_search
+        from test_hybrid import FixtureEmbedding,basis
+        self._publish()
+        known=self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        model=FixtureEmbedding()
+        self.assertTrue(index_claim(self.db,model=model,claim_id='deadline',**scope))
+        self.assertTrue(index_claim(self.db,model=model,claim_id='deadline',**scope))
+        self.assertEqual(model.calls,1)
+        hits=search_vectors(self.db,model_id=model.model_id,query_vector=basis(0),**scope)
+        self.assertEqual(hits[0]['claim_id'],'deadline')
+        self.assertEqual(search_vectors(self.db,model_id='different-model',query_vector=basis(0),**scope),[])
+        self.assertEqual(search_vectors(self.db,model_id=model.model_id,query_vector=basis(1),**scope),[])
+        self.assertEqual(hybrid_search(self.db,question='submission cutoff',query_vector=basis(0),model_id=model.model_id,**scope)[0]['claim_id'],'deadline')
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(hybrid_search(self.db,question='deadline',query_vector=basis(0),model_id=model.model_id,**scope),[])
+        self.assertFalse(index_claim(self.db,model=model,claim_id='deadline',**scope))
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
