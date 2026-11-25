@@ -71,6 +71,36 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             self._publish('c2')
 
+    def test_catalog_and_authority_conflict_inspection(self):
+        from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
+        from ruleledger.ingestion.extraction import ExtractionRejected
+        args = dict(organization_id='a',workspace_id='admissions',owner_id='owner',topic='Admissions',label='Application deadline',applicability={})
+        claim = register_catalog_claim(self.db,**args)
+        self.assertEqual(register_catalog_claim(self.db,**{**args,'label':'APPLICATION-DEADLINE'}),claim)
+        self.assertNotEqual(register_catalog_claim(self.db,**{**args,'applicability':{'program':'graduate'}}),claim)
+        with self.assertRaises(ExtractionRejected):
+            register_catalog_claim(self.db,**{**args,'owner_id':'employee'})
+        self.db.execute('UPDATE candidates SET claim_id=%s WHERE id=%s',(claim,'c1'))
+        self._publish()
+        self._candidate('c2')
+        self.db.execute("UPDATE candidates SET claim_id=%s,statement='deadline is December 5' WHERE id='c2'",(claim,))
+        set_source_authority(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',source_id='policy',revision_id='v1',rank=10,rationale='Approved institutional policy')
+        preview = inspect_candidate_conflicts(self.db,organization_id='a',workspace_id='admissions',candidate_id='c2',reviewer_id='owner')
+        self.assertEqual(preview['overlaps'][0]['relation'],'unclear')
+        self.assertEqual(preview['source_ranks'],[('policy',10)])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],1)
+
+    def test_conflict_comparison_requires_prior_evidence_access(self):
+        from ruleledger.persistence.catalog import inspect_candidate_conflicts
+        self._publish()
+        self._candidate('c2')
+        self.db.execute("INSERT INTO source_revisions VALUES ('a','policy','v2',repeat('c',64),now())")
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','policy','v2','owner',now()+interval '1 day',NULL)")
+        self.db.execute("UPDATE candidate_evidence SET revision_id='v2' WHERE candidate_id='c2'")
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='owner' AND revision_id='v1'")
+        with self.assertRaises(PublicationRejected):
+            inspect_candidate_conflicts(self.db,organization_id='a',workspace_id='admissions',candidate_id='c2',reviewer_id='owner')
+
     def _register_ingestion(self, **overrides):
         from ruleledger.ingestion.intake import register_revision
         args = dict(organization_id='a',workspace_id='admissions',source_id='new-policy',
@@ -99,6 +129,7 @@ class PublicationTests(unittest.TestCase):
         from ruleledger.ingestion.extraction import ExtractionRejected
         from ruleledger.persistence.authorization import IdentityReference
         from ruleledger.persistence.knowledge_read import read_claim
+        from ruleledger.persistence.catalog import register_catalog_claim, mapping_hints
         from test_extraction import FixtureModel
         self._register_ingestion()
         process_one(self.db,'a')
@@ -115,16 +146,19 @@ class PublicationTests(unittest.TestCase):
         proposal = self.db.execute('SELECT id,effective_date_hint FROM extraction_proposals').fetchone()
         self.assertIsNone(proposal[1])
         self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        claim_id = register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',
+            topic='Admissions',label='Deadline',applicability={})
         candidate = stage_candidate(self.db,organization_id='a',workspace_id='admissions',proposal_id=proposal[0],
-            owner_id='owner',claim_id='deadline',confirmed_statement='Deadline is November 30.',valid_from=datetime(2026,11,1,tzinfo=UTC))
+            owner_id='owner',claim_id=claim_id,confirmed_statement='Deadline is November 30.',valid_from=datetime(2026,11,1,tzinfo=UTC))
         with self.assertRaises(PublicationRejected):
             self._publish(candidate,reviewer_id='owner')
         publication = self._publish(candidate,reviewer_id='submitter')
         known = self.db.execute('SELECT recorded_at FROM publications WHERE id=%s',(publication,)).fetchone()[0]
         answer = read_claim(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
-            claim_id='deadline',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+            claim_id=claim_id,valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
         self.assertEqual(answer['statement'],'Deadline is November 30.')
         self.assertEqual(answer['evidence'][0]['locator'],'line:3')
+        self.assertEqual(mapping_hints(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',proposal_id=proposal[0])[0].claim_id,claim_id)
 
     def test_ingestion_distinct_revisions_and_unsupported_format(self):
         from ruleledger.ingestion.intake import process_one
