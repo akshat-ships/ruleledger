@@ -9,6 +9,7 @@ import json
 from uuid import uuid4
 
 from ruleledger.domain.temporal import utc_instant
+from ruleledger.persistence.authorization import evidence_accessible
 
 
 class PublicationRejected(ValueError):
@@ -37,6 +38,8 @@ def _review_snapshot(cur, scope, candidate_id, reviewer_id):
     evidence = cur.fetchall()
     if not evidence:
         raise PublicationRejected("Evidence required")
+    if not evidence_accessible(cur, scope[0], reviewer_id, evidence):
+        raise PublicationRejected("Review evidence unavailable")
     claim_id, statement, start, end, submitter, target = candidate
     payload = [*scope, candidate_id, reviewer_id, claim_id, statement,
                utc_instant(start).isoformat(), utc_instant(end).isoformat() if end else None,
@@ -101,8 +104,8 @@ def publish_candidate(connection, *, organization_id: str, workspace_id: str,
             cur.execute("""SELECT source_id,revision_id,locator FROM version_evidence
                 WHERE organization_id=%s AND workspace_id=%s AND version_id=%s FOR SHARE""", (*scope,target))
             old_evidence = cur.fetchall()
-            if not old_evidence:
-                raise PublicationRejected("Replacement target has no evidence")
+            if not evidence_accessible(cur, scope[0], reviewer_id, old_evidence):
+                raise PublicationRejected("Replacement evidence unavailable")
         publication_id = str(uuid4())
         cur.execute("SELECT clock_timestamp()")
         recorded_at = cur.fetchone()[0]

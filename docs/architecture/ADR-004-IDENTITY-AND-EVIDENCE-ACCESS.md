@@ -1,0 +1,5 @@
+# ADR-004 — Identity and evidence access foundation
+
+Proposed internal slice. A principal maps from an issuer/subject pair scoped to an organization. A read requires an active mapping, principal and workspace membership, exact temporal/applicability match and current, explicit access grants for every evidence revision. A missing or expired grant denies the entire result; historical queries never use historical permissions. Review/publication also require current evidence grants, including the previous version's evidence for a correction. Source workspace assignment alone is not permission. No application roles inherit source access by default.
+
+The identity reference must originate from future trusted server-side token validation. No OIDC/SAML token verification, connector ACL synchronization, groups, RLS, runtime DB role restrictions, external API or asynchronous recheck is implemented yet. Direct grant administration is fixture-only. No production data before those gates. Test synthetic organizations, workspace boundaries, unknown principals, missing/expired/revoked grants, multiple evidence sources and reviewer access in isolated PostgreSQL CI.
