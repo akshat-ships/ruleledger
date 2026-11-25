@@ -9,7 +9,7 @@ from pathlib import Path
 import unittest
 from uuid import uuid4
 
-from ruleledger.persistence.publication import PublicationRejected, publish_candidate
+from ruleledger.persistence.publication import PublicationRejected, publish_candidate, review_candidate
 
 
 @unittest.skipUnless(os.environ.get("RULELEDGER_TEST_DATABASE_URL"), "isolated PostgreSQL not configured")
@@ -24,8 +24,9 @@ class PublicationTests(unittest.TestCase):
         self.db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
         self.addCleanup(self.db.execute, sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema)))
         self.db.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self.schema)))
-        migration = Path(__file__).resolve().parents[1] / "backend/migrations/0001_foundation.sql"
-        self.db.execute(migration.read_text())
+        migrations = Path(__file__).resolve().parents[1] / "backend/migrations"
+        for migration in sorted(migrations.glob("*.sql")):
+            self.db.execute(migration.read_text())
         self.db.execute("INSERT INTO organizations VALUES ('a','A'),('b','B')")
         self.db.execute("INSERT INTO workspaces VALUES ('a','admissions','Admissions'),('a','finance','Finance'),('b','admissions','Admissions')")
         self.db.execute("INSERT INTO principals VALUES ('a','submitter',true),('a','owner',true),('a','employee',true),('b','owner',true)")
@@ -37,14 +38,16 @@ class PublicationTests(unittest.TestCase):
         self._candidate('c1')
 
     def _candidate(self, candidate_id, evidence=True):
-        self.db.execute("""INSERT INTO candidates VALUES ('a','admissions',%s,'deadline','deadline is November 30',
+        self.db.execute("""INSERT INTO candidates (organization_id,workspace_id,id,claim_id,statement,valid_from,valid_to,submitted_by,submitted_at) VALUES ('a','admissions',%s,'deadline','deadline is November 30',
                         '2026-11-01T00:00:00Z',NULL,'submitter',now())""", (candidate_id,))
         if evidence:
             self.db.execute("INSERT INTO candidate_evidence VALUES ('a','admissions',%s,'policy','v1','section 2')", (candidate_id,))
 
-    def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a'):
-        return publish_candidate(self.db, organization_id=organization_id, workspace_id=workspace_id,
-                                 candidate_id=candidate_id, reviewer_id=reviewer_id)
+    def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
+        args = dict(organization_id=organization_id, workspace_id=workspace_id,
+                    candidate_id=candidate_id, reviewer_id=reviewer_id)
+        digest = digest or review_candidate(self.db, **args)[2]
+        return publish_candidate(self.db, **args, reviewed_digest=digest)
 
     def test_published_evidence_and_idempotency(self):
         publication = self._publish()
@@ -74,3 +77,50 @@ class PublicationTests(unittest.TestCase):
             self._publish('c2')
         self.assertEqual(self.db.execute("SELECT count(*) FROM publications").fetchone()[0], 1)
         self.assertEqual(self.db.execute("SELECT count(*) FROM version_evidence").fetchone()[0], 1)
+
+    def test_stale_review(self):
+        digest = review_candidate(self.db, organization_id='a', workspace_id='admissions',
+                                  candidate_id='c1', reviewer_id='owner')[2]
+        self.db.execute("UPDATE candidates SET statement='changed' WHERE organization_id='a' AND id='c1'")
+        with self.assertRaises(PublicationRejected):
+            self._publish(digest=digest)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM publications").fetchone()[0], 0)
+
+    def test_future_supersession(self):
+        self._publish()
+        old_id = self.db.execute("SELECT id FROM claim_versions").fetchone()[0]
+        self._candidate('c2')
+        self.db.execute("""UPDATE candidates SET statement='next rule', valid_from='2026-12-01T00:00:00Z',
+                        replaces_version_id=%s WHERE id='c2'""", (old_id,))
+        self._publish('c2')
+        rows = self.db.execute("""SELECT statement,valid_to FROM claim_versions WHERE retracted_at IS NULL
+            ORDER BY valid_from""").fetchall()
+        self.assertEqual([r[0] for r in rows], ['deadline is November 30', 'next rule'])
+        self.assertEqual(rows[0][1].isoformat(), '2026-12-01T00:00:00+00:00')
+        self.assertIsNone(rows[1][1])
+
+    def test_retroactive_replacement_preserves_history(self):
+        self._publish()
+        old_id, old_recorded = self.db.execute("SELECT id, recorded_at FROM claim_versions").fetchone()
+        self._candidate('c2')
+        self.db.execute("""UPDATE candidates SET statement='revised deadline', valid_from='2026-11-10T00:00:00Z',
+                        valid_to='2026-11-20T00:00:00Z', replaces_version_id=%s WHERE id='c2'""", (old_id,))
+        publication = self._publish('c2')
+        self.assertEqual(self._publish('c2'), publication)
+        new_recorded = self.db.execute("SELECT recorded_at FROM publications WHERE id=%s", (publication,)).fetchone()[0]
+        def statement_at(day, known):
+            return self.db.execute("""SELECT statement FROM claim_versions WHERE organization_id='a'
+                AND workspace_id='admissions' AND claim_id='deadline'
+                AND tstzrange(valid_from,valid_to,'[)') @> %s::timestamptz
+                AND tstzrange(recorded_at,retracted_at,'[)') @> %s::timestamptz""",
+                (f'2026-11-{day:02d}T00:00:00Z', known)).fetchone()[0]
+        self.assertEqual(statement_at(15, old_recorded), 'deadline is November 30')
+        self.assertEqual(statement_at(15, new_recorded), 'revised deadline')
+        self.assertEqual(statement_at(5, new_recorded), 'deadline is November 30')
+        self.assertEqual(statement_at(20, new_recorded), 'deadline is November 30')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM claim_versions WHERE predecessor_version_id=%s", (old_id,)).fetchone()[0], 3)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM version_evidence").fetchone()[0], 4)
+        self._candidate('c3')
+        self.db.execute("UPDATE candidates SET replaces_version_id=%s WHERE id='c3'", (old_id,))
+        with self.assertRaises(PublicationRejected):
+            self._publish('c3')
