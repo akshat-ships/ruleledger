@@ -1,0 +1,9 @@
+[project]
+name = "ruleledger"
+version = "0.1.0"
+description = "Enterprise operational knowledge infrastructure"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+# Domain foundation is deliberately dependency-free. Packaging and external
+# dependencies will be locked when the service/persistence adapters land.

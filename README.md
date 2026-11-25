@@ -20,7 +20,7 @@ Pre-commercial engineering bootstrap. The legacy enterprise-knowledge-engine MVP
 
 ## Getting started
 
-Use Python 3.12 for initial repository checks: `python3 -m unittest discover -s tests -v`. No database, model API or cloud resource is needed for these checks. Application setup will be documented when the first vertical slice is implemented.
+Use Python 3.12. From the repository root, run `PYTHONPATH=backend/src python3.12 -m unittest discover -s tests -v`. No database, model API or cloud resource is needed. The first backend package defines immutable dual-clock intervals and published-claim/evidence contracts. It is not an API or authorization system; the service and persistence adapters remain future milestones.
 
 Read [product charter](docs/product/CHARTER.md), [migration assessment](docs/architecture/MIGRATION_ASSESSMENT.md), [engineering workflow](docs/engineering/WORKFLOW.md), and [deployment plan](docs/operations/DEPLOYMENT.md) before making changes.
 
