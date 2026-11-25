@@ -71,6 +71,59 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             self._publish('c2')
 
+    def _register_ingestion(self, **overrides):
+        from ruleledger.ingestion.intake import register_revision
+        args = dict(organization_id='a',workspace_id='admissions',source_id='new-policy',
+                    origin_uri='synthetic:new-policy',revision_id='rev-1',media_type='text/markdown',
+                    payload=b'# Policy\n\nDeadline is November 30.')
+        return register_revision(self.db, **{**args,**overrides})
+
+    def test_ingestion_idempotency_and_parse(self):
+        from ruleledger.ingestion.intake import IntakeRejected, claim_job, process_one
+        self.assertTrue(self._register_ingestion())
+        self.assertFalse(self._register_ingestion())
+        with self.assertRaises(IntakeRejected):
+            self._register_ingestion(payload=b'Different content')
+        self.assertIsNone(claim_job(self.db,'b'))
+        self.assertTrue(process_one(self.db,'a'))
+        self.assertFalse(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('parsed',1))
+        self.assertEqual(self.db.execute('SELECT locator FROM canonical_blocks ORDER BY ordinal').fetchall(),[('line:1',),('line:3',)])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM revision_access_grants WHERE source_id='new-policy'").fetchone()[0],0)
+
+    def test_ingestion_distinct_revisions_and_unsupported_format(self):
+        from ruleledger.ingestion.intake import process_one
+        self.assertTrue(self._register_ingestion())
+        self.assertTrue(self._register_ingestion(revision_id='rev-2'))
+        self.assertTrue(self._register_ingestion(source_id='binary',origin_uri='synthetic:binary',media_type='application/pdf',payload=b'%PDF'))
+        for _ in range(3):
+            self.assertTrue(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM ingestion_jobs WHERE status='parsed'").fetchone()[0],2)
+        self.assertEqual(self.db.execute("SELECT status FROM ingestion_jobs WHERE source_id='binary'").fetchone()[0],'needs_review')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM canonical_blocks WHERE source_id='binary'").fetchone()[0],0)
+
+    def test_ingestion_expired_lease_is_fenced(self):
+        from ruleledger.ingestion.blocks import parse_text
+        from ruleledger.ingestion.intake import claim_job, finish_job
+        self._register_ingestion()
+        first = claim_job(self.db,'a')
+        self.db.execute("UPDATE ingestion_jobs SET lease_until=now()-interval '1 second'")
+        second = claim_job(self.db,'a')
+        self.assertNotEqual(first.token,second.token)
+        self.assertFalse(finish_job(self.db,first,blocks=parse_text(first.payload,first.media_type)))
+        self.assertTrue(finish_job(self.db,second,blocks=parse_text(second.payload,second.media_type)))
+        self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('parsed',2))
+
+    def test_ingestion_exhausted_lease_is_terminal(self):
+        from ruleledger.ingestion.intake import claim_job
+        self._register_ingestion()
+        for _ in range(3):
+            self.assertIsNotNone(claim_job(self.db,'a'))
+            self.db.execute("UPDATE ingestion_jobs SET lease_until=now()-interval '1 second'")
+        self.assertIsNone(claim_job(self.db,'a'))
+        self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('failed',3))
+
     def test_organization_row_security_for_non_owner(self):
         from psycopg import sql
         role = 'ruleledger_read_' + uuid4().hex
