@@ -1,0 +1,90 @@
+"""Internal proposal persistence; model calls outside database transactions."""
+
+from hashlib import sha256
+from uuid import uuid4
+
+from ruleledger.domain.temporal import Interval
+from ruleledger.ingestion.blocks import Block
+from ruleledger.ingestion.extraction import PROMPT_VERSION, ExtractionRejected, extract_proposals, model_input
+from ruleledger.persistence.authorization import evidence_accessible
+
+
+def _membership(cur,scope,actor,owner=False):
+    cur.execute("""SELECT m.role FROM workspace_memberships m JOIN principals p
+        ON p.organization_id=m.organization_id AND p.id=m.principal_id
+        WHERE m.organization_id=%s AND m.workspace_id=%s AND m.principal_id=%s AND m.active AND p.active
+        FOR SHARE OF m,p""", (*scope,actor))
+    row = cur.fetchone()
+    if row is None or (owner and row[0]!='owner'):
+        raise ExtractionRejected('Workspace action unavailable')
+
+
+def _blocks(cur,scope,source_id,revision_id,actor):
+    _membership(cur,scope,actor)
+    cur.execute("""SELECT 1 FROM workspace_sources WHERE organization_id=%s AND workspace_id=%s AND source_id=%s FOR SHARE""", (*scope,source_id))
+    if cur.fetchone() is None or not evidence_accessible(cur,scope[0],actor,[(source_id,revision_id,'')]):
+        raise ExtractionRejected('Source evidence unavailable')
+    cur.execute("""SELECT ordinal,kind,locator,content FROM canonical_blocks b WHERE organization_id=%s AND source_id=%s AND revision_id=%s
+        AND EXISTS (SELECT 1 FROM ingestion_jobs j WHERE j.organization_id=b.organization_id AND j.source_id=b.source_id AND j.revision_id=b.revision_id AND j.status='parsed')
+        ORDER BY ordinal FOR SHARE""", (scope[0],source_id,revision_id))
+    return tuple(Block(*row) for row in cur.fetchall())
+
+
+def extract_revision(connection, *, organization_id,workspace_id,source_id,revision_id,actor_id,model):
+    """Synthetic internal flow: validate input grants, call approved model, recheck and persist."""
+    if not connection.autocommit or connection.info.transaction_status.name != 'IDLE':
+        raise ExtractionRejected('Extraction requires a fresh autocommit connection')
+    scope = (organization_id,workspace_id)
+    with connection.transaction(),connection.cursor() as cur:
+        blocks = _blocks(cur,scope,source_id,revision_id,actor_id)
+        digest = sha256(model_input(blocks).encode()).hexdigest()
+        key = (*scope,source_id,revision_id,model.model_id,PROMPT_VERSION,digest)
+        cur.execute("""SELECT id FROM extraction_runs WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
+            AND model_id=%s AND prompt_version=%s AND input_digest=%s""",key)
+        existing = cur.fetchone()
+        if existing:
+            return existing[0]
+    proposals = extract_proposals(model,blocks)
+    with connection.transaction(),connection.cursor() as cur:
+        if _blocks(cur,scope,source_id,revision_id,actor_id)!=blocks:
+            raise ExtractionRejected('Evidence changed; retry extraction')
+        run_id = str(uuid4())
+        cur.execute("""INSERT INTO extraction_runs (organization_id,workspace_id,source_id,revision_id,model_id,prompt_version,input_digest,id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",(*key,run_id))
+        if cur.fetchone() is None:
+            cur.execute("""SELECT id FROM extraction_runs WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
+                AND model_id=%s AND prompt_version=%s AND input_digest=%s""",key)
+            return cur.fetchone()[0]
+        for proposal in proposals:
+            cur.execute("""INSERT INTO extraction_proposals (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,quote,effective_date_hint)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,str(uuid4()),run_id,source_id,revision_id,
+                proposal.locator,proposal.kind,proposal.statement,proposal.quote,proposal.effective_date_hint))
+        return run_id
+
+
+def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owner_id,claim_id,
+                    confirmed_statement,valid_from,valid_to=None,replaces_version_id=None):
+    """Owner explicitly maps a proposal to a stable claim and dates; independent review follows."""
+    validity = Interval(valid_from,valid_to)
+    if not isinstance(confirmed_statement,str) or not confirmed_statement.strip():
+        raise ExtractionRejected('Confirmed statement required')
+    scope = (organization_id,workspace_id)
+    with connection.transaction(),connection.cursor() as cur:
+        _membership(cur,scope,owner_id,owner=True)
+        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id FROM extraction_proposals
+            WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR UPDATE""",(*scope,proposal_id))
+        row = cur.fetchone()
+        if row is None or row[4] is not None or not evidence_accessible(cur,scope[0],owner_id,[row[:3]]):
+            raise ExtractionRejected('Proposal unavailable')
+        source_id,revision_id,locator,quote,_ = row
+        cur.execute("""SELECT content FROM canonical_blocks WHERE organization_id=%s AND source_id=%s AND revision_id=%s AND locator=%s FOR SHARE""",(scope[0],source_id,revision_id,locator))
+        content = cur.fetchone()
+        if content is None or quote not in content[0]:
+            raise ExtractionRejected('Evidence changed')
+        candidate_id = str(uuid4())
+        cur.execute("""INSERT INTO candidates (organization_id,workspace_id,id,claim_id,statement,valid_from,valid_to,submitted_by,submitted_at,replaces_version_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s)""",(*scope,candidate_id,claim_id,confirmed_statement,
+            validity.start,validity.end,owner_id,replaces_version_id))
+        cur.execute('INSERT INTO candidate_evidence VALUES (%s,%s,%s,%s,%s,%s)',(*scope,candidate_id,source_id,revision_id,locator))
+        cur.execute('UPDATE extraction_proposals SET candidate_id=%s WHERE organization_id=%s AND workspace_id=%s AND id=%s',(candidate_id,*scope,proposal_id))
+        return candidate_id

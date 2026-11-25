@@ -92,6 +92,40 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM revision_access_grants WHERE source_id='new-policy'").fetchone()[0],0)
 
+    def test_ingestion_extraction_and_independent_review(self):
+        from datetime import UTC, datetime
+        from ruleledger.ingestion.intake import process_one
+        from ruleledger.ingestion.proposals import extract_revision, stage_candidate
+        from ruleledger.ingestion.extraction import ExtractionRejected
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import read_claim
+        from test_extraction import FixtureModel
+        self._register_ingestion()
+        process_one(self.db,'a')
+        model = FixtureModel([dict(kind='rule',statement='Deadline is November 30.',locator='line:3',
+                                  quote='Deadline is November 30.',effective_date_hint=None)])
+        args = dict(organization_id='a',workspace_id='admissions',source_id='new-policy',revision_id='rev-1',actor_id='owner',model=model)
+        with self.assertRaises(ExtractionRejected):
+            extract_revision(self.db,**args)
+        self.assertEqual(model.calls,0)
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','new-policy','rev-1','owner',now()+interval '1 day',NULL),('a','new-policy','rev-1','submitter',now()+interval '1 day',NULL),('a','new-policy','rev-1','employee',now()+interval '1 day',NULL)")
+        run = extract_revision(self.db,**args)
+        self.assertEqual(extract_revision(self.db,**args),run)
+        self.assertEqual(model.calls,1)
+        proposal = self.db.execute('SELECT id,effective_date_hint FROM extraction_proposals').fetchone()
+        self.assertIsNone(proposal[1])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        candidate = stage_candidate(self.db,organization_id='a',workspace_id='admissions',proposal_id=proposal[0],
+            owner_id='owner',claim_id='deadline',confirmed_statement='Deadline is November 30.',valid_from=datetime(2026,11,1,tzinfo=UTC))
+        with self.assertRaises(PublicationRejected):
+            self._publish(candidate,reviewer_id='owner')
+        publication = self._publish(candidate,reviewer_id='submitter')
+        known = self.db.execute('SELECT recorded_at FROM publications WHERE id=%s',(publication,)).fetchone()[0]
+        answer = read_claim(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            claim_id='deadline',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        self.assertEqual(answer['statement'],'Deadline is November 30.')
+        self.assertEqual(answer['evidence'][0]['locator'],'line:3')
+
     def test_ingestion_distinct_revisions_and_unsupported_format(self):
         from ruleledger.ingestion.intake import process_one
         self.assertTrue(self._register_ingestion())
