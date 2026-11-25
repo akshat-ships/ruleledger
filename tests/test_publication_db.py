@@ -71,6 +71,29 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             self._publish('c2')
 
+    def test_search_respects_scope_and_current_grants(self):
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import search_claims
+        from ruleledger.persistence.catalog import register_catalog_claim
+        self._publish()
+        claim_id = register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',
+            topic='Admissions',label='Graduate deadline',applicability={'program':'graduate'})
+        self._candidate('c2')
+        self.db.execute("UPDATE candidates SET claim_id=%s,statement='Graduate deadline is December 5' WHERE id='c2'",(claim_id,))
+        self._publish('c2')
+        known = self.db.execute('SELECT max(recorded_at) FROM publications').fetchone()[0]
+        args = dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            question='What is the deadline?',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        hits = search_claims(self.db,**args)
+        self.assertEqual(len(hits),1)
+        self.assertEqual(hits[0]['claim_id'],'deadline')
+        self.assertEqual(len(search_claims(self.db,**{**args,'context':{'program':'graduate'}})),2)
+        self.assertEqual(search_claims(self.db,**{**args,'question':'unrelated zebras'}),[])
+        self.assertEqual(search_claims(self.db,**{**args,'workspace_id':'finance'}),[])
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(search_claims(self.db,**args),[])
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
@@ -313,6 +336,13 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(statement_at(15, new_recorded), 'revised deadline')
         self.assertEqual(statement_at(5, new_recorded), 'deadline is November 30')
         self.assertEqual(statement_at(20, new_recorded), 'deadline is November 30')
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import search_claims
+        search_args = dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            question='deadline',valid_at=datetime(2026,11,15,tzinfo=UTC),context={})
+        self.assertEqual(search_claims(self.db,**search_args,known_at=old_recorded)[0]['statement'],'deadline is November 30')
+        self.assertEqual(search_claims(self.db,**search_args,known_at=new_recorded)[0]['statement'],'revised deadline')
         self.assertEqual(self.db.execute("SELECT count(*) FROM claim_versions WHERE predecessor_version_id=%s", (old_id,)).fetchone()[0], 3)
         self.assertEqual(self.db.execute("SELECT count(*) FROM version_evidence").fetchone()[0], 4)
         self._candidate('c3')

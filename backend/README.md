@@ -13,3 +13,5 @@ Install `requirements-parsers.txt` for native CSV/Office/text-layer PDF coverage
 `ai/gateway.py` and `ingestion/extraction.py` provide an opt-in injected Bedrock adapter and bounded proposal validation. `ingestion/proposals.py` stages model proposals for explicit owner mapping and independent approval. Default tests use only synthetic fixtures; see ADR-008 before any live inference.
 
 `domain/intelligence.py` and `persistence/catalog.py` add owner-approved claim labels/topics, advisory mapping and comparison, and source-rank-aware conflict inspection. No automatic merge or authority override. See ADR-009.
+
+The authenticated `/v1/workspaces/{workspace_id}/search` route exposes bounded lexical matching of authorized, published statements and citations. It reports matching evidence or abstention, not a generated answer. The internal extractive selector is synthetic-only; see ADR-010.

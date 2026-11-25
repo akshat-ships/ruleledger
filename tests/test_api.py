@@ -60,3 +60,15 @@ class ApiTests(unittest.TestCase):
             result = self.request(self.token())
             self.assertEqual(result.status_code, 503)
             self.assertNotIn('private error', result.text)
+
+    def test_authenticated_search_returns_evidence_or_abstention(self):
+        path = '/v1/workspaces/admissions/search'
+        body = {'question':'What is the deadline?','valid_at':'2026-11-15T00:00:00Z','known_at':'2026-11-26T00:00:00Z'}
+        headers = {'Authorization':f'Bearer {self.token()}'}
+        with patch('ruleledger.api.main.search_claims',return_value=[]) as search:
+            self.assertEqual(self.client.post(path,json=body).status_code,401)
+            search.assert_not_called()
+            result = self.client.post(path,json=body,headers=headers)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json(),{'status':'abstained','evidence':[]})
+            self.assertEqual(search.call_args.kwargs['organization_id'],'a')
