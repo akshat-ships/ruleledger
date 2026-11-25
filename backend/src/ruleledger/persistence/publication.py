@@ -4,76 +4,122 @@ No HTTP endpoint or verified identity adapter exists yet. Do not use this
 function as a standalone authorization boundary for real customer data.
 """
 
+from hashlib import sha256
+import json
 from uuid import uuid4
+
+from ruleledger.domain.temporal import utc_instant
 
 
 class PublicationRejected(ValueError):
     """Candidate does not satisfy the initial publication contract."""
 
 
+def _review_snapshot(cur, scope, candidate_id, reviewer_id):
+    cur.execute("""SELECT claim_id, statement, valid_from, valid_to, submitted_by, replaces_version_id
+        FROM candidates WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR UPDATE""",
+        (*scope, candidate_id))
+    candidate = cur.fetchone()
+    if candidate is None or candidate[4] == reviewer_id:
+        raise PublicationRejected("Candidate or independent reviewer unavailable")
+    cur.execute("""SELECT 1 FROM workspace_memberships m JOIN principals p
+        ON p.organization_id=m.organization_id AND p.id=m.principal_id
+        WHERE m.organization_id=%s AND m.workspace_id=%s AND m.principal_id=%s
+        AND m.active AND p.active AND m.role IN ('owner','reviewer') FOR SHARE OF m,p""", (*scope, reviewer_id))
+    if cur.fetchone() is None:
+        raise PublicationRejected("Reviewer unavailable")
+    cur.execute("SELECT applicability FROM claims WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR UPDATE",
+                (*scope, candidate[0]))
+    applicability = cur.fetchone()[0]
+    cur.execute("""SELECT source_id,revision_id,locator FROM candidate_evidence
+        WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s
+        ORDER BY source_id,revision_id,locator FOR SHARE""", (*scope, candidate_id))
+    evidence = cur.fetchall()
+    if not evidence:
+        raise PublicationRejected("Evidence required")
+    claim_id, statement, start, end, submitter, target = candidate
+    payload = [*scope, candidate_id, reviewer_id, claim_id, statement,
+               utc_instant(start).isoformat(), utc_instant(end).isoformat() if end else None,
+               submitter, target, applicability, evidence]
+    digest = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return candidate, evidence, digest, applicability
+
+
+def review_candidate(connection, *, organization_id: str, workspace_id: str,
+                     candidate_id: str, reviewer_id: str):
+    """Internal preview of the exact candidate, evidence and approval digest."""
+    with connection.transaction(), connection.cursor() as cur:
+        return _review_snapshot(cur, (organization_id, workspace_id), candidate_id, reviewer_id)
+
+
+def _insert_version(cur, scope, claim_id, publication_id, statement, start, end,
+                    recorded_at, evidence, predecessor=None):
+    version_id = str(uuid4())
+    cur.execute("""INSERT INTO claim_versions (organization_id,workspace_id,id,claim_id,publication_id,
+        statement,valid_from,valid_to,recorded_at,predecessor_version_id)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (*scope,version_id,claim_id,publication_id,statement,start,end,recorded_at,predecessor))
+    cur.executemany("""INSERT INTO version_evidence (organization_id,workspace_id,version_id,source_id,revision_id,locator)
+        VALUES (%s,%s,%s,%s,%s,%s)""", [(*scope,version_id,*item) for item in evidence])
+
+
 def publish_candidate(connection, *, organization_id: str, workspace_id: str,
-                      candidate_id: str, reviewer_id: str) -> str:
+                      candidate_id: str, reviewer_id: str, reviewed_digest: str) -> str:
     """Publish one candidate atomically, assuming a verified internal actor.
 
-    Current slice supports initial/disjoint business intervals only. The DB
-    rejects overlaps; supersession and retroactive correction are later work.
+    An explicit target allows replacement within one current business interval.
+    Unaffected intervals retain the original statement, approval and evidence.
     """
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
+        candidate, evidence, digest, _ = _review_snapshot(cur, scope, candidate_id, reviewer_id)
+        if digest != reviewed_digest:
+            raise PublicationRejected("Candidate changed; review again")
+        claim_id, statement, valid_from, valid_to, _, target = candidate
         cur.execute(
-            """SELECT claim_id, statement, valid_from, valid_to, submitted_by
-               FROM candidates WHERE organization_id=%s AND workspace_id=%s AND id=%s
-               FOR UPDATE""", (*scope, candidate_id),
-        )
-        candidate = cur.fetchone()
-        if candidate is None:
-            raise PublicationRejected("Candidate unavailable")
-        claim_id, statement, valid_from, valid_to, submitted_by = candidate
-        if reviewer_id == submitted_by:
-            raise PublicationRejected("Independent review required")
-        cur.execute(
-            """SELECT 1 FROM workspace_memberships m JOIN principals p
-               ON p.organization_id=m.organization_id AND p.id=m.principal_id
-               WHERE m.organization_id=%s AND m.workspace_id=%s AND m.principal_id=%s
-               AND m.active AND p.active AND m.role IN ('owner','reviewer') FOR SHARE OF m,p""",
-            (*scope, reviewer_id),
-        )
-        if cur.fetchone() is None:
-            raise PublicationRejected("Reviewer unavailable")
-        cur.execute(
-            """SELECT id, approved_by FROM publications
+            """SELECT id, approved_by, review_digest FROM publications
                WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s""",
             (*scope, candidate_id),
         )
         existing = cur.fetchone()
         if existing is not None:
-            if existing[1] != reviewer_id:
+            if existing[1:] != (reviewer_id, reviewed_digest):
                 raise PublicationRejected("Candidate already published")
             return existing[0]
-        cur.execute(
-            """SELECT source_id, revision_id, locator FROM candidate_evidence
-               WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s FOR SHARE""",
-            (*scope, candidate_id),
-        )
-        evidence = cur.fetchall()
-        if not evidence:
-            raise PublicationRejected("Evidence required")
-        publication_id, version_id = str(uuid4()), str(uuid4())
+        old = None
+        old_evidence = []
+        if target is not None:
+            cur.execute("""SELECT publication_id,statement,valid_from,valid_to,recorded_at
+                FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND id=%s
+                AND claim_id=%s AND retracted_at IS NULL FOR UPDATE""", (*scope,target,claim_id))
+            old = cur.fetchone()
+            if old is None:
+                raise PublicationRejected("Replacement target is no longer current")
+            _, _, old_start, old_end, _ = old
+            if valid_from < old_start or (old_end is not None and (valid_to is None or valid_to > old_end)):
+                raise PublicationRejected("Replacement must be contained in one target interval")
+            cur.execute("""SELECT source_id,revision_id,locator FROM version_evidence
+                WHERE organization_id=%s AND workspace_id=%s AND version_id=%s FOR SHARE""", (*scope,target))
+            old_evidence = cur.fetchall()
+            if not old_evidence:
+                raise PublicationRejected("Replacement target has no evidence")
+        publication_id = str(uuid4())
         cur.execute("SELECT clock_timestamp()")
         recorded_at = cur.fetchone()[0]
+        if old is not None and recorded_at <= old[4]:
+            raise PublicationRejected("Publication clock is not later than target")
         cur.execute(
-            """INSERT INTO publications (organization_id,workspace_id,id,candidate_id,approved_by,recorded_at)
-               VALUES (%s,%s,%s,%s,%s,%s)""",
-            (*scope, publication_id, candidate_id, reviewer_id, recorded_at),
+            """INSERT INTO publications (organization_id,workspace_id,id,candidate_id,approved_by,recorded_at,review_digest)
+               VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+            (*scope, publication_id, candidate_id, reviewer_id, recorded_at, reviewed_digest),
         )
-        cur.execute(
-            """INSERT INTO claim_versions (organization_id,workspace_id,id,claim_id,publication_id,
-               statement,valid_from,valid_to,recorded_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-            (*scope, version_id, claim_id, publication_id, statement, valid_from, valid_to, recorded_at),
-        )
-        cur.executemany(
-            """INSERT INTO version_evidence (organization_id,workspace_id,version_id,source_id,revision_id,locator)
-               VALUES (%s,%s,%s,%s,%s,%s)""",
-            [(*scope, version_id, *item) for item in evidence],
-        )
+        if old is not None:
+            old_publication, old_statement, old_start, old_end, _ = old
+            cur.execute("""UPDATE claim_versions SET retracted_at=%s WHERE organization_id=%s
+                AND workspace_id=%s AND id=%s AND retracted_at IS NULL""", (recorded_at,*scope,target))
+            if old_start < valid_from:
+                _insert_version(cur,scope,claim_id,old_publication,old_statement,old_start,valid_from,recorded_at,old_evidence,target)
+            if valid_to is not None and (old_end is None or valid_to < old_end):
+                _insert_version(cur,scope,claim_id,old_publication,old_statement,valid_to,old_end,recorded_at,old_evidence,target)
+        _insert_version(cur,scope,claim_id,publication_id,statement,valid_from,valid_to,recorded_at,evidence,target)
         return publication_id

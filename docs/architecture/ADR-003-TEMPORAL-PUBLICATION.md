@@ -1,0 +1,5 @@
+# ADR-003 — Reviewed temporal replacement
+
+Proposed. The review digest binds the exact candidate statement, validity, explicit replacement target, scope, evidence and reviewer; stale confirmations are rejected. Each new publication records this digest. Corrections must name one current version of the same claim and lie within its business interval. Retract the previous belief at the new recorded instant, carry forward unaffected intervals with original evidence and approval, and insert the replacement. All writes share one transaction and the database exclusion constraint. Predecessor links record lineage. No implicit overlap resolution or multi-version replacement.
+
+Internal synthetic slice only. The digest is a consistency mechanism, not authentication. Source ACLs, protected database roles, source revision immutability, verified identity mapping, review UI and correction spanning multiple versions remain release gates. Existing rows without a review digest are not retroactively asserted to have one. Tests use isolated fixtures only.
