@@ -15,3 +15,5 @@ Install `requirements-parsers.txt` for native CSV/Office/text-layer PDF coverage
 `domain/intelligence.py` and `persistence/catalog.py` add owner-approved claim labels/topics, advisory mapping and comparison, and source-rank-aware conflict inspection. No automatic merge or authority override. See ADR-009.
 
 The authenticated `/v1/workspaces/{workspace_id}/search` route exposes bounded lexical matching of authorized, published statements and citations. It reports matching evidence or abstention, not a generated answer. The internal extractive selector is synthetic-only; see ADR-010.
+
+`persistence/hybrid.py` adds internal exact pgvector search, embedding indexing and reciprocal-rank fusion. The database baseline now requires pgvector in addition to PostgreSQL 16. The public API remains lexical-only; see ADR-011 for deployment gates.
