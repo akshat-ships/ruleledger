@@ -34,6 +34,8 @@ class PublicationTests(unittest.TestCase):
         self.db.execute("INSERT INTO source_resources VALUES ('a','policy','synthetic:policy'),('b','policy','synthetic:other')")
         self.db.execute("INSERT INTO source_revisions VALUES ('a','policy','v1',repeat('a',64),now()),('b','policy','v2',repeat('b',64),now())")
         self.db.execute("INSERT INTO workspace_sources VALUES ('a','admissions','policy')")
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','staff','employee',true),('b','https://identity.example','other','owner',true)")
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','policy','v1','owner',now()+interval '1 day',NULL),('a','policy','v1','employee',now()+interval '1 day',NULL)")
         self.db.execute("INSERT INTO claims VALUES ('a','admissions','deadline','{}')")
         self._candidate('c1')
 
@@ -68,6 +70,53 @@ class PublicationTests(unittest.TestCase):
         self._candidate('c2', evidence=False)
         with self.assertRaises(PublicationRejected):
             self._publish('c2')
+
+    def test_reviewer_requires_current_evidence_grant(self):
+        digest = review_candidate(self.db, organization_id='a', workspace_id='admissions',
+                                  candidate_id='c1', reviewer_id='owner')[2]
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='owner'")
+        with self.assertRaises(PublicationRejected):
+            self._publish(digest=digest)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM publications").fetchone()[0], 0)
+
+    def test_permission_aware_read_and_revocation(self):
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import read_claim
+        self._publish()
+        known = self.db.execute("SELECT recorded_at FROM publications").fetchone()[0]
+        args = dict(organization_id='a', workspace_id='admissions', identity=IdentityReference('https://identity.example','staff'),
+                    claim_id='deadline', valid_at=datetime(2026,11,15,tzinfo=UTC), known_at=known, context={})
+        result = read_claim(self.db, **args)
+        self.assertEqual(result['statement'], 'deadline is November 30')
+        self.assertEqual(result['evidence'][0]['revision_id'], 'v1')
+        self.assertIsNone(read_claim(self.db, **{**args,'workspace_id':'finance'}))
+        self.assertIsNone(read_claim(self.db, **{**args,'organization_id':'b'}))
+        self.assertIsNone(read_claim(self.db, **{**args,'identity':IdentityReference('https://identity.example','unknown')}))
+        self.db.execute("UPDATE revision_access_grants SET expires_at=now()-interval '1 second' WHERE principal_id='employee'")
+        self.assertIsNone(read_claim(self.db, **args))
+        self.db.execute("UPDATE revision_access_grants SET expires_at=now()+interval '1 day',revoked_at=now() WHERE principal_id='employee'")
+        self.assertIsNone(read_claim(self.db, **args))
+
+    def test_all_evidence_revisions_required(self):
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import read_claim
+        self.db.execute("INSERT INTO source_revisions VALUES ('a','policy','v2',repeat('c',64),now())")
+        self.db.execute("INSERT INTO candidate_evidence VALUES ('a','admissions','c1','policy','v2','section 3')")
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','policy','v2','owner',now()+interval '1 day',NULL)")
+        self._publish()
+        known = self.db.execute("SELECT recorded_at FROM publications").fetchone()[0]
+        args = dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+                    claim_id='deadline',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        self.assertIsNone(read_claim(self.db, **args))
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','policy','v2','employee',now()+interval '1 day',NULL)")
+        self.assertEqual(len(read_claim(self.db, **args)['evidence']),2)
+        self.db.execute("UPDATE workspace_memberships SET active=false WHERE principal_id='employee'")
+        self.assertIsNone(read_claim(self.db, **args))
+        self.db.execute("UPDATE workspace_memberships SET active=true WHERE principal_id='employee'")
+        self.db.execute("UPDATE identity_bindings SET active=false WHERE principal_id='employee'")
+        self.assertIsNone(read_claim(self.db, **args))
 
     def test_overlap_rolls_back(self):
         from psycopg.errors import ExclusionViolation
