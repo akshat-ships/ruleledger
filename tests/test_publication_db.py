@@ -407,6 +407,65 @@ class PublicationTests(unittest.TestCase):
         self.db.execute("UPDATE connector_schedules SET blocked_until=now(),next_sync_at=now() WHERE connection_id=%s",(conn_id,))
         self.assertIsNone(claim(self.db,'a'))
 
+    def test_automatic_extraction_to_owner_queue(self):
+        from ruleledger.ai.governance import Route
+        from ruleledger.ingestion.intake import register_revision,process_one as parse_one
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.extraction_jobs import configure,discover,claim,finish,process_one,pending_proposals
+        from test_extraction import FixtureModel
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        model=FixtureModel([dict(kind='rule',statement='Deadline is November 30.',locator='line:1',quote='Deadline is November 30.',effective_date_hint=None)])
+        route=Route(model.model_id,100,100,2,3)
+        register_revision(self.db,organization_id='a',workspace_id='admissions',source_id='automatic',origin_uri='synthetic:auto',revision_id='v1',media_type='text/plain',payload=b'Deadline is November 30.')
+        self.assertTrue(parse_one(self.db,'a'))
+        self.assertEqual(discover(self.db,'a'),0)
+        configure(self.db,**owner,model_id=model.model_id,enabled=True)
+        self.assertEqual(discover(self.db,'a'),0)
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','automatic','v1','owner',now()+interval '1 day',NULL)")
+        self.db.execute("INSERT INTO inference_budgets VALUES ('a',10000,20)")
+        self.assertEqual(discover(self.db,'a'),1)
+        self.assertEqual(discover(self.db,'a'),0)
+        old=claim(self.db,'a')
+        self.assertIsNone(claim(self.db,'a'))
+        self.db.execute("UPDATE extraction_jobs SET lease_until=now()-interval '1 second' WHERE source_id='automatic'")
+        self.assertTrue(process_one(self.db,'a',route=route,model=model))
+        self.assertFalse(finish(self.db,old,'needs_review'))
+        self.assertEqual(model.calls,1)
+        self.assertEqual(self.db.execute("SELECT status FROM extraction_jobs WHERE source_id='automatic'").fetchone()[0],'ready')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM inference_usage WHERE stage='extract' AND status='completed'").fetchone()[0],1)
+        self.assertEqual(pending_proposals(self.db,**owner)[0]['statement'],'Deadline is November 30.')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        with self.assertRaises(PublicationRejected):
+            pending_proposals(self.db,**{**owner,'identity':IdentityReference('https://identity.example','staff')})
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE source_id='automatic'")
+        self.assertEqual(pending_proposals(self.db,**owner),[])
+
+    def test_automatic_extraction_policy_change_fences_model_result(self):
+        from ruleledger.ai.governance import Route
+        from ruleledger.ingestion.intake import register_revision,process_one as parse_one
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.extraction_jobs import configure,discover,process_one
+        from test_extraction import FixtureModel
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        class PausingModel(FixtureModel):
+            def complete(inner,system,document):
+                configure(self.db,**owner,model_id=inner.model_id,enabled=False)
+                return super().complete(system,document)
+        model=PausingModel([])
+        route=Route(model.model_id,100,100,2,3)
+        configure(self.db,**owner,model_id=model.model_id,enabled=True)
+        register_revision(self.db,organization_id='a',workspace_id='admissions',source_id='automatic',origin_uri='synthetic:auto',revision_id='v1',media_type='text/plain',payload=b'Rule')
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','automatic','v1','owner',now()+interval '1 day',NULL)")
+        self.db.execute("INSERT INTO inference_budgets VALUES ('a',10000,20)")
+        self.assertTrue(parse_one(self.db,'a'))
+        self.assertEqual(discover(self.db,'a'),1)
+        self.assertFalse(process_one(self.db,'a',route=route,model=model))
+        self.assertEqual(self.db.execute('SELECT status FROM extraction_jobs').fetchone()[0],'superseded')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM extraction_runs').fetchone()[0],0)
+        self.assertEqual(discover(self.db,'a'),0)
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected

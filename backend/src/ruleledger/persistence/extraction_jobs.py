@@ -1,0 +1,143 @@
+"""Owner-authorized durable extraction pipeline; proposals are never published automatically."""
+
+from dataclasses import dataclass
+from uuid import uuid4
+
+from ruleledger.ai.governance import BudgetDenied, GovernedModel
+from ruleledger.ingestion.extraction import ExtractionRejected
+from ruleledger.ingestion.proposals import extract_revision
+from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.inference_usage import UsageLedger
+
+
+def _idle(connection):
+    if not connection.autocommit or connection.info.transaction_status.name!='IDLE':
+        raise ExtractionRejected('Extraction queue requires idle autocommit connection')
+
+
+def configure(connection, *, organization_id,workspace_id,identity,model_id,enabled):
+    if type(enabled) is not bool or not isinstance(model_id,str) or not model_id.strip() or len(model_id)>512:
+        raise ExtractionRejected('Invalid extraction policy')
+    scope=(organization_id,workspace_id)
+    with connection.transaction(),connection.cursor() as cur:
+        owner=_actor(cur,scope,identity,('owner',))
+        cur.execute('''INSERT INTO extraction_policies VALUES (%s,%s,%s,%s,%s,%s,%s,1)
+            ON CONFLICT (organization_id,workspace_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,issuer=EXCLUDED.issuer,
+            subject=EXCLUDED.subject,model_id=EXCLUDED.model_id,enabled=EXCLUDED.enabled,generation=extraction_policies.generation+1
+            RETURNING generation''',(*scope,owner,identity.issuer,identity.subject,model_id,enabled))
+        generation=cur.fetchone()[0]
+        cur.execute("""UPDATE extraction_jobs SET status='superseded',lease_token=NULL,lease_until=NULL
+            WHERE organization_id=%s AND workspace_id=%s AND policy_generation<>%s AND status IN ('queued','running')""",(*scope,generation))
+        return generation
+
+
+# Eligibility is current identity, active owner membership and current source ACL.
+_OWNER='''JOIN identity_bindings i ON (i.organization_id,i.issuer,i.subject,i.principal_id)=(p.organization_id,p.issuer,p.subject,p.owner_id)
+    JOIN principals u ON (u.organization_id,u.id)=(p.organization_id,p.owner_id)
+    JOIN workspace_memberships m ON (m.organization_id,m.workspace_id,m.principal_id)=(p.organization_id,p.workspace_id,p.owner_id)'''
+_ACTIVE='p.enabled AND i.active AND u.active AND m.active AND m.role=\'owner\''
+
+
+def discover(connection,organization_id):
+    _idle(connection)
+    return connection.execute('''INSERT INTO extraction_jobs (organization_id,workspace_id,source_id,revision_id,policy_generation)
+        SELECT p.organization_id,p.workspace_id,j.source_id,j.revision_id,p.generation FROM extraction_policies p '''+_OWNER+'''
+        JOIN workspace_sources s ON (s.organization_id,s.workspace_id)=(p.organization_id,p.workspace_id)
+        JOIN ingestion_jobs j ON (j.organization_id,j.source_id)=(s.organization_id,s.source_id)
+        JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id,g.principal_id)=(j.organization_id,j.source_id,j.revision_id,p.owner_id)
+        WHERE p.organization_id=%s AND '''+_ACTIVE+''' AND j.status='parsed' AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp()
+        AND NOT EXISTS (SELECT 1 FROM extraction_jobs x WHERE (x.organization_id,x.workspace_id,x.source_id,x.revision_id,x.policy_generation)
+            =(p.organization_id,p.workspace_id,j.source_id,j.revision_id,p.generation))
+        ORDER BY j.available_at,p.workspace_id,j.source_id,j.revision_id LIMIT 50 ON CONFLICT DO NOTHING''',(organization_id,)).rowcount
+
+
+@dataclass(frozen=True,slots=True)
+class Lease:
+    organization_id: str
+    workspace_id: str
+    source_id: str
+    revision_id: str
+    generation: int
+    token: str
+    owner_id: str
+    model_id: str
+
+    @property
+    def key(self):
+        return (self.organization_id,self.workspace_id,self.source_id,self.revision_id,self.generation)
+
+
+_KEY='organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s AND policy_generation=%s'
+
+
+def claim(connection,organization_id):
+    _idle(connection)
+    with connection.transaction(),connection.cursor() as cur:
+        cur.execute("""UPDATE extraction_jobs SET status='failed',lease_token=NULL,lease_until=NULL WHERE organization_id=%s
+            AND status='running' AND attempts>=3 AND lease_until<=clock_timestamp()""",(organization_id,))
+        cur.execute('''SELECT j.workspace_id,j.source_id,j.revision_id,j.policy_generation,p.owner_id,p.model_id FROM extraction_jobs j
+            JOIN extraction_policies p ON (p.organization_id,p.workspace_id,p.generation)=(j.organization_id,j.workspace_id,j.policy_generation) '''+_OWNER+'''
+            WHERE j.organization_id=%s AND '''+_ACTIVE+''' AND j.attempts<3 AND
+            ((j.status='queued' AND j.available_at<=clock_timestamp()) OR (j.status='running' AND j.lease_until<=clock_timestamp()))
+            ORDER BY j.available_at,j.workspace_id,j.source_id,j.revision_id FOR UPDATE OF j SKIP LOCKED LIMIT 1''',(organization_id,))
+        row=cur.fetchone()
+        if row is None:
+            return None
+        lease=Lease(organization_id,*row[:4],str(uuid4()),*row[4:])
+        cur.execute("UPDATE extraction_jobs SET status='running',attempts=attempts+1,lease_token=%s,lease_until=clock_timestamp()+interval '5 minutes' WHERE "+_KEY,(lease.token,*lease.key))
+        return lease
+
+
+def active(cur,lease):
+    cur.execute('''SELECT 1 FROM extraction_policies p '''+_OWNER+''' WHERE p.organization_id=%s AND p.workspace_id=%s
+        AND p.generation=%s AND p.owner_id=%s AND p.model_id=%s AND '''+_ACTIVE+' FOR SHARE OF p,i,u,m',
+        (lease.organization_id,lease.workspace_id,lease.generation,lease.owner_id,lease.model_id))
+    if not cur.fetchone():
+        return False
+    cur.execute("SELECT 1 FROM extraction_jobs WHERE "+_KEY+" AND status='running' AND lease_token=%s AND lease_until>clock_timestamp() FOR UPDATE",(*lease.key,lease.token))
+    return cur.fetchone() is not None
+
+
+def finish(connection,lease,status,run_id=None):
+    _idle(connection)
+    if status not in ('queued','ready','needs_review','failed') or (status=='ready')!=(run_id is not None):
+        raise ExtractionRejected('Invalid extraction outcome')
+    with connection.transaction(),connection.cursor() as cur:
+        if not active(cur,lease):
+            return False
+        cur.execute("""UPDATE extraction_jobs SET status=CASE WHEN %s='queued' AND attempts>=3 THEN 'failed' ELSE %s END,
+            run_id=%s,lease_token=NULL,lease_until=NULL,available_at=clock_timestamp()+interval '10 seconds' WHERE """+_KEY,
+            (status,status,run_id,*lease.key))
+        return True
+
+
+def process_one(connection,organization_id,*,route,model):
+    """One job, with model calls metered and authorization checked before and after."""
+    lease=claim(connection,organization_id)
+    if lease is None:
+        return False
+    if route.model_id!=lease.model_id:
+        return finish(connection,lease,'failed')
+    try:
+        governed=GovernedModel(model,route,'extract',UsageLedger(connection,organization_id))
+        run=extract_revision(connection,organization_id=organization_id,workspace_id=lease.workspace_id,source_id=lease.source_id,
+            revision_id=lease.revision_id,actor_id=lease.owner_id,model=governed,request_active=lambda cur:active(cur,lease))
+    except BudgetDenied:
+        return finish(connection,lease,'failed')
+    except ExtractionRejected:
+        return finish(connection,lease,'needs_review')
+    except Exception:
+        return finish(connection,lease,'queued')
+    return finish(connection,lease,'ready',run)
+
+
+def pending_proposals(connection,*,organization_id,workspace_id,identity):
+    """Current owner and source authorization; no cross-workspace proposal disclosure."""
+    with connection.transaction(),connection.cursor() as cur:
+        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        cur.execute('''SELECT p.id,p.kind,p.statement,p.source_id,p.revision_id,p.locator,p.quote,p.effective_date_hint
+            FROM extraction_proposals p JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(p.organization_id,p.source_id,p.revision_id)
+            WHERE p.organization_id=%s AND p.workspace_id=%s AND p.candidate_id IS NULL AND g.principal_id=%s
+            AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp() ORDER BY p.id LIMIT 100''',(organization_id,workspace_id,owner))
+        fields=('proposal_id','kind','statement','source_id','revision_id','locator','quote','effective_date_hint')
+        return [dict(zip(fields,row)) for row in cur.fetchall()]
