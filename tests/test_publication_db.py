@@ -134,6 +134,48 @@ class PublicationTests(unittest.TestCase):
         verify.callback = lambda: self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
         self.assertEqual(answer_question(self.db, **args)['status'], 'abstained')
 
+    def test_durable_answer_jobs(self):
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.answer_jobs import submit, claim, process_one, get_result, _finish
+        from test_hybrid import FixtureEmbedding
+        from test_verified_answers import Stage
+        self._publish()
+        known = self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]
+        identity = IdentityReference('https://identity.example','staff')
+        scope = dict(organization_id='a',workspace_id='admissions',identity=identity)
+        request = dict(**scope,request_key='req',question='What is the deadline?',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        job = submit(self.db,**request)
+        self.assertEqual(submit(self.db,**request),job)
+        with self.assertRaises(ValueError):
+            submit(self.db,**{**request,'question':'Different question'})
+        lookup = dict(**scope,job_id=job)
+        self.assertEqual(get_result(self.db,**lookup),{'status':'queued'})
+        self.assertIsNone(get_result(self.db,**{**lookup,'identity':IdentityReference('https://identity.example','other')}))
+        old = claim(self.db,'a')
+        self.assertIsNone(claim(self.db,'a'))
+        self.db.execute("UPDATE answer_jobs SET lease_until=now()-interval '1 second' WHERE id=%s",(job,))
+        rank = Stage('rank',lambda p: [p['claims'][0]['id']])
+        gen = Stage('gen',lambda p: [{'text':'November 30.','version_ids':[p['claims'][0]['id']]}])
+        verify = Stage('verify',{'sentences':['supported'],'complete':True})
+        models = dict(embedding=FixtureEmbedding(),reranker=rank,generator=gen,verifier=verify)
+        self.assertTrue(process_one(self.db,'a',**models))
+        self.assertFalse(_finish(self.db,old,'needs_review'))
+        self.assertEqual(get_result(self.db,**lookup)['status'],'answered')
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(get_result(self.db,**lookup),{'status':'unavailable'})
+        second = submit(self.db,**{**request,'request_key':'second'})
+        self.assertTrue(process_one(self.db,'a',**models))
+        self.assertEqual(get_result(self.db,**{**lookup,'job_id':second}),{'status':'needs_review'})
+        third = submit(self.db,**{**request,'request_key':'third'})
+        class BrokenEmbedding:
+            def embed(self,text):
+                raise RuntimeError('synthetic failure')
+        for _ in range(3):
+            self.assertTrue(process_one(self.db,'a',**{**models,'embedding':BrokenEmbedding()}))
+            self.db.execute("UPDATE answer_jobs SET available_at=now() WHERE id=%s",(third,))
+        self.assertEqual(get_result(self.db,**{**lookup,'job_id':third}),{'status':'failed'})
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
