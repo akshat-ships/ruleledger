@@ -1,0 +1,166 @@
+"""Authenticated owner/reviewer routes; no direct publication endpoint."""
+
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from psycopg import IntegrityError
+
+from ruleledger.ingestion.extraction import ExtractionRejected
+from ruleledger.ingestion.proposals import stage_candidate
+from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
+from ruleledger.persistence.connector_scheduler import health
+from ruleledger.persistence.extraction_jobs import pending_proposals
+from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,list_pending,
+    escalate_question,preview_question,close_question)
+from ruleledger.persistence.publication import PublicationRejected
+
+
+Id=Annotated[str,Field(min_length=1,max_length=512)]
+Reason=Annotated[str,Field(min_length=1,max_length=2000)]
+
+
+class Body(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+
+
+class CatalogRequest(Body):
+    topic: Annotated[str,Field(min_length=1,max_length=200)]
+    label: Annotated[str,Field(min_length=1,max_length=200)]
+    applicability: dict[str,str]=Field(default_factory=dict,max_length=32)
+
+
+class Assignment(Body):
+    reviewer_id: Id
+    rationale: Reason
+
+
+class CandidateRequest(Assignment):
+    claim_id: Id
+    confirmed_statement: Reason
+    valid_from: datetime
+    valid_to: datetime | None=None
+    replaces_version_id: Id | None=None
+
+
+class Decision(Body):
+    decision_digest: Annotated[str,Field(pattern='^[0-9a-f]{64}$')]
+    approve: StrictBool
+    rationale: Reason
+
+
+class Escalation(Body):
+    reviewer_id: Id
+    consent: StrictBool
+
+
+class Resolution(Body):
+    resolved: StrictBool
+    rationale: Reason
+
+
+def _catalog(conn,*,organization_id,workspace_id,identity,**data):
+    with conn.transaction(),conn.cursor() as cur:
+        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        return register_catalog_claim(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,**data)
+
+
+def _hints(conn,*,organization_id,workspace_id,identity,proposal_id):
+    with conn.transaction(),conn.cursor() as cur:
+        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        return mapping_hints(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,proposal_id=proposal_id)
+
+
+def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,reviewer_id,rationale,**data):
+    """Atomic mapping and independent assignment: no externally created unassigned candidate."""
+    with conn.transaction(),conn.cursor() as cur:
+        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        candidate=stage_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,proposal_id=proposal_id,owner_id=owner,**data)
+        assign_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,identity=identity,candidate_id=candidate,reviewer_id=reviewer_id,rationale=rationale)
+        return candidate
+
+
+def _reviewers(conn,*,organization_id,workspace_id,identity):
+    with conn.transaction(),conn.cursor() as cur:
+        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        cur.execute('''SELECT m.principal_id,m.role FROM workspace_memberships m JOIN principals p
+            ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
+            WHERE m.organization_id=%s AND m.workspace_id=%s AND m.active AND p.active AND m.role IN ('owner','reviewer')
+            AND m.principal_id<>%s ORDER BY m.principal_id LIMIT 100''',(organization_id,workspace_id,actor))
+        return [{'reviewer_id':r[0],'role':r[1]} for r in cur.fetchall()]
+
+
+def governance_router(settings,verified_identity,connection_factory):
+    router=APIRouter(prefix='/v1/workspaces/{workspace_id}/governance')
+
+    def invoke(fn,workspace_id,identity,**kwargs):
+        try:
+            with connection_factory(settings) as conn:
+                return fn(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,**kwargs)
+        except (PublicationRejected,ExtractionRejected):
+            raise HTTPException(404,'Governance action unavailable') from None
+        except IntegrityError:
+            raise HTTPException(409,'Governance conflict') from None
+        except ValueError:
+            raise HTTPException(422,'Invalid governance request') from None
+        except Exception:
+            raise HTTPException(503,'Governance service unavailable') from None
+
+    @router.get('/proposals')
+    def proposals(workspace_id:str,identity=Depends(verified_identity)):
+        return {'proposals':invoke(pending_proposals,workspace_id,identity)}
+
+    @router.post('/catalog',status_code=201)
+    def catalog(workspace_id:str,body:CatalogRequest,identity=Depends(verified_identity)):
+        return {'claim_id':invoke(_catalog,workspace_id,identity,**body.model_dump())}
+
+    @router.get('/proposals/{proposal_id}/mapping-hints')
+    def hints(workspace_id:str,proposal_id:str,identity=Depends(verified_identity)):
+        return {'hints':invoke(_hints,workspace_id,identity,proposal_id=proposal_id)}
+
+    @router.post('/proposals/{proposal_id}/candidate',status_code=201)
+    def create_candidate(workspace_id:str,proposal_id:str,body:CandidateRequest,identity=Depends(verified_identity)):
+        return {'candidate_id':invoke(_stage_and_assign,workspace_id,identity,proposal_id=proposal_id,**body.model_dump())}
+
+    @router.post('/candidates/{candidate_id}/assignment')
+    def assign(workspace_id:str,candidate_id:str,body:Assignment,identity=Depends(verified_identity)):
+        invoke(assign_candidate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
+        return {'status':'assigned'}
+
+    @router.get('/reviewers')
+    def reviewers(workspace_id:str,identity=Depends(verified_identity)):
+        return {'reviewers':invoke(_reviewers,workspace_id,identity)}
+
+    @router.get('/pending')
+    def pending(workspace_id:str,identity=Depends(verified_identity)):
+        return invoke(list_pending,workspace_id,identity)
+
+    @router.get('/candidates/{candidate_id}')
+    def preview(workspace_id:str,candidate_id:str,identity=Depends(verified_identity)):
+        return invoke(preview_candidate,workspace_id,identity,candidate_id=candidate_id)
+
+    @router.post('/candidates/{candidate_id}/decision')
+    def decide(workspace_id:str,candidate_id:str,body:Decision,identity=Depends(verified_identity)):
+        publication=invoke(decide_candidate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
+        return {'status':'approved' if body.approve else 'rejected','publication_id':publication}
+
+    @router.get('/connector-health')
+    def connector_health(workspace_id:str,identity=Depends(verified_identity)):
+        return {'connections':invoke(health,workspace_id,identity)}
+
+    @router.post('/questions/{job_id}/escalation',status_code=201)
+    def escalate(workspace_id:str,job_id:str,body:Escalation,identity=Depends(verified_identity)):
+        invoke(escalate_question,workspace_id,identity,job_id=job_id,**body.model_dump())
+        return {'status':'assigned'}
+
+    @router.get('/questions/{job_id}')
+    def question(workspace_id:str,job_id:str,identity=Depends(verified_identity)):
+        return invoke(preview_question,workspace_id,identity,job_id=job_id)
+
+    @router.post('/questions/{job_id}/resolution')
+    def resolve(workspace_id:str,job_id:str,body:Resolution,identity=Depends(verified_identity)):
+        invoke(close_question,workspace_id,identity,job_id=job_id,**body.model_dump())
+        return {'status':'resolved' if body.resolved else 'dismissed'}
+
+    return router

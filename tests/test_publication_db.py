@@ -694,6 +694,41 @@ class PublicationTests(unittest.TestCase):
             self.db.execute(sql.SQL('DROP OWNED BY {}').format(role))
             self.db.execute(sql.SQL('DROP ROLE {}').format(role))
 
+    def test_governance_role_publication_workflow(self):
+        from datetime import UTC,datetime
+        from psycopg import sql
+        from ruleledger.api.governance_database import TABLES,INSERT,UPDATE,check_governance_role
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.human_review import assign_candidate,preview_candidate,decide_candidate
+        from ruleledger.persistence.catalog import register_catalog_claim
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        role=sql.Identifier('ruleledger_governance_'+uuid4().hex)
+        self.db.execute(sql.SQL('CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS').format(role))
+        try:
+            self.db.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(self.schema),role))
+            self.db.execute(sql.SQL('GRANT SELECT ON {} TO {}').format(sql.SQL(',').join(sql.Identifier(t) for t in TABLES),role))
+            for action,grants in (('INSERT',INSERT),('UPDATE',UPDATE)):
+                for table,cols in grants.items():
+                    self.db.execute(sql.SQL('GRANT {} ({}) ON {} TO {}').format(sql.SQL(action),sql.SQL(',').join(sql.Identifier(c) for c in cols),sql.Identifier(table),role))
+            self.db.execute(sql.SQL('SET ROLE {}').format(role))
+            self.db.execute("SELECT set_config('ruleledger.organization_id','a',false)")
+            check_governance_role(self.db)
+            claim=register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',topic='Admissions',label='New rule',applicability={})
+            self.assertTrue(claim)
+            assign_candidate(self.db,**scope,candidate_id='c1',reviewer_id='owner',rationale='Review')
+            preview=preview_candidate(self.db,**scope,candidate_id='c1')
+            self.assertTrue(decide_candidate(self.db,**scope,candidate_id='c1',decision_digest=preview['decision_digest'],approve=True,rationale='Confirmed'))
+            self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],1)
+            with self.assertRaises(Exception):
+                self.db.execute("UPDATE principals SET organization_id='a' WHERE id='owner'")
+            self.assertEqual(self.db.execute("SELECT count(*) FROM principals WHERE organization_id='b'").fetchone()[0],0)
+        finally:
+            self.db.execute('RESET ROLE')
+            self.db.execute("SELECT set_config('ruleledger.organization_id','',false)")
+            self.db.execute(sql.SQL('DROP OWNED BY {}').format(role))
+            self.db.execute(sql.SQL('DROP ROLE {}').format(role))
+
     def test_organization_row_security_for_non_owner(self):
         from psycopg import sql
         role = 'ruleledger_read_' + uuid4().hex

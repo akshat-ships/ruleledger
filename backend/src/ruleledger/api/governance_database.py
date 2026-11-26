@@ -1,0 +1,48 @@
+"""Opt-in trusted governance service role; application enforces human identity and evidence."""
+
+from contextlib import contextmanager
+import psycopg
+
+
+# Exact writable columns. Lock-only grants cannot change rows due to RLS WITH CHECK(false).
+INSERT={
+    'claims':('organization_id','workspace_id','id','applicability'),
+    'knowledge_topics':('organization_id','workspace_id','id','label','normalized_label','approved_by'),
+    'claim_catalog':('organization_id','workspace_id','claim_id','topic_id','label','normalized_label','scope_key','approved_by'),
+    'candidates':('organization_id','workspace_id','id','claim_id','statement','valid_from','valid_to','submitted_by','submitted_at','replaces_version_id'),
+    'candidate_evidence':('organization_id','workspace_id','candidate_id','source_id','revision_id','locator'),
+    'candidate_reviews':('organization_id','workspace_id','candidate_id','reviewer_id'),
+    'candidate_review_events':('organization_id','workspace_id','candidate_id','id','actor_id','reviewer_id','action','rationale','review_digest'),
+    'publications':('organization_id','workspace_id','id','candidate_id','approved_by','recorded_at','review_digest'),
+    'claim_versions':('organization_id','workspace_id','id','claim_id','publication_id','statement','valid_from','valid_to','recorded_at','predecessor_version_id'),
+    'version_evidence':('organization_id','workspace_id','version_id','source_id','revision_id','locator'),
+    'question_reviews':('organization_id','workspace_id','job_id','reviewer_id','assigned_by'),
+}
+UPDATE={name:('organization_id',) for name in ('identity_bindings','principals','workspace_memberships','revision_access_grants',
+    'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}
+UPDATE.update(extraction_proposals=('candidate_id',),candidate_reviews=('reviewer_id','status','publication_id'),
+              claim_versions=('retracted_at',),question_reviews=('status','resolution','resolved_at'))
+TABLES=tuple(sorted(set(INSERT)|set(UPDATE)|{'extraction_proposals','source_authority','answer_jobs','connector_connections','connector_schedules','connector_resources'}))
+
+
+def check_governance_role(conn):
+    for table in TABLES:
+        if not conn.execute('SELECT row_security_active(%s::regclass)',(table,)).fetchone()[0]:
+            raise RuntimeError('Governance role must enforce row security')
+        if conn.execute("SELECT has_table_privilege(%s,'DELETE,TRUNCATE')",(table,)).fetchone()[0]:
+            raise RuntimeError('Governance role has excessive privileges')
+        columns=conn.execute("""SELECT attname,has_column_privilege(attrelid,attnum,'INSERT'),has_column_privilege(attrelid,attnum,'UPDATE')
+            FROM pg_attribute WHERE attrelid=%s::regclass AND attnum>0 AND NOT attisdropped""",(table,)).fetchall()
+        if {name for name,ins,_ in columns if ins}!=set(INSERT.get(table,())) or {name for name,_,upd in columns if upd}!=set(UPDATE.get(table,())):
+            raise RuntimeError('Governance role privileges do not match contract')
+
+
+@contextmanager
+def governance_connection(settings):
+    if not settings.governance_database_url:
+        raise RuntimeError('Governance API disabled')
+    with psycopg.connect(settings.governance_database_url,connect_timeout=5,autocommit=True) as conn:
+        conn.execute("SELECT set_config('ruleledger.organization_id',%s,false)",(settings.organization_id,))
+        conn.execute("SELECT set_config('statement_timeout','5000',false)")
+        check_governance_role(conn)
+        yield conn
