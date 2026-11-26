@@ -23,7 +23,7 @@ class GraphReader(Protocol):
     """Trusted transport: authenticate only Graph URLs, bound responses and never log URLs/tokens.
 
     Download redirects require an explicitly approved HTTPS destination, no bearer
-    credentials on the redirect, and a streaming byte limit. No implementation here.
+    credentials on the redirect, and a streaming byte limit. See microsoft_transport.
     """
     def get_json(self,url: str) -> dict: ...
     def download(self,url: str, *, max_bytes: int) -> bytes: ...
