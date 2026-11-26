@@ -20,3 +20,39 @@ def read_connection(settings):
                 if not conn.execute('SELECT row_security_active(%s::regclass)', (name,)).fetchone()[0]:
                     raise RuntimeError('Database role does not enforce required row security')
             yield conn
+
+
+_REQUEST_COLUMNS=('organization_id','workspace_id','id','principal_id','issuer','subject','request_key','question','valid_at','known_at','context')
+_WORKER_COLUMNS=('status','attempts','available_at','lease_token','lease_until','result','manifest','created_at')
+
+
+def check_answer_role(conn):
+    for name in (*READ_TABLES,'answer_jobs'):
+        if not conn.execute('SELECT row_security_active(%s::regclass)',(name,)).fetchone()[0]:
+            raise RuntimeError('Database role does not enforce required row security')
+        if conn.execute("SELECT has_any_column_privilege(%s,'UPDATE') OR has_table_privilege(%s,'DELETE,TRUNCATE')",(name,name)).fetchone()[0]:
+            raise RuntimeError('Answer API role has excessive privileges')
+    for name in READ_TABLES:
+        if conn.execute("SELECT has_any_column_privilege(%s,'INSERT')",(name,)).fetchone()[0]:
+            raise RuntimeError('Answer API role has excessive privileges')
+    for column in _WORKER_COLUMNS:
+        if conn.execute("SELECT has_column_privilege('answer_jobs',%s,'INSERT')",(column,)).fetchone()[0]:
+            raise RuntimeError('Answer API role can write worker state')
+    for column in _REQUEST_COLUMNS:
+        if not conn.execute("SELECT has_column_privilege('answer_jobs',%s,'INSERT')",(column,)).fetchone()[0]:
+            raise RuntimeError('Answer API role lacks request insertion privilege')
+
+
+@contextmanager
+def answer_connection(settings,identity,*,write):
+    if not settings.answer_database_url:
+        raise RuntimeError('Answer API disabled')
+    with psycopg.connect(settings.answer_database_url,connect_timeout=5,autocommit=True) as conn:
+        conn.execute("SELECT set_config('ruleledger.organization_id',%s,false)",(settings.organization_id,))
+        conn.execute("SELECT set_config('ruleledger.request_issuer',%s,false)",(identity.issuer,))
+        conn.execute("SELECT set_config('ruleledger.request_subject',%s,false)",(identity.subject,))
+        conn.execute("SELECT set_config('statement_timeout','5000',false)")
+        check_answer_role(conn)
+        if not write:
+            conn.execute('SET default_transaction_read_only=on')
+        yield conn
