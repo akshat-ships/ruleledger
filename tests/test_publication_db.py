@@ -655,6 +655,45 @@ class PublicationTests(unittest.TestCase):
         self.assertIsNone(claim_job(self.db,'a'))
         self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('failed',3))
 
+    def test_answer_api_role_identity_fence_and_queue_limit(self):
+        from datetime import UTC,datetime
+        from psycopg import sql
+        from ruleledger.api.database import READ_TABLES,_REQUEST_COLUMNS,check_answer_role
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.answer_jobs import submit,list_jobs,QueueLimit
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
+        request=dict(question='Synthetic question',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=datetime(2026,11,26,tzinfo=UTC),context={})
+        other=submit(self.db,**{**scope,'identity':IdentityReference('https://identity.example','owner')},**request,request_key='owner')
+        role=sql.Identifier('ruleledger_api_'+uuid4().hex)
+        self.db.execute(sql.SQL('CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS').format(role))
+        try:
+            self.db.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(self.schema),role))
+            tables=sql.SQL(',').join(sql.Identifier(t) for t in (*READ_TABLES,'answer_jobs'))
+            self.db.execute(sql.SQL('GRANT SELECT ON {} TO {}').format(tables,role))
+            self.db.execute(sql.SQL('GRANT INSERT ({}) ON answer_jobs TO {}').format(sql.SQL(',').join(sql.Identifier(c) for c in _REQUEST_COLUMNS),role))
+            self.db.execute(sql.SQL('SET ROLE {}').format(role))
+            self.db.execute("SELECT set_config('ruleledger.organization_id','a',false),set_config('ruleledger.request_issuer','https://identity.example',false),set_config('ruleledger.request_subject','staff',false)")
+            check_answer_role(self.db)
+            first=submit(self.db,**scope,**request,request_key='first')
+            for i in range(19):
+                submit(self.db,**scope,**request,request_key=f'job-{i}')
+            with self.assertRaises(QueueLimit):
+                submit(self.db,**scope,**request,request_key='over-limit')
+            self.assertEqual(submit(self.db,**scope,**request,request_key='first'),first)
+            self.assertEqual(len(list_jobs(self.db,**scope)),20)
+            self.assertEqual(self.db.execute('SELECT count(*) FROM answer_jobs WHERE id=%s',(other,)).fetchone()[0],0)
+            self.db.execute('RESET ROLE')
+            self.db.execute(sql.SQL('GRANT UPDATE(status) ON answer_jobs TO {}').format(role))
+            self.db.execute(sql.SQL('SET ROLE {}').format(role))
+            with self.assertRaises(RuntimeError):
+                check_answer_role(self.db)
+        finally:
+            self.db.execute('RESET ROLE')
+            self.db.execute("SELECT set_config('ruleledger.organization_id','',false),set_config('ruleledger.request_issuer','',false),set_config('ruleledger.request_subject','',false)")
+            self.db.execute(sql.SQL('DROP OWNED BY {}').format(role))
+            self.db.execute(sql.SQL('DROP ROLE {}').format(role))
+
     def test_organization_row_security_for_non_owner(self):
         from psycopg import sql
         role = 'ruleledger_read_' + uuid4().hex

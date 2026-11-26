@@ -72,3 +72,56 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json(),{'status':'abstained','evidence':[]})
             self.assertEqual(search.call_args.kwargs['organization_id'],'a')
+
+    def test_answer_routes_opt_in_and_identity_bound(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        calls=[]
+        @contextmanager
+        def connection(settings,identity,*,write):
+            calls.append((settings.organization_id,identity.subject,write))
+            yield object()
+        path='/v1/workspaces/admissions/answers'
+        body={'request_key':'req','question':'When is the deadline?','valid_at':'2026-11-15T00:00:00Z','known_at':'2026-11-26T00:00:00Z'}
+        headers={'Authorization':f'Bearer {self.token()}'}
+        self.assertEqual(self.client.post(path,json=body,headers=headers).status_code,404)
+        client=TestClient(create_app(replace(self.settings,answer_database_url='not-used'),job_connection_factory=connection))
+        with patch('ruleledger.api.main.submit',return_value='job') as submit:
+            self.assertEqual(client.post(path,json=body).status_code,401)
+            submit.assert_not_called()
+            result=client.post(path,json=body,headers=headers)
+            self.assertEqual((result.status_code,result.json()),(202,{'job_id':'job'}))
+            self.assertEqual(submit.call_args.kwargs['organization_id'],'a')
+            self.assertEqual(submit.call_args.kwargs['identity'].subject,'staff')
+        with patch('ruleledger.api.main.get_result',return_value={'status':'queued'}):
+            self.assertEqual(client.get(path+'/job',headers=headers).json(),{'status':'queued'})
+        with patch('ruleledger.api.main.get_result',return_value={'status':'unavailable'}):
+            result=client.get(path+'/job',headers=headers)
+            self.assertEqual((result.status_code,result.headers['Cache-Control']),(404,'no-store'))
+        with patch('ruleledger.api.main.list_jobs',return_value=[]) as history:
+            self.assertEqual(client.get(path,headers=headers).json(),{'jobs':[]})
+            self.assertEqual(history.call_args.kwargs['identity'].subject,'staff')
+        self.assertEqual(calls,[('a','staff',True),('a','staff',False),('a','staff',False),('a','staff',False)])
+
+    def test_answer_errors_do_not_echo_sensitive_content(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.persistence.answer_jobs import JobUnavailable,RequestConflict,QueueLimit
+        @contextmanager
+        def connection(*args,**kwargs):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,answer_database_url='not-used'),job_connection_factory=connection))
+        path='/v1/workspaces/admissions/answers'
+        body={'request_key':'req','question':'Private synthetic question','valid_at':'2026-11-15T00:00:00Z','known_at':'2026-11-26T00:00:00Z'}
+        headers={'Authorization':f'Bearer {self.token()}'}
+        for error,code in ((JobUnavailable('private'),404),(RequestConflict('private'),409),(QueueLimit('private'),429),(RuntimeError('private'),503)):
+            with patch('ruleledger.api.main.submit',side_effect=error):
+                result=client.post(path,json=body,headers=headers)
+                self.assertEqual(result.status_code,code)
+                self.assertNotIn('private',result.text)
+                self.assertEqual(result.headers['Cache-Control'],'no-store')
+        result=client.post(path,json={**body,'organization_id':'private'},headers=headers)
+        self.assertEqual(result.status_code,422)
+        self.assertNotIn('private',result.text)

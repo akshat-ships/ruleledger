@@ -13,6 +13,7 @@ class Settings:
     audience: str
     public_key: str = field(repr=False)
     database_url: str = field(repr=False)
+    answer_database_url: str | None = field(default=None,repr=False)
 
     def __post_init__(self):
         if not all(v.strip() for v in (self.organization_id, self.issuer, self.audience,
@@ -29,4 +30,5 @@ class Settings:
         if any(not os.environ.get(name, '').strip() for name in required):
             raise ValueError("Missing required Ruleledger service settings")
         return cls(os.environ[required[0]], os.environ[required[1]], os.environ[required[2]],
-                   Path(os.environ[required[3]]).read_text(), os.environ[required[4]])
+                   Path(os.environ[required[3]]).read_text(), os.environ[required[4]],
+                   os.environ.get('RULELEDGER_ANSWER_DATABASE_URL') or None)
