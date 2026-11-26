@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ruleledger — governed enterprise knowledge workspace">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>Ruleledger · Knowledge workspace</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#ask"><span class="mark">R</span><span>ruleledger<span class="brand-sub">KNOWLEDGE OPERATIONS</span></span></a>
+      <div class="workspace"><span class="workspace-icon">A</span><div><strong id="workspace-name">Arcadia Group</strong><small id="workspace-dept">People Operations</small></div></div>
+      <nav aria-label="Workspace navigation">
+        <p class="nav-label">WORKSPACE</p>
+        <button data-view="ask"><span class="nav-icon">✦</span>Knowledge assistant</button>
+        <button data-view="history"><span class="nav-icon">◷</span>Question history</button>
+        <p class="nav-label">GOVERNANCE</p>
+        <button data-view="proposals"><span class="nav-icon">▤</span>Knowledge proposals<span class="nav-count" id="proposal-count">2</span></button>
+        <button data-view="reviews"><span class="nav-icon">◇</span>Review queue<span class="nav-count" id="review-count">1</span></button>
+        <button data-view="sources"><span class="nav-icon">▱</span>Source connections</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="boundary"><span class="status-dot"></span><div><strong>Governed knowledge</strong><small>Human-approved publication</small></div></div><button data-view="settings" class="settings-button">⚙ &nbsp; Workspace settings</button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong id="breadcrumb">Knowledge assistant</strong></div><div class="top-actions"><span id="mode-pill" class="pill neutral">Synthetic demo</span><button id="session-button" class="avatar" aria-label="Workspace settings">R</button></div></header>
+      <div class="content" id="content" tabindex="-1"></div>
+      <div id="notice" class="toast" role="status" aria-live="polite" hidden></div>
+    </main>
+  </div>
+</body>
+</html>
