@@ -6,7 +6,7 @@ from typing import Protocol
 from uuid import UUID
 
 from ruleledger.ingestion.blocks import MAX_PAYLOAD
-from ruleledger.ingestion.connector_contract import ConnectorRejected, identifier
+from ruleledger.ingestion.connector_contract import ConnectorRejected, ConnectorThrottled, identifier
 from ruleledger.ingestion.microsoft_drive import GraphError, _segment
 from ruleledger.ingestion.microsoft_transport import MicrosoftGraphReader, _call, _object, https_request
 
@@ -77,7 +77,11 @@ class MicrosoftEffectiveAccess:
             try:
                 if self._check(employee,item_id,etag):
                     verified.append(employee.subject)
-            except (GraphError,ConnectorRejected):
+            except GraphError as exc:
+                if exc.status==429 or (exc.status==503 and exc.retry_after is not None):
+                    raise ConnectorThrottled(exc.retry_after) from None
+                continue
+            except ConnectorRejected:
                 # Unknown/denied user never gets a cached grant. Others can still be proven.
                 continue
         return tuple(sorted(verified))
@@ -95,7 +99,9 @@ class MicrosoftEffectiveAccess:
         # /me requires a signed-in user; verify object ID using the same fixed token.
         me=_call(self._request,'GET','https://graph.microsoft.com/v1.0/me?$select=id',
                  headers={'Authorization':'Bearer '+token,'Accept':'application/json'},max_bytes=65536)
-        if me.status!=200 or _object(me.body).get('id')!=employee.object_id:
+        if me.status!=200:
+            raise GraphError(me.status,me.retry_after)
+        if _object(me.body).get('id')!=employee.object_id:
             return False
         reader=MicrosoftGraphReader(drive_id=self._drive,token_source=_FixedToken(token),download_hosts=self._hosts,
                                     enabled=True,request=self._request)

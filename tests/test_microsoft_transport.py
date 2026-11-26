@@ -118,6 +118,12 @@ class MicrosoftTransportTests(unittest.TestCase):
             self.reader(req).get_json(BASE+'/items/doc')
         self.assertNotIn('synthetic-secret',repr(HttpResult(200,b'synthetic-secret',DEST)))
 
+    def test_throttle_status_and_retry_after(self):
+        req=Request(HttpResult(429,retry_after=120))
+        with self.assertRaises(GraphError) as exc:
+            self.reader(req).get_json(BASE+'/items/doc')
+        self.assertEqual((exc.exception.status,exc.exception.retry_after),(429,120))
+
     def test_adapter_with_authenticated_transport(self):
         def obj(value):
             return HttpResult(200,json.dumps(value).encode())
