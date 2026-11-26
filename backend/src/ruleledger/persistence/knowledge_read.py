@@ -51,11 +51,11 @@ def read_claim(connection, *, organization_id: str, workspace_id: str,
     """
     parameters = _parameters(organization_id,workspace_id,identity,valid_at,known_at,context)
     with connection.cursor() as cur:
-        cur.execute('SELECT v.id,v.statement,v.valid_from,v.valid_to,v.recorded_at,'+_EVIDENCE+' '+_ELIGIBLE+' AND v.claim_id=%s',(*parameters,claim_id))
+        cur.execute('SELECT v.id,v.statement,v.valid_from,v.valid_to,v.recorded_at,c.applicability,'+_EVIDENCE+' '+_ELIGIBLE+' AND v.claim_id=%s',(*parameters,claim_id))
         row = cur.fetchone()
         if row is None:
             return None
-        return dict(zip(("version_id", "statement", "valid_from", "valid_to", "recorded_at", "evidence"), row))
+        return dict(zip(("version_id", "statement", "valid_from", "valid_to", "recorded_at", "applicability", "evidence"), row))
 
 
 def search_claims(connection, *, organization_id,workspace_id,identity,question,valid_at,known_at,context,limit=6):

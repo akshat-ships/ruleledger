@@ -56,6 +56,6 @@ def hybrid_search(connection, *, question,query_vector,model_id,limit=6,**scope)
     eligible=[]
     for hit in ranked:
         current=read_claim(connection,claim_id=hit['claim_id'],**scope)
-        if current is not None and current['version_id']==hit['version_id'] and current['statement']==hit['statement'] and current['evidence']==hit['evidence']:
+        if current is not None and all(current[k]==hit[k] for k in current):
             eligible.append(hit)
     return eligible
