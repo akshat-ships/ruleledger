@@ -277,6 +277,54 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(list_pending(self.db,**owner)['questions'],[])
         self.assertEqual(self.db.execute('SELECT status FROM answer_jobs WHERE id=%s',(job,)).fetchone()[0],'needs_review')
 
+    def test_connector_sync_revision_acl_and_cursor_fencing(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connectors import create_connection,sync_one,disconnect
+        from ruleledger.ingestion.connector_contract import ChangePage,ResourceSnapshot,ConnectorRejected
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        connection_id=create_connection(self.db,**scope,provider='fixture',collection_id='library',identity_issuer='https://identity.example')
+        args=dict(organization_id='a',connection_id=connection_id)
+        class Adapter:
+            provider='fixture'
+            collection_id='library'
+            callback=None
+            def fetch_page(self,cursor):
+                self.cursor=cursor
+                if self.callback:
+                    self.callback()
+                return self.page
+        adapter=Adapter()
+        def active(revision,subjects=('staff',),payload=b'Rule text'):
+            return ResourceSnapshot('doc','active',revision,'text/plain',payload,subjects)
+        adapter.page=ChangePage('p1',(active('v1'),))
+        self.assertTrue(sync_one(self.db,**args,adapter=adapter))
+        source=self.db.execute("SELECT source_id FROM connector_resources WHERE connection_id=%s",(connection_id,)).fetchone()[0]
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs WHERE source_id=%s',(source,)).fetchone()[0],1)
+        adapter.page=ChangePage('p2',(active('v1',('owner',)),))
+        self.assertTrue(sync_one(self.db,**args,adapter=adapter))
+        self.assertEqual(adapter.cursor,'p1')
+        self.assertEqual(self.db.execute('SELECT principal_id FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchall(),[('owner',)])
+        adapter.page=ChangePage('bad',(active('v1',payload=b'Changed same revision'),))
+        with self.assertRaises(ValueError):
+            sync_one(self.db,**args,adapter=adapter)
+        self.assertEqual(self.db.execute('SELECT cursor FROM connector_connections WHERE id=%s',(connection_id,)).fetchone()[0],'p2')
+        adapter.page=ChangePage('p3',(active('v2'),))
+        self.assertTrue(sync_one(self.db,**args,adapter=adapter))
+        self.assertEqual(self.db.execute('SELECT revision_id FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchall(),[('v2',)])
+        # A concurrent accepted page fences the older fetch.
+        other=Adapter()
+        other.page=ChangePage('p4',(ResourceSnapshot('doc','deleted'),))
+        adapter.callback=lambda:sync_one(self.db,**args,adapter=other)
+        adapter.page=ChangePage('stale',(active('v2'),))
+        self.assertFalse(sync_one(self.db,**args,adapter=adapter))
+        self.assertEqual(self.db.execute('SELECT status FROM connector_resources WHERE source_id=%s',(source,)).fetchone()[0],'deleted')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_changes WHERE connection_id=%s',(connection_id,)).fetchone()[0],3)
+        disconnect(self.db,**scope,connection_id=connection_id)
+        with self.assertRaises(ConnectorRejected):
+            sync_one(self.db,**args,adapter=other)
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected

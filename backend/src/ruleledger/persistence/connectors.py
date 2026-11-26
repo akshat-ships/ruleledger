@@ -1,0 +1,115 @@
+"""Incremental sync with current-state ACL snapshots and atomic cursor advancement."""
+
+from hashlib import sha256
+import json
+from uuid import uuid4
+
+from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, identifier
+from ruleledger.ingestion.intake import register_revision
+from ruleledger.persistence.human_review import _actor
+
+
+def _idle(connection):
+    if not connection.autocommit or connection.info.transaction_status.name!='IDLE':
+        raise ConnectorRejected('Sync requires idle autocommit connection')
+
+
+def create_connection(connection, *, organization_id,workspace_id,identity,provider,collection_id,identity_issuer):
+    for value in (provider,collection_id,identity_issuer):
+        identifier(value)
+    with connection.transaction(),connection.cursor() as cur:
+        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        connection_id=str(uuid4())
+        cur.execute('''INSERT INTO connector_connections (organization_id,id,workspace_id,provider,collection_id,identity_issuer,approved_by)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)''',(organization_id,connection_id,workspace_id,provider,collection_id,identity_issuer,owner))
+        return connection_id
+
+
+def _source_id(connection_id,resource_id):
+    return 'connector:'+sha256(json.dumps([connection_id,resource_id]).encode()).hexdigest()
+
+
+def _revoke(cur,org,connection_id):
+    cur.execute('''UPDATE revision_access_grants g SET revoked_at=clock_timestamp() FROM connector_resources r
+        WHERE r.organization_id=%s AND r.connection_id=%s AND (g.organization_id,g.source_id)=(r.organization_id,r.source_id)
+          AND g.revoked_at IS NULL''',(org,connection_id))
+
+
+def disconnect(connection, *, organization_id,workspace_id,identity,connection_id):
+    scope=(organization_id,workspace_id)
+    with connection.transaction(),connection.cursor() as cur:
+        _actor(cur,scope,identity,('owner',))
+        cur.execute("""UPDATE connector_connections SET status='disconnected',generation=generation+1
+            WHERE organization_id=%s AND workspace_id=%s AND id=%s RETURNING id""",(*scope,connection_id))
+        if not cur.fetchone():
+            raise ConnectorRejected('Connection unavailable')
+        _revoke(cur,organization_id,connection_id)
+
+
+def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generation,resource):
+    source=_source_id(connection_id,resource.resource_id)
+    cur.execute('SELECT current_revision_id,status FROM connector_resources WHERE organization_id=%s AND connection_id=%s AND provider_resource_id=%s',
+                (org,connection_id,resource.resource_id))
+    previous=cur.fetchone()
+    if resource.status=='active':
+        register_revision(connection,organization_id=org,workspace_id=workspace,source_id=source,
+                          origin_uri=source,revision_id=resource.revision_id,media_type=resource.media_type,payload=resource.payload)
+    else:
+        # A tombstone may precede any content fetch; keep stable identity without creating evidence.
+        cur.execute('INSERT INTO source_resources VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',(org,source,source))
+    cur.execute('''INSERT INTO connector_resources (organization_id,connection_id,provider_resource_id,source_id,current_revision_id,status,observed_at)
+        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,connection_id,provider_resource_id)
+        DO UPDATE SET current_revision_id=EXCLUDED.current_revision_id,status=EXCLUDED.status,observed_at=EXCLUDED.observed_at''',
+        (org,connection_id,resource.resource_id,source,resource.revision_id,resource.status,observed))
+    if previous!=(resource.revision_id,resource.status):
+        cur.execute('INSERT INTO connector_changes VALUES (%s,%s,%s,%s,%s,%s,%s)',
+                    (org,connection_id,resource.resource_id,generation,resource.status,resource.revision_id,observed))
+    # Never infer historical-revision permission from the current provider ACL.
+    cur.execute('UPDATE revision_access_grants SET revoked_at=clock_timestamp() WHERE organization_id=%s AND source_id=%s AND revoked_at IS NULL',(org,source))
+    if resource.status!='active' or not resource.subjects:
+        return
+    cur.execute('''INSERT INTO revision_access_grants (organization_id,source_id,revision_id,principal_id,expires_at)
+        SELECT DISTINCT %s,%s,%s,i.principal_id,%s::timestamptz+interval '15 minutes' FROM identity_bindings i
+        JOIN principals p ON (p.organization_id,p.id)=(i.organization_id,i.principal_id)
+        WHERE i.organization_id=%s AND i.issuer=%s AND i.subject=ANY(%s) AND i.active AND p.active
+        ON CONFLICT (organization_id,source_id,revision_id,principal_id) DO UPDATE SET expires_at=EXCLUDED.expires_at,revoked_at=NULL''',
+        (org,source,resource.revision_id,observed,org,issuer,list(resource.subjects)))
+
+
+def sync_one(connection, *, organization_id,connection_id,adapter):
+    """Fetch outside transaction, then fence by generation; failed pages never advance cursor."""
+    _idle(connection)
+    row=connection.execute('''SELECT workspace_id,provider,collection_id,identity_issuer,cursor,generation,status,clock_timestamp()
+        FROM connector_connections WHERE organization_id=%s AND id=%s''',(organization_id,connection_id)).fetchone()
+    if not row or row[6] not in ('active','degraded') or (adapter.provider,adapter.collection_id)!=row[1:3]:
+        raise ConnectorRejected('Connection unavailable')
+    workspace,_,_,issuer,cursor,generation,_,observed=row
+    try:
+        page=adapter.fetch_page(cursor)
+        if not isinstance(page,ChangePage):
+            raise ConnectorRejected('Invalid page')
+    except AccessRevoked:
+        with connection.transaction(),connection.cursor() as cur:
+            cur.execute("""UPDATE connector_connections SET status='access_revoked',generation=generation+1
+                WHERE organization_id=%s AND id=%s AND generation=%s RETURNING id""",(organization_id,connection_id,generation))
+            if cur.fetchone():
+                _revoke(cur,organization_id,connection_id)
+        return False
+    except Exception:
+        connection.execute("""UPDATE connector_connections SET status='degraded' WHERE organization_id=%s AND id=%s AND generation=%s""",
+                           (organization_id,connection_id,generation))
+        raise ConnectorRejected('Provider synchronization failed') from None
+    with connection.transaction(),connection.cursor() as cur:
+        cur.execute('''SELECT generation,status FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE''',(organization_id,connection_id))
+        current=cur.fetchone()
+        if not current or current[0]!=generation or current[1] not in ('active','degraded'):
+            return False
+        # A slow page cannot mint fresh authorization from an old observation.
+        cur.execute("SELECT clock_timestamp()<%s::timestamptz+interval '15 minutes'",(observed,))
+        if not cur.fetchone()[0]:
+            raise ConnectorRejected('Expired page observation')
+        for resource in page.resources:
+            _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,resource)
+        cur.execute("""UPDATE connector_connections SET cursor=%s,generation=generation+1,status='active',last_success_at=clock_timestamp()
+            WHERE organization_id=%s AND id=%s""",(page.next_cursor,organization_id,connection_id))
+        return True
