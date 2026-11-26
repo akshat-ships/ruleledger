@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
-from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, identifier
+from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ResourceSnapshot, identifier
 from ruleledger.ingestion.intake import register_revision
 from ruleledger.persistence.human_review import _actor
 
