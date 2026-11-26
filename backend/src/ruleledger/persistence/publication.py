@@ -68,6 +68,12 @@ def _insert_version(cur, scope, claim_id, publication_id, statement, start, end,
 
 def publish_candidate(connection, *, organization_id: str, workspace_id: str,
                       candidate_id: str, reviewer_id: str, reviewed_digest: str) -> str:
+    return _publish_candidate(connection,organization_id=organization_id,workspace_id=workspace_id,
+                              candidate_id=candidate_id,reviewer_id=reviewer_id,reviewed_digest=reviewed_digest)
+
+
+def _publish_candidate(connection, *, organization_id, workspace_id, candidate_id, reviewer_id,
+                       reviewed_digest, governed=False):
     """Publish one candidate atomically, assuming a verified internal actor.
 
     An explicit target allows replacement within one current business interval.
@@ -76,6 +82,10 @@ def publish_candidate(connection, *, organization_id: str, workspace_id: str,
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         candidate, evidence, digest, _ = _review_snapshot(cur, scope, candidate_id, reviewer_id)
+        cur.execute('SELECT reviewer_id,status FROM candidate_reviews WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s FOR UPDATE',(*scope,candidate_id))
+        assignment = cur.fetchone()
+        if assignment is not None and (not governed or assignment!=(reviewer_id,'pending')):
+            raise PublicationRejected('Use assigned review workflow')
         if digest != reviewed_digest:
             raise PublicationRejected("Candidate changed; review again")
         claim_id, statement, valid_from, valid_to, _, target = candidate

@@ -227,6 +227,56 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(get_result(self.db,**scope,job_id=accepted)['status'],'answered')
         self.assertEqual(self.db.execute("SELECT count(*) FROM inference_usage WHERE organization_id='a' AND status='completed'").fetchone()[0],4)
 
+    def test_governed_candidate_assignment_and_decision(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.human_review import assign_candidate,preview_candidate,decide_candidate,list_pending
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        item=dict(**scope,candidate_id='c1')
+        with self.assertRaises(PublicationRejected):
+            assign_candidate(self.db,**item,reviewer_id='submitter',rationale='Independent review')
+        assign_candidate(self.db,**item,reviewer_id='owner',rationale='Assign department owner')
+        self.assertEqual(list_pending(self.db,**scope)['candidates'],['c1'])
+        with self.assertRaises(PublicationRejected):
+            self._publish()
+        old=preview_candidate(self.db,**item)['decision_digest']
+        self.db.execute("UPDATE candidates SET statement='deadline is December 5' WHERE id='c1'")
+        with self.assertRaises(PublicationRejected):
+            decide_candidate(self.db,**item,decision_digest=old,approve=True,rationale='Reviewed')
+        fresh=preview_candidate(self.db,**item)['decision_digest']
+        publication=decide_candidate(self.db,**item,decision_digest=fresh,approve=True,rationale='Confirmed updated deadline')
+        self.assertTrue(publication)
+        self.assertEqual(list_pending(self.db,**scope)['candidates'],[])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM candidate_review_events WHERE candidate_id='c1'").fetchone()[0],2)
+        self._candidate('c2')
+        second={**item,'candidate_id':'c2'}
+        assign_candidate(self.db,**second,reviewer_id='owner',rationale='Review conflict')
+        preview=preview_candidate(self.db,**second)
+        self.assertEqual(len(preview['overlaps']),1)
+        self.assertIsNone(decide_candidate(self.db,**second,decision_digest=preview['decision_digest'],approve=False,rationale='Conflicting dates'))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],1)
+
+    def test_question_review_requires_consent_and_assigned_identity(self):
+        from datetime import UTC,datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.answer_jobs import submit
+        from ruleledger.persistence.human_review import escalate_question,preview_question,close_question,list_pending
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        employee=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
+        owner={**employee,'identity':IdentityReference('https://identity.example','owner')}
+        job=submit(self.db,**employee,request_key='question',question='What is the deadline?',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=datetime.now(UTC),context={})
+        self.db.execute("UPDATE answer_jobs SET status='needs_review' WHERE id=%s",(job,))
+        with self.assertRaises(PublicationRejected):
+            escalate_question(self.db,**employee,job_id=job,reviewer_id='owner',consent=False)
+        escalate_question(self.db,**employee,job_id=job,reviewer_id='owner',consent=True)
+        self.assertEqual(list_pending(self.db,**owner)['questions'],[job])
+        with self.assertRaises(PublicationRejected):
+            preview_question(self.db,**{**owner,'identity':IdentityReference('https://identity.example','reviewer')},job_id=job)
+        self.assertEqual(preview_question(self.db,**owner,job_id=job)['question'],'What is the deadline?')
+        close_question(self.db,**owner,job_id=job,resolved=True,rationale='Asked policy team to clarify')
+        self.assertEqual(list_pending(self.db,**owner)['questions'],[])
+        self.assertEqual(self.db.execute('SELECT status FROM answer_jobs WHERE id=%s',(job,)).fetchone()[0],'needs_review')
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
