@@ -125,3 +125,45 @@ class ApiTests(unittest.TestCase):
         result=client.post(path,json={**body,'organization_id':'private'},headers=headers)
         self.assertEqual(result.status_code,422)
         self.assertNotIn('private',result.text)
+
+    def test_governance_routes_opt_in_and_verified_actor(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.persistence.publication import PublicationRejected
+        @contextmanager
+        def connection(settings):
+            yield object()
+        path='/v1/workspaces/admissions/governance'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        self.assertEqual(self.client.get(path+'/proposals',headers=headers).status_code,404)
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        with patch('ruleledger.api.governance.pending_proposals',return_value=[]) as proposals:
+            self.assertEqual(client.get(path+'/proposals').status_code,401)
+            proposals.assert_not_called()
+            self.assertEqual(client.get(path+'/proposals',headers=headers).json(),{'proposals':[]})
+            self.assertEqual(proposals.call_args.kwargs['identity'].subject,'staff')
+        body={'claim_id':'deadline','confirmed_statement':'Private synthetic policy','valid_from':'2026-11-15T00:00:00Z','reviewer_id':'reviewer','rationale':'Review'}
+        with patch('ruleledger.api.governance._stage_and_assign',return_value='candidate') as stage:
+            result=client.post(path+'/proposals/p1/candidate',json=body,headers=headers)
+            self.assertEqual((result.status_code,result.json()),(201,{'candidate_id':'candidate'}))
+            self.assertEqual(stage.call_args.kwargs['organization_id'],'a')
+            self.assertEqual(stage.call_args.kwargs['identity'].subject,'staff')
+            self.assertEqual(client.post(path+'/proposals/p1/candidate',json={**body,'owner_id':'spoof'},headers=headers).status_code,422)
+        with patch('ruleledger.api.governance.decide_candidate',side_effect=PublicationRejected('private evidence')):
+            result=client.post(path+'/candidates/candidate/decision',json={'decision_digest':'a'*64,'approve':True,'rationale':'Review'},headers=headers)
+            self.assertEqual(result.status_code,404)
+            self.assertNotIn('private',result.text)
+            self.assertEqual(result.headers['Cache-Control'],'no-store')
+
+    def test_governance_decisions_require_explicit_boolean(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used')))
+        headers={'Authorization':f'Bearer {self.token()}'}
+        with patch('ruleledger.api.governance.decide_candidate') as decide:
+            result=client.post('/v1/workspaces/admissions/governance/candidates/c1/decision',headers=headers,
+                               json={'decision_digest':'a'*64,'approve':'true','rationale':'Review'})
+            self.assertEqual(result.status_code,422)
+            decide.assert_not_called()
