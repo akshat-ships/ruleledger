@@ -325,6 +325,26 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ConnectorRejected):
             sync_one(self.db,**args,adapter=other)
 
+    def test_microsoft_adapter_end_to_end_synthetic_sync(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connectors import create_connection,sync_one
+        from ruleledger.ingestion.microsoft_drive import MicrosoftDriveAdapter,GraphError
+        from test_microsoft_drive import Reader,Access,NEXT
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        connection_id=create_connection(self.db,organization_id='a',workspace_id='admissions',
+            identity=IdentityReference('https://identity.example','owner'),provider='microsoft-drive',collection_id='drive1',identity_issuer='https://identity.example')
+        reader=Reader()
+        adapter=MicrosoftDriveAdapter(drive_id='drive1',reader=reader,access=Access())
+        args=dict(organization_id='a',connection_id=connection_id,adapter=adapter)
+        self.assertTrue(sync_one(self.db,**args))
+        source=self.db.execute('SELECT source_id FROM connector_resources WHERE connection_id=%s',(connection_id,)).fetchone()[0]
+        self.assertEqual(self.db.execute('SELECT principal_id FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchall(),[('employee',)])
+        reader.page={'value':[{'id':'doc','deleted':{}}],'@odata.deltaLink':NEXT}
+        reader.metadata=GraphError(404)
+        self.assertTrue(sync_one(self.db,**args))
+        self.assertEqual(self.db.execute('SELECT status FROM connector_resources WHERE source_id=%s',(source,)).fetchone()[0],'deleted')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchone()[0],0)
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
