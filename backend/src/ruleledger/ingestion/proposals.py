@@ -30,12 +30,14 @@ def _blocks(cur,scope,source_id,revision_id,actor):
     return tuple(Block(*row) for row in cur.fetchall())
 
 
-def extract_revision(connection, *, organization_id,workspace_id,source_id,revision_id,actor_id,model):
+def extract_revision(connection, *, organization_id,workspace_id,source_id,revision_id,actor_id,model,request_active=lambda cur: True):
     """Synthetic internal flow: validate input grants, call approved model, recheck and persist."""
     if not connection.autocommit or connection.info.transaction_status.name != 'IDLE':
         raise ExtractionRejected('Extraction requires a fresh autocommit connection')
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
+        if not request_active(cur):
+            raise ExtractionRejected('Extraction request unavailable')
         blocks = _blocks(cur,scope,source_id,revision_id,actor_id)
         digest = sha256(model_input(blocks).encode()).hexdigest()
         key = (*scope,source_id,revision_id,model.model_id,PROMPT_VERSION,digest)
@@ -46,6 +48,8 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
             return existing[0]
     proposals = extract_proposals(model,blocks)
     with connection.transaction(),connection.cursor() as cur:
+        if not request_active(cur):
+            raise ExtractionRejected('Extraction request unavailable')
         if _blocks(cur,scope,source_id,revision_id,actor_id)!=blocks:
             raise ExtractionRejected('Evidence changed; retry extraction')
         run_id = str(uuid4())
