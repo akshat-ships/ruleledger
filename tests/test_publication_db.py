@@ -71,6 +71,215 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             self._publish('c2')
 
+    def test_search_respects_scope_and_current_grants(self):
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import search_claims
+        from ruleledger.persistence.catalog import register_catalog_claim
+        self._publish()
+        claim_id = register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',
+            topic='Admissions',label='Graduate deadline',applicability={'program':'graduate'})
+        self._candidate('c2')
+        self.db.execute("UPDATE candidates SET claim_id=%s,statement='Graduate deadline is December 5' WHERE id='c2'",(claim_id,))
+        self._publish('c2')
+        known = self.db.execute('SELECT max(recorded_at) FROM publications').fetchone()[0]
+        args = dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            question='What is the deadline?',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        hits = search_claims(self.db,**args)
+        self.assertEqual(len(hits),1)
+        self.assertEqual(hits[0]['claim_id'],'deadline')
+        self.assertEqual(len(search_claims(self.db,**{**args,'context':{'program':'graduate'}})),2)
+        self.assertEqual(search_claims(self.db,**{**args,'question':'unrelated zebras'}),[])
+        self.assertEqual(search_claims(self.db,**{**args,'workspace_id':'finance'}),[])
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(search_claims(self.db,**args),[])
+
+    def test_hybrid_index_search_and_revocation(self):
+        from datetime import UTC,datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.hybrid import index_claim,search_vectors,hybrid_search
+        from test_hybrid import FixtureEmbedding,basis
+        self._publish()
+        known=self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        model=FixtureEmbedding()
+        self.assertTrue(index_claim(self.db,model=model,claim_id='deadline',**scope))
+        self.assertTrue(index_claim(self.db,model=model,claim_id='deadline',**scope))
+        self.assertEqual(model.calls,1)
+        hits=search_vectors(self.db,model_id=model.model_id,query_vector=basis(0),**scope)
+        self.assertEqual(hits[0]['claim_id'],'deadline')
+        self.assertEqual(search_vectors(self.db,model_id='different-model',query_vector=basis(0),**scope),[])
+        self.assertEqual(search_vectors(self.db,model_id=model.model_id,query_vector=basis(1),**scope),[])
+        self.assertEqual(hybrid_search(self.db,question='submission cutoff',query_vector=basis(0),model_id=model.model_id,**scope)[0]['claim_id'],'deadline')
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(hybrid_search(self.db,question='deadline',query_vector=basis(0),model_id=model.model_id,**scope),[])
+        self.assertFalse(index_claim(self.db,model=model,claim_id='deadline',**scope))
+
+    def test_answer_revocation_at_delivery(self):
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.verified_answers import answer_question
+        from test_hybrid import FixtureEmbedding
+        from test_verified_answers import Stage
+        self._publish()
+        known = self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]
+        scope = dict(organization_id='a', workspace_id='admissions', identity=IdentityReference('https://identity.example','staff'),
+                     valid_at=datetime(2026,11,15,tzinfo=UTC), known_at=known, context={})
+        rank = Stage('rank', lambda p: [p['claims'][0]['id']])
+        gen = Stage('gen', lambda p: [{'text': 'November 30.', 'version_ids': [p['claims'][0]['id']]}])
+        verify = Stage('verify', {'sentences': ['supported'], 'complete': True})
+        args = dict(question='What is the deadline?', embedding=FixtureEmbedding(), reranker=rank, generator=gen, verifier=verify, **scope)
+        self.assertEqual(answer_question(self.db, **args)['status'], 'model_verified')
+        verify.callback = lambda: self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(answer_question(self.db, **args)['status'], 'abstained')
+
+    def test_catalog_and_authority_conflict_inspection(self):
+        from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
+        from ruleledger.ingestion.extraction import ExtractionRejected
+        args = dict(organization_id='a',workspace_id='admissions',owner_id='owner',topic='Admissions',label='Application deadline',applicability={})
+        claim = register_catalog_claim(self.db,**args)
+        self.assertEqual(register_catalog_claim(self.db,**{**args,'label':'APPLICATION-DEADLINE'}),claim)
+        self.assertNotEqual(register_catalog_claim(self.db,**{**args,'applicability':{'program':'graduate'}}),claim)
+        with self.assertRaises(ExtractionRejected):
+            register_catalog_claim(self.db,**{**args,'owner_id':'employee'})
+        self.db.execute('UPDATE candidates SET claim_id=%s WHERE id=%s',(claim,'c1'))
+        self._publish()
+        self._candidate('c2')
+        self.db.execute("UPDATE candidates SET claim_id=%s,statement='deadline is December 5' WHERE id='c2'",(claim,))
+        set_source_authority(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',source_id='policy',revision_id='v1',rank=10,rationale='Approved institutional policy')
+        preview = inspect_candidate_conflicts(self.db,organization_id='a',workspace_id='admissions',candidate_id='c2',reviewer_id='owner')
+        self.assertEqual(preview['overlaps'][0]['relation'],'unclear')
+        self.assertEqual(preview['source_ranks'],[('policy',10)])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],1)
+
+    def test_conflict_comparison_requires_prior_evidence_access(self):
+        from ruleledger.persistence.catalog import inspect_candidate_conflicts
+        self._publish()
+        self._candidate('c2')
+        self.db.execute("INSERT INTO source_revisions VALUES ('a','policy','v2',repeat('c',64),now())")
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','policy','v2','owner',now()+interval '1 day',NULL)")
+        self.db.execute("UPDATE candidate_evidence SET revision_id='v2' WHERE candidate_id='c2'")
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='owner' AND revision_id='v1'")
+        with self.assertRaises(PublicationRejected):
+            inspect_candidate_conflicts(self.db,organization_id='a',workspace_id='admissions',candidate_id='c2',reviewer_id='owner')
+
+    def _register_ingestion(self, **overrides):
+        from ruleledger.ingestion.intake import register_revision
+        args = dict(organization_id='a',workspace_id='admissions',source_id='new-policy',
+                    origin_uri='synthetic:new-policy',revision_id='rev-1',media_type='text/markdown',
+                    payload=b'# Policy\n\nDeadline is November 30.')
+        return register_revision(self.db, **{**args,**overrides})
+
+    def test_ingestion_idempotency_and_parse(self):
+        from ruleledger.ingestion.intake import IntakeRejected, claim_job, process_one
+        self.assertTrue(self._register_ingestion())
+        self.assertFalse(self._register_ingestion())
+        with self.assertRaises(IntakeRejected):
+            self._register_ingestion(payload=b'Different content')
+        self.assertIsNone(claim_job(self.db,'b'))
+        self.assertTrue(process_one(self.db,'a'))
+        self.assertFalse(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('parsed',1))
+        self.assertEqual(self.db.execute('SELECT locator FROM canonical_blocks ORDER BY ordinal').fetchall(),[('line:1',),('line:3',)])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM revision_access_grants WHERE source_id='new-policy'").fetchone()[0],0)
+
+    def test_ingestion_extraction_and_independent_review(self):
+        from datetime import UTC, datetime
+        from ruleledger.ingestion.intake import process_one
+        from ruleledger.ingestion.proposals import extract_revision, stage_candidate
+        from ruleledger.ingestion.extraction import ExtractionRejected
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import read_claim
+        from ruleledger.persistence.catalog import register_catalog_claim, mapping_hints
+        from test_extraction import FixtureModel
+        self._register_ingestion()
+        process_one(self.db,'a')
+        model = FixtureModel([dict(kind='rule',statement='Deadline is November 30.',locator='line:3',
+                                  quote='Deadline is November 30.',effective_date_hint=None)])
+        args = dict(organization_id='a',workspace_id='admissions',source_id='new-policy',revision_id='rev-1',actor_id='owner',model=model)
+        with self.assertRaises(ExtractionRejected):
+            extract_revision(self.db,**args)
+        self.assertEqual(model.calls,0)
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','new-policy','rev-1','owner',now()+interval '1 day',NULL),('a','new-policy','rev-1','submitter',now()+interval '1 day',NULL),('a','new-policy','rev-1','employee',now()+interval '1 day',NULL)")
+        run = extract_revision(self.db,**args)
+        self.assertEqual(extract_revision(self.db,**args),run)
+        self.assertEqual(model.calls,1)
+        proposal = self.db.execute('SELECT id,effective_date_hint FROM extraction_proposals').fetchone()
+        self.assertIsNone(proposal[1])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        claim_id = register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',
+            topic='Admissions',label='Deadline',applicability={})
+        candidate = stage_candidate(self.db,organization_id='a',workspace_id='admissions',proposal_id=proposal[0],
+            owner_id='owner',claim_id=claim_id,confirmed_statement='Deadline is November 30.',valid_from=datetime(2026,11,1,tzinfo=UTC))
+        with self.assertRaises(PublicationRejected):
+            self._publish(candidate,reviewer_id='owner')
+        publication = self._publish(candidate,reviewer_id='submitter')
+        known = self.db.execute('SELECT recorded_at FROM publications WHERE id=%s',(publication,)).fetchone()[0]
+        answer = read_claim(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            claim_id=claim_id,valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        self.assertEqual(answer['statement'],'Deadline is November 30.')
+        self.assertEqual(answer['evidence'][0]['locator'],'line:3')
+        self.assertEqual(mapping_hints(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',proposal_id=proposal[0])[0].claim_id,claim_id)
+
+    def test_ingestion_distinct_revisions_and_unsupported_format(self):
+        from ruleledger.ingestion.intake import process_one
+        self.assertTrue(self._register_ingestion())
+        self.assertTrue(self._register_ingestion(revision_id='rev-2'))
+        self.assertTrue(self._register_ingestion(source_id='binary',origin_uri='synthetic:binary',media_type='application/octet-stream',payload=b'unsupported'))
+        for _ in range(3):
+            self.assertTrue(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM ingestion_jobs WHERE status='parsed'").fetchone()[0],2)
+        self.assertEqual(self.db.execute("SELECT status FROM ingestion_jobs WHERE source_id='binary'").fetchone()[0],'needs_review')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM canonical_blocks WHERE source_id='binary'").fetchone()[0],0)
+
+    def test_csv_worker_stores_table_rows(self):
+        from ruleledger.ingestion.intake import process_one
+        self._register_ingestion(media_type='text/csv',payload=b'Rule,Value\nDeadline,30 November')
+        self.assertTrue(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute("SELECT kind,locator FROM canonical_blocks ORDER BY ordinal").fetchall(),
+                         [('table_row','row:1'),('table_row','row:2')])
+
+    def test_ingestion_expired_lease_is_fenced(self):
+        from ruleledger.ingestion.blocks import parse_text
+        from ruleledger.ingestion.intake import claim_job, finish_job
+        self._register_ingestion()
+        first = claim_job(self.db,'a')
+        self.db.execute("UPDATE ingestion_jobs SET lease_until=now()-interval '1 second'")
+        second = claim_job(self.db,'a')
+        self.assertNotEqual(first.token,second.token)
+        self.assertFalse(finish_job(self.db,first,blocks=parse_text(first.payload,first.media_type)))
+        self.assertTrue(finish_job(self.db,second,blocks=parse_text(second.payload,second.media_type)))
+        self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('parsed',2))
+
+    def test_ingestion_exhausted_lease_is_terminal(self):
+        from ruleledger.ingestion.intake import claim_job
+        self._register_ingestion()
+        for _ in range(3):
+            self.assertIsNotNone(claim_job(self.db,'a'))
+            self.db.execute("UPDATE ingestion_jobs SET lease_until=now()-interval '1 second'")
+        self.assertIsNone(claim_job(self.db,'a'))
+        self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('failed',3))
+
+    def test_organization_row_security_for_non_owner(self):
+        from psycopg import sql
+        role = 'ruleledger_read_' + uuid4().hex
+        role_ident = sql.Identifier(role)
+        self.db.execute(sql.SQL('CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS').format(role_ident))
+        try:
+            self.db.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(self.schema), role_ident))
+            self.db.execute(sql.SQL('GRANT SELECT ON principals TO {}').format(role_ident))
+            with self.db.transaction():
+                self.db.execute(sql.SQL('SET LOCAL ROLE {}').format(role_ident))
+                self.assertTrue(self.db.execute("SELECT row_security_active('principals')").fetchone()[0])
+                self.db.execute("SELECT set_config('ruleledger.organization_id','a',true)")
+                self.assertEqual(self.db.execute('SELECT DISTINCT organization_id FROM principals').fetchall(), [('a',)])
+        finally:
+            self.db.execute(sql.SQL('REVOKE SELECT ON principals FROM {}').format(role_ident))
+            self.db.execute(sql.SQL('REVOKE USAGE ON SCHEMA {} FROM {}').format(sql.Identifier(self.schema), role_ident))
+            self.db.execute(sql.SQL('DROP ROLE {}').format(role_ident))
+
     def test_reviewer_requires_current_evidence_grant(self):
         digest = review_candidate(self.db, organization_id='a', workspace_id='admissions',
                                   candidate_id='c1', reviewer_id='owner')[2]
@@ -167,6 +376,13 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(statement_at(15, new_recorded), 'revised deadline')
         self.assertEqual(statement_at(5, new_recorded), 'deadline is November 30')
         self.assertEqual(statement_at(20, new_recorded), 'deadline is November 30')
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.knowledge_read import search_claims
+        search_args = dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'),
+            question='deadline',valid_at=datetime(2026,11,15,tzinfo=UTC),context={})
+        self.assertEqual(search_claims(self.db,**search_args,known_at=old_recorded)[0]['statement'],'deadline is November 30')
+        self.assertEqual(search_claims(self.db,**search_args,known_at=new_recorded)[0]['statement'],'revised deadline')
         self.assertEqual(self.db.execute("SELECT count(*) FROM claim_versions WHERE predecessor_version_id=%s", (old_id,)).fetchone()[0], 3)
         self.assertEqual(self.db.execute("SELECT count(*) FROM version_evidence").fetchone()[0], 4)
         self._candidate('c3')

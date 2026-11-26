@@ -1,0 +1,32 @@
+"""Explicit deployment-scoped configuration. No inherited demo defaults."""
+
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    organization_id: str
+    issuer: str
+    audience: str
+    public_key: str = field(repr=False)
+    database_url: str = field(repr=False)
+
+    def __post_init__(self):
+        if not all(v.strip() for v in (self.organization_id, self.issuer, self.audience,
+                                      self.public_key, self.database_url)):
+            raise ValueError("All service settings are required")
+        issuer = urlparse(self.issuer)
+        if issuer.scheme != 'https' or not issuer.hostname or issuer.query or issuer.fragment:
+            raise ValueError("Identity issuer must be an explicit HTTPS URL")
+
+    @classmethod
+    def from_environment(cls):
+        required = ('RULELEDGER_ORGANIZATION_ID', 'RULELEDGER_ISSUER', 'RULELEDGER_AUDIENCE',
+                    'RULELEDGER_PUBLIC_KEY_FILE', 'RULELEDGER_DATABASE_URL')
+        if any(not os.environ.get(name, '').strip() for name in required):
+            raise ValueError("Missing required Ruleledger service settings")
+        return cls(os.environ[required[0]], os.environ[required[1]], os.environ[required[2]],
+                   Path(os.environ[required[3]]).read_text(), os.environ[required[4]])
