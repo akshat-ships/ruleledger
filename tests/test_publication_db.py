@@ -345,6 +345,35 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT status FROM connector_resources WHERE source_id=%s',(source,)).fetchone()[0],'deleted')
         self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchone()[0],0)
 
+    def test_refresh_unchanged_connector_resource_revokes_access(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connectors import create_connection,sync_one,refresh_one
+        from ruleledger.ingestion.microsoft_drive import MicrosoftDriveAdapter
+        from test_microsoft_drive import Reader,Access,NEXT
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        connection_id=create_connection(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'),
+            provider='microsoft-drive',collection_id='drive1',identity_issuer='https://identity.example')
+        reader=Reader()
+        class MutableAccess(Access):
+            allowed=True
+            def subjects(self,**kwargs):
+                return ('staff',) if self.allowed else ()
+        access=MutableAccess()
+        adapter=MicrosoftDriveAdapter(drive_id='drive1',reader=reader,access=access)
+        args=dict(organization_id='a',connection_id=connection_id,adapter=adapter)
+        self.assertTrue(sync_one(self.db,**args))
+        source=self.db.execute('SELECT source_id FROM connector_resources WHERE connection_id=%s',(connection_id,)).fetchone()[0]
+        self.assertFalse(refresh_one(self.db,**args))
+        self.db.execute("UPDATE connector_resources SET observed_at=now()-interval '6 minutes' WHERE source_id=%s",(source,))
+        access.allowed=False
+        self.assertTrue(refresh_one(self.db,**args))
+        self.assertEqual(self.db.execute('SELECT cursor,generation FROM connector_connections WHERE id=%s',(connection_id,)).fetchone(),(NEXT,2))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchone()[0],0)
+        self.db.execute("UPDATE connector_resources SET observed_at=now()-interval '6 minutes' WHERE source_id=%s",(source,))
+        access.allowed=True
+        self.assertTrue(refresh_one(self.db,**args))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchone()[0],1)
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected

@@ -81,7 +81,7 @@ def sync_one(connection, *, organization_id,connection_id,adapter):
     _idle(connection)
     row=connection.execute('''SELECT workspace_id,provider,collection_id,identity_issuer,cursor,generation,status,clock_timestamp()
         FROM connector_connections WHERE organization_id=%s AND id=%s''',(organization_id,connection_id)).fetchone()
-    if not row or row[6] not in ('active','degraded') or (adapter.provider,adapter.collection_id)!=row[1:3]:
+    if not row or row[6] not in ('active','degraded') or (adapter.provider,adapter.collection_id)!=row[1:3] or getattr(adapter,'identity_issuer',None) not in (None,row[3]):
         raise ConnectorRejected('Connection unavailable')
     workspace,_,_,issuer,cursor,generation,_,observed=row
     try:
@@ -112,4 +112,44 @@ def sync_one(connection, *, organization_id,connection_id,adapter):
             _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,resource)
         cur.execute("""UPDATE connector_connections SET cursor=%s,generation=generation+1,status='active',last_success_at=clock_timestamp()
             WHERE organization_id=%s AND id=%s""",(page.next_cursor,organization_id,connection_id))
+        return True
+
+
+def refresh_one(connection, *, organization_id,connection_id,adapter):
+    """Refresh oldest due known resource without changing the delta cursor."""
+    _idle(connection)
+    row=connection.execute('''SELECT workspace_id,provider,collection_id,identity_issuer,generation,status,clock_timestamp()
+        FROM connector_connections WHERE organization_id=%s AND id=%s''',(organization_id,connection_id)).fetchone()
+    if not row or row[5] not in ('active','degraded') or (adapter.provider,adapter.collection_id)!=row[1:3] or getattr(adapter,'identity_issuer',None) not in (None,row[3]):
+        raise ConnectorRejected('Connection unavailable')
+    workspace,_,_,issuer,generation,_,observed=row
+    resource=connection.execute("""SELECT provider_resource_id FROM connector_resources WHERE organization_id=%s AND connection_id=%s
+        AND status<>'deleted' AND observed_at<=%s::timestamptz-interval '5 minutes' ORDER BY observed_at,provider_resource_id LIMIT 1""",
+        (organization_id,connection_id,observed)).fetchone()
+    if resource is None:
+        return False
+    try:
+        snapshot=adapter.refresh_resource(resource[0])
+        if not isinstance(snapshot,ResourceSnapshot) or snapshot.resource_id!=resource[0]:
+            raise ConnectorRejected('Invalid refresh snapshot')
+    except AccessRevoked:
+        with connection.transaction(),connection.cursor() as cur:
+            cur.execute("""UPDATE connector_connections SET status='access_revoked',generation=generation+1
+                WHERE organization_id=%s AND id=%s AND generation=%s RETURNING id""",(organization_id,connection_id,generation))
+            if cur.fetchone():
+                _revoke(cur,organization_id,connection_id)
+        return False
+    except Exception:
+        # Never renew grants on an uncertain refresh. Revoke this resource if the generation is current.
+        snapshot=ResourceSnapshot(resource[0],'access_revoked')
+    with connection.transaction(),connection.cursor() as cur:
+        cur.execute('SELECT generation,status FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE',(organization_id,connection_id))
+        current=cur.fetchone()
+        if not current or current[0]!=generation or current[1] not in ('active','degraded'):
+            return False
+        cur.execute("SELECT clock_timestamp()<%s::timestamptz+interval '15 minutes'",(observed,))
+        if not cur.fetchone()[0]:
+            snapshot=ResourceSnapshot(resource[0],'access_revoked')
+        _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,snapshot)
+        cur.execute('UPDATE connector_connections SET generation=generation+1 WHERE organization_id=%s AND id=%s',(organization_id,connection_id))
         return True

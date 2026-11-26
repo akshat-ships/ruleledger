@@ -142,6 +142,7 @@ class MicrosoftGraphReader:
                     or '..' in host or not host.endswith(('.sharepoint.com','.files.1drv.com'))):
                 raise ConnectorRejected('Invalid download host policy')
         self._base='/v1.0/drives/'+_segment(drive_id)
+        self.tenant_id=getattr(token_source,'tenant_id',None)
         self._token_source,self._hosts,self._request=token_source,download_hosts,request
 
     def _graph(self,url,*,content=False,max_bytes=524288):

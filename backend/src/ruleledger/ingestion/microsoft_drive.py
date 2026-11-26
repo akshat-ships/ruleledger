@@ -52,6 +52,10 @@ class MicrosoftDriveAdapter:
         self._base='https://graph.microsoft.com/v1.0/drives/'+self.collection_id
         self._delta_path=urlsplit(self._base+'/root/delta').path
         self._reader,self._access=reader,access
+        self.identity_issuer=getattr(access,'identity_issuer',None)
+        access_tenant=getattr(access,'tenant_id',None)
+        if access_tenant is not None and getattr(reader,'tenant_id',None)!=access_tenant:
+            raise ConnectorRejected('Application and delegated access tenant mismatch')
 
     def _cursor(self,url):
         if not isinstance(url,str) or len(url)>8192 or any(ord(c)<33 or ord(c)==127 for c in url):
@@ -94,6 +98,11 @@ class MicrosoftDriveAdapter:
 
     def _metadata(self,item_id):
         return self._reader.get_json(self._base+'/items/'+item_id)
+
+    def refresh_resource(self,item_id):
+        """Recheck a previously registered item even if delta returns no change."""
+        item_id=_segment(item_id)
+        return self._snapshot(item_id,{}) or ResourceSnapshot(item_id,'access_revoked')
 
     def _file_state(self,item_id,data):
         if not isinstance(data,dict) or data.get('id')!=item_id:
