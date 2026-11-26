@@ -1,6 +1,6 @@
 import unittest
 
-from ruleledger.ingestion.connector_contract import AccessRevoked, ConnectorRejected
+from ruleledger.ingestion.connector_contract import AccessRevoked, ConnectorRejected, ConnectorThrottled
 from ruleledger.ingestion.microsoft_drive import CursorExpired, GraphError, MicrosoftDriveAdapter
 
 
@@ -75,6 +75,12 @@ class MicrosoftDriveTests(unittest.TestCase):
             self.reader.page=GraphError(code)
             with self.subTest(code=code),self.assertRaises(error):
                 self.adapter.fetch_page(NEXT)
+
+    def test_throttle_preserves_retry_after(self):
+        self.reader.page=GraphError(429,120)
+        with self.assertRaises(ConnectorThrottled) as exc:
+            self.adapter.fetch_page(NEXT)
+        self.assertEqual(exc.exception.retry_after,120)
 
     def test_changed_acl_and_cross_drive_item(self):
         class ChangingAccess:

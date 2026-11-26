@@ -14,6 +14,12 @@ class AccessRevoked(RuntimeError):
     pass
 
 
+class ConnectorThrottled(ConnectorRejected):
+    def __init__(self, retry_after=None):
+        super().__init__('Provider throttled')
+        self.retry_after=retry_after if type(retry_after) is int and 0<=retry_after<=604800 else None
+
+
 def identifier(value, limit=512):
     if not isinstance(value,str) or not value.strip() or len(value)>limit or '\x00' in value:
         raise ConnectorRejected('Invalid connector identifier')

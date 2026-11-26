@@ -6,13 +6,14 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from ruleledger.ingestion.blocks import MAX_PAYLOAD
-from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ResourceSnapshot, identifier
+from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ConnectorThrottled, ResourceSnapshot, identifier
 
 
 class GraphError(RuntimeError):
-    def __init__(self,status):
+    def __init__(self,status,retry_after=None):
         super().__init__('Graph request failed')
         self.status=status
+        self.retry_after=retry_after
 
 
 class CursorExpired(ConnectorRejected):
@@ -70,6 +71,8 @@ class MicrosoftDriveAdapter:
         try:
             page=self._reader.get_json(url)
         except GraphError as exc:
+            if exc.status==429 or (exc.status==503 and exc.retry_after is not None):
+                raise ConnectorThrottled(exc.retry_after) from None
             if exc.status in (401,403):
                 raise AccessRevoked('Drive access unavailable') from None
             if exc.status==410:
@@ -148,6 +151,8 @@ class MicrosoftDriveAdapter:
             revision=sha256(etag.encode()).hexdigest()
             return ResourceSnapshot(item_id,'active',revision,media,payload,subjects)
         except GraphError as exc:
+            if exc.status==429 or (exc.status==503 and exc.retry_after is not None):
+                raise ConnectorThrottled(exc.retry_after) from None
             if exc.status==401:
                 raise AccessRevoked('Drive authentication unavailable') from None
             if exc.status in (403,404):
