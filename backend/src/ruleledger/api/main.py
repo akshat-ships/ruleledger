@@ -3,13 +3,16 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Response, Query
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from ruleledger.api.authentication import AuthenticationDenied, TokenVerifier
 from ruleledger.api.config import Settings
-from ruleledger.api.database import read_connection
+from ruleledger.api.database import read_connection, answer_connection
+from ruleledger.persistence.answer_jobs import submit, get_result, list_jobs, JobUnavailable, RequestConflict, QueueLimit
 from ruleledger.persistence.knowledge_read import read_claim, search_claims
 from ruleledger.domain.answers import evidence_response
 
@@ -26,11 +29,28 @@ class SearchQuery(ClaimQuery):
     limit: int = Field(default=6,ge=1,le=10)
 
 
-def create_app(settings: Settings | None = None, *, connection_factory=read_connection):
+class AnswerQuery(ClaimQuery):
+    request_key: str = Field(min_length=1,max_length=128)
+    question: str = Field(min_length=1,max_length=1000)
+
+
+def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection):
     settings = settings or Settings.from_environment()
     verifier = TokenVerifier(settings)
     app = FastAPI(title='Ruleledger', version='0.1.0', docs_url=None, redoc_url=None, openapi_url=None)
     bearer = HTTPBearer(auto_error=False)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request,_exc):
+        # The default validation response can echo submitted private content.
+        return JSONResponse(status_code=422,content={'detail':'Invalid request'},headers={'Cache-Control':'no-store'})
+
+    @app.middleware('http')
+    async def no_cache(request,call_next):
+        response=await call_next(request)
+        if request.url.path.startswith('/v1/'):
+            response.headers['Cache-Control']='no-store'
+        return response
 
     def verified_identity(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
         try:
@@ -75,5 +95,46 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
         except Exception:
             raise HTTPException(503,'Knowledge service unavailable') from None
         return evidence_response(hits)
+
+    if settings.answer_database_url:
+        @app.post('/v1/workspaces/{workspace_id}/answers',status_code=202)
+        def create_answer(workspace_id: str,query: AnswerQuery,identity=Depends(verified_identity)):
+            try:
+                with job_connection_factory(settings,identity,write=True) as conn:
+                    job_id=submit(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,
+                        request_key=query.request_key,question=query.question,valid_at=query.valid_at,known_at=query.known_at,context=query.context)
+            except JobUnavailable:
+                raise HTTPException(404,'Workspace unavailable') from None
+            except RequestConflict:
+                raise HTTPException(409,'Request key conflict') from None
+            except QueueLimit:
+                raise HTTPException(429,'Outstanding question limit') from None
+            except ValueError:
+                raise HTTPException(422,'Invalid question') from None
+            except Exception:
+                raise HTTPException(503,'Answer service unavailable') from None
+            return {'job_id':job_id}
+
+        @app.get('/v1/workspaces/{workspace_id}/answers')
+        def answer_history(workspace_id: str,limit: Annotated[int,Query(ge=1,le=100)]=50,identity=Depends(verified_identity)):
+            try:
+                with job_connection_factory(settings,identity,write=False) as conn:
+                    jobs=list_jobs(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,limit=limit)
+            except JobUnavailable:
+                raise HTTPException(404,'Workspace unavailable') from None
+            except Exception:
+                raise HTTPException(503,'Answer service unavailable') from None
+            return {'jobs':jobs}
+
+        @app.get('/v1/workspaces/{workspace_id}/answers/{job_id}')
+        def poll_answer(workspace_id: str,job_id: str,identity=Depends(verified_identity)):
+            try:
+                with job_connection_factory(settings,identity,write=False) as conn:
+                    result=get_result(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,job_id=job_id)
+            except Exception:
+                raise HTTPException(503,'Answer service unavailable') from None
+            if result is None or result['status']=='unavailable':
+                raise HTTPException(404,'Answer unavailable')
+            return result
 
     return app

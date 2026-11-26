@@ -1,0 +1,162 @@
+"""Tenant-bound worker runtime. Explicit deployment wiring is required to start."""
+
+import argparse
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from importlib import import_module
+import logging
+import signal
+from threading import Event
+from time import monotonic
+
+from ruleledger.ai.governance import Route
+from ruleledger.ingestion import intake
+from ruleledger.persistence import answer_jobs,connector_scheduler,extraction_jobs
+
+
+LANES={'connector':('connector',),'ingestion':('parse','discover','extract'),
+       'answer':('answer',),'all':('connector','parse','discover','extract','answer')}
+
+
+@dataclass(frozen=True,slots=True)
+class WorkerConfig:
+    organization_id: str
+    connection_factory: object = field(repr=False)
+    adapter_factory: object = field(default=None,repr=False)
+    extraction_route: Route | None = None
+    extraction_model: object = field(default=None,repr=False)
+    answer_routes: dict | None = None
+    answer_models: dict | None = field(default=None,repr=False)
+
+    def validate(self,lane):
+        if lane not in LANES or not isinstance(self.organization_id,str) or not self.organization_id.strip() or not callable(self.connection_factory):
+            raise ValueError('Invalid worker configuration')
+        stages=LANES[lane]
+        if 'connector' in stages and not callable(self.adapter_factory):
+            raise ValueError('Connector adapter factory required')
+        if 'extract' in stages and (not isinstance(self.extraction_route,Route) or
+                getattr(self.extraction_model,'model_id',None)!=self.extraction_route.model_id or not self.extraction_route.max_output_tokens):
+            raise ValueError('Approved extraction model required')
+        if 'answer' in stages:
+            expected={'embedding','rerank','generate','verify'}
+            if not isinstance(self.answer_routes,dict) or not isinstance(self.answer_models,dict) or set(self.answer_routes)!=expected or set(self.answer_models)!=expected:
+                raise ValueError('Approved answer models required')
+            for stage,route in self.answer_routes.items():
+                if not isinstance(route,Route) or route.model_id!=getattr(self.answer_models[stage],'model_id',None) or (stage=='embedding')!=(route.max_output_tokens==0):
+                    raise ValueError('Invalid answer model route')
+            if self.answer_routes['generate'].model_id==self.answer_routes['verify'].model_id:
+                raise ValueError('Independent verifier required')
+
+
+def postgres_factory(database_url,organization_id):
+    """Fresh scoped connection per operation; use a dedicated least-privilege worker role.
+
+    DSN is supplied by trusted deployment code. Never logs it. RLS provisioning
+    for all worker tables is a release gate, not assumed here.
+    """
+    @contextmanager
+    def connect():
+        import psycopg
+        with psycopg.connect(database_url,autocommit=True,connect_timeout=5) as conn:
+            role=conn.execute('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone()
+            if role is None or any(role):
+                raise RuntimeError('Privileged worker database role rejected')
+            conn.execute("SELECT set_config('ruleledger.organization_id',%s,false)",(organization_id,))
+            conn.execute("SELECT set_config('statement_timeout','10000',false)")
+            yield conn
+    return connect
+
+
+class Worker:
+    def __init__(self,config,*,lane='all',clock=monotonic):
+        config.validate(lane)
+        self.config,self.stages,self.clock=config,LANES[lane],clock
+        self._retry_at={stage:0 for stage in self.stages}
+        self._failures={stage:0 for stage in self.stages}
+        self._metrics={stage:{'worked':0,'idle':0,'errors':0} for stage in self.stages}
+
+    def _step(self,stage,connection):
+        c=self.config
+        org=c.organization_id
+        if stage=='connector':
+            return connector_scheduler.tick(connection,org,adapter_factory=c.adapter_factory)
+        if stage=='parse':
+            return intake.process_one(connection,org)
+        if stage=='discover':
+            return extraction_jobs.discover(connection,org)
+        if stage=='extract':
+            return extraction_jobs.process_one(connection,org,route=c.extraction_route,model=c.extraction_model)
+        if stage=='answer':
+            return answer_jobs.process_governed(connection,org,approved_routes=c.answer_routes,models=c.answer_models)
+        raise ValueError('Unknown worker stage')
+
+    def pass_once(self,stop=None):
+        """At most one operation per stage; failures do not starve other stages."""
+        progressed=False
+        for stage in self.stages:
+            if stop is not None and stop.is_set():
+                break
+            if self.clock()<self._retry_at[stage]:
+                continue
+            try:
+                with self.config.connection_factory() as connection:
+                    if not connection.autocommit or connection.info.transaction_status.name!='IDLE':
+                        raise RuntimeError('Worker requires idle autocommit connection')
+                    worked=bool(self._step(stage,connection))
+            except Exception:
+                self._failures[stage]=min(6,self._failures[stage]+1)
+                self._retry_at[stage]=self.clock()+min(60,2**self._failures[stage])
+                self._metrics[stage]['errors']+=1
+                # Never log exception text or traceback (may contain customer data).
+                logging.getLogger(__name__).warning('Worker stage failed: %s',stage)
+                continue
+            self._failures[stage]=0
+            self._retry_at[stage]=0
+            self._metrics[stage]['worked' if worked else 'idle']+=1
+            progressed|=worked
+        return progressed
+
+    def metrics(self):
+        return {stage:dict(counts) for stage,counts in self._metrics.items()}
+
+    def run(self,stop,*,idle_seconds=1.0):
+        if not 0.1<=idle_seconds<=30:
+            raise ValueError('Invalid worker idle interval')
+        while not stop.is_set():
+            if not self.pass_once(stop):
+                stop.wait(idle_seconds)
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='Ruleledger explicitly configured background worker')
+    parser.add_argument('--factory',required=True,help='Trusted deployment module:function returning WorkerConfig')
+    parser.add_argument('--lane',choices=tuple(LANES),required=True)
+    parser.add_argument('--once',action='store_true',help='Run one bounded pass and exit')
+    args=parser.parse_args(argv)
+    module,sep,name=args.factory.partition(':')
+    if not sep or not module or not name:
+        parser.error('Factory must be module:function')
+    try:
+        config=getattr(import_module(module),name)()
+        if not isinstance(config,WorkerConfig):
+            raise ValueError('Invalid worker config')
+        worker=Worker(config,lane=args.lane)
+    except Exception:
+        parser.exit(2,'Worker initialization failed\n')
+    stop=Event()
+    def shutdown(signum,frame):
+        stop.set()
+    if args.once:
+        worker.pass_once(stop)
+        return int(any(stage['errors'] for stage in worker.metrics().values()))
+    previous={s:signal.signal(s,shutdown) for s in (signal.SIGTERM,signal.SIGINT)}
+    try:
+        worker.run(stop)
+    finally:
+        for s,handler in previous.items():
+            signal.signal(s,handler)
+    return 0
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

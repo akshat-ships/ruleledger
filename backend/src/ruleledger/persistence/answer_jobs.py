@@ -19,6 +19,18 @@ def _idle(connection):
         raise ValueError('Jobs require idle autocommit connections')
 
 
+class JobUnavailable(ValueError):
+    pass
+
+
+class RequestConflict(ValueError):
+    pass
+
+
+class QueueLimit(ValueError):
+    pass
+
+
 def _principal(connection, organization_id, workspace_id, identity):
     row = connection.execute('''SELECT p.id FROM identity_bindings i JOIN principals p
         ON (p.organization_id,p.id)=(i.organization_id,i.principal_id) JOIN workspace_memberships m
@@ -40,14 +52,29 @@ def submit(connection, *, organization_id, workspace_id, identity, request_key, 
     with connection.transaction():
         principal = _principal(connection, organization_id, workspace_id, identity)
         if principal is None:
-            raise ValueError('Unavailable workspace')
+            raise JobUnavailable('Unavailable workspace')
+        # Serialize admission per verified identity across workspaces; no principal UPDATE privilege needed.
+        lock_key=json.dumps([organization_id,identity.issuer,identity.subject],separators=(',',':'))
+        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',(lock_key,))
+        if _principal(connection,organization_id,workspace_id,identity)!=principal:
+            raise JobUnavailable('Unavailable workspace')
         key = (organization_id,workspace_id,principal,identity.issuer,identity.subject,request_key)
+        existing=connection.execute('''SELECT id,question,valid_at,known_at,context FROM answer_jobs WHERE organization_id=%s AND workspace_id=%s
+            AND principal_id=%s AND issuer=%s AND subject=%s AND request_key=%s''',key).fetchone()
+        if existing is not None:
+            if existing[1:]!=(question,valid_at,known_at,context):
+                raise RequestConflict('Request key conflict')
+            return existing[0]
+        queued=connection.execute("""SELECT count(*) FROM answer_jobs WHERE organization_id=%s AND issuer=%s AND subject=%s
+            AND status IN ('queued','running')""",(organization_id,identity.issuer,identity.subject)).fetchone()[0]
+        if queued>=20:
+            raise QueueLimit('Outstanding question limit')
         connection.execute('''INSERT INTO answer_jobs (organization_id,workspace_id,principal_id,issuer,subject,request_key,id,question,valid_at,known_at,context)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb) ON CONFLICT DO NOTHING''', (*key,str(uuid4()),question,valid_at,known_at,payload))
         row = connection.execute('''SELECT id,question,valid_at,known_at,context FROM answer_jobs WHERE organization_id=%s AND workspace_id=%s
             AND principal_id=%s AND issuer=%s AND subject=%s AND request_key=%s''', key).fetchone()
         if row[1:] != (question,valid_at,known_at,context):
-            raise ValueError('Request key conflict')
+            raise RequestConflict('Request key conflict')
         return row[0]
 
 
@@ -153,3 +180,19 @@ def get_result(connection, *, organization_id, workspace_id, identity, job_id):
     if _principal(connection,organization_id,workspace_id,identity) != principal:
         return None
     return {'status': 'answered','answer': row[9]}
+
+
+def list_jobs(connection, *, organization_id,workspace_id,identity,limit=50):
+    """Own submitted questions and status only; answer text requires fresh get_result checks."""
+    _idle(connection)
+    if type(limit) is not int or not 1<=limit<=100:
+        raise ValueError('Invalid history limit')
+    principal=_principal(connection,organization_id,workspace_id,identity)
+    if principal is None:
+        raise JobUnavailable('Unavailable workspace')
+    rows=connection.execute('''SELECT id,question,valid_at,known_at,created_at,status FROM answer_jobs
+        WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s AND issuer=%s AND subject=%s
+        ORDER BY created_at DESC,id DESC LIMIT %s''',(organization_id,workspace_id,principal,identity.issuer,identity.subject,limit)).fetchall()
+    if _principal(connection,organization_id,workspace_id,identity)!=principal:
+        raise JobUnavailable('Unavailable workspace')
+    return [dict(zip(('job_id','question','valid_at','known_at','created_at','status'),row)) for row in rows]

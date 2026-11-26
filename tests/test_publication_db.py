@@ -407,6 +407,126 @@ class PublicationTests(unittest.TestCase):
         self.db.execute("UPDATE connector_schedules SET blocked_until=now(),next_sync_at=now() WHERE connection_id=%s",(conn_id,))
         self.assertIsNone(claim(self.db,'a'))
 
+    def test_automatic_extraction_to_owner_queue(self):
+        from ruleledger.ai.governance import Route
+        from ruleledger.ingestion.intake import register_revision,process_one as parse_one
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.extraction_jobs import configure,discover,claim,finish,process_one,pending_proposals
+        from test_extraction import FixtureModel
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        model=FixtureModel([dict(kind='rule',statement='Deadline is November 30.',locator='line:1',quote='Deadline is November 30.',effective_date_hint=None)])
+        route=Route(model.model_id,100,100,2,3)
+        register_revision(self.db,organization_id='a',workspace_id='admissions',source_id='automatic',origin_uri='synthetic:auto',revision_id='v1',media_type='text/plain',payload=b'Deadline is November 30.')
+        self.assertTrue(parse_one(self.db,'a'))
+        self.assertEqual(discover(self.db,'a'),0)
+        configure(self.db,**owner,model_id=model.model_id,enabled=True)
+        self.assertEqual(discover(self.db,'a'),0)
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','automatic','v1','owner',now()+interval '1 day',NULL)")
+        self.db.execute("INSERT INTO inference_budgets VALUES ('a',10000,20)")
+        self.assertEqual(discover(self.db,'a'),1)
+        self.assertEqual(discover(self.db,'a'),0)
+        old=claim(self.db,'a')
+        self.assertIsNone(claim(self.db,'a'))
+        self.db.execute("UPDATE extraction_jobs SET lease_until=now()-interval '1 second' WHERE source_id='automatic'")
+        self.assertTrue(process_one(self.db,'a',route=route,model=model))
+        self.assertFalse(finish(self.db,old,'needs_review'))
+        self.assertEqual(model.calls,1)
+        self.assertEqual(self.db.execute("SELECT status FROM extraction_jobs WHERE source_id='automatic'").fetchone()[0],'ready')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM inference_usage WHERE stage='extract' AND status='completed'").fetchone()[0],1)
+        self.assertEqual(pending_proposals(self.db,**owner)[0]['statement'],'Deadline is November 30.')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        with self.assertRaises(PublicationRejected):
+            pending_proposals(self.db,**{**owner,'identity':IdentityReference('https://identity.example','staff')})
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE source_id='automatic'")
+        self.assertEqual(pending_proposals(self.db,**owner),[])
+
+    def test_automatic_extraction_policy_change_fences_model_result(self):
+        from ruleledger.ai.governance import Route
+        from ruleledger.ingestion.intake import register_revision,process_one as parse_one
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.extraction_jobs import configure,discover,process_one
+        from test_extraction import FixtureModel
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        class PausingModel(FixtureModel):
+            def complete(inner,system,document):
+                configure(self.db,**owner,model_id=inner.model_id,enabled=False)
+                return super().complete(system,document)
+        model=PausingModel([])
+        route=Route(model.model_id,100,100,2,3)
+        configure(self.db,**owner,model_id=model.model_id,enabled=True)
+        register_revision(self.db,organization_id='a',workspace_id='admissions',source_id='automatic',origin_uri='synthetic:auto',revision_id='v1',media_type='text/plain',payload=b'Rule')
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','automatic','v1','owner',now()+interval '1 day',NULL)")
+        self.db.execute("INSERT INTO inference_budgets VALUES ('a',10000,20)")
+        self.assertTrue(parse_one(self.db,'a'))
+        self.assertEqual(discover(self.db,'a'),1)
+        self.assertFalse(process_one(self.db,'a',route=route,model=model))
+        self.assertEqual(self.db.execute('SELECT status FROM extraction_jobs').fetchone()[0],'superseded')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM extraction_runs').fetchone()[0],0)
+        self.assertEqual(discover(self.db,'a'),0)
+
+    def test_worker_end_to_end_synthetic_product_flow(self):
+        from contextlib import contextmanager
+        from datetime import UTC,datetime
+        from ruleledger.ai.governance import Route
+        from ruleledger.ingestion.connector_contract import ChangePage,ResourceSnapshot
+        from ruleledger.ingestion.proposals import stage_candidate
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connectors import create_connection
+        from ruleledger.persistence.extraction_jobs import configure,pending_proposals
+        from ruleledger.persistence.human_review import assign_candidate,preview_candidate,decide_candidate
+        from ruleledger.persistence.answer_jobs import submit,get_result
+        from ruleledger.worker import Worker,WorkerConfig
+        from test_extraction import FixtureModel
+        from test_hybrid import FixtureEmbedding
+        from test_verified_answers import Stage
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        scope=dict(organization_id='a',workspace_id='admissions')
+        owner=dict(**scope,identity=IdentityReference('https://identity.example','owner'))
+        reviewer=dict(**scope,identity=IdentityReference('https://identity.example','reviewer'))
+        employee=dict(**scope,identity=IdentityReference('https://identity.example','staff'))
+        connection_id=create_connection(self.db,**owner,provider='fixture',collection_id='library',identity_issuer='https://identity.example')
+        self.db.execute("UPDATE connector_schedules SET next_refresh_at=now()+interval '1 minute' WHERE connection_id=%s",(connection_id,))
+        class Adapter:
+            provider='fixture'
+            collection_id='library'
+            def fetch_page(self,cursor):
+                return ChangePage('next',(ResourceSnapshot('doc','active','v1','text/plain',b'Deadline is November 30.',('owner','reviewer','staff')),))
+        extraction=FixtureModel([dict(kind='rule',statement='Deadline is November 30.',locator='line:1',quote='Deadline is November 30.',effective_date_hint=None)])
+        configure(self.db,**owner,model_id=extraction.model_id,enabled=True)
+        self.db.execute("INSERT INTO inference_budgets VALUES ('a',100000,20)")
+        class MeteredEmbedding(FixtureEmbedding):
+            def embed_with_usage(self,text):
+                return self.embed(text),5
+        models=dict(embedding=MeteredEmbedding(),rerank=Stage('rank',lambda p:[p['claims'][0]['id']]),
+            generate=Stage('gen',lambda p:[{'text':'November 30.','version_ids':[p['claims'][0]['id']]}]),
+            verify=Stage('verify',{'sentences':['supported'],'complete':True}))
+        routes={stage:Route(m.model_id,100,0 if stage=='embedding' else 100,2,0 if stage=='embedding' else 3) for stage,m in models.items()}
+        @contextmanager
+        def connect():
+            yield self.db
+        worker=Worker(WorkerConfig('a',connect,lambda org,cid:Adapter(),Route(extraction.model_id,100,100,2,3),extraction,routes,models))
+        self.assertTrue(worker.pass_once())
+        proposals=pending_proposals(self.db,**owner)
+        self.assertEqual(len(proposals),1)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        candidate=stage_candidate(self.db,**scope,proposal_id=proposals[0]['proposal_id'],owner_id='owner',claim_id='deadline',
+            confirmed_statement='Deadline is November 30.',valid_from=datetime(2026,11,1,tzinfo=UTC))
+        assign_candidate(self.db,**owner,candidate_id=candidate,reviewer_id='submitter',rationale='Independent review')
+        preview=preview_candidate(self.db,**reviewer,candidate_id=candidate)
+        decide_candidate(self.db,**reviewer,candidate_id=candidate,decision_digest=preview['decision_digest'],approve=True,rationale='Confirmed')
+        known=self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]
+        job=submit(self.db,**employee,request_key='date',question='What is the deadline?',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})
+        self.assertTrue(worker.pass_once())
+        response=get_result(self.db,**employee,job_id=job)
+        self.assertEqual(response['status'],'answered')
+        self.assertEqual(response['answer']['sentences'][0]['text'],'November 30.')
+        self.assertEqual(sum(s['errors'] for s in worker.metrics().values()),0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM inference_usage WHERE status='completed'").fetchone()[0],5)
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(get_result(self.db,**employee,job_id=job),{'status':'unavailable'})
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
@@ -534,6 +654,45 @@ class PublicationTests(unittest.TestCase):
             self.db.execute("UPDATE ingestion_jobs SET lease_until=now()-interval '1 second'")
         self.assertIsNone(claim_job(self.db,'a'))
         self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('failed',3))
+
+    def test_answer_api_role_identity_fence_and_queue_limit(self):
+        from datetime import UTC,datetime
+        from psycopg import sql
+        from ruleledger.api.database import READ_TABLES,_REQUEST_COLUMNS,check_answer_role
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.answer_jobs import submit,list_jobs,QueueLimit
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
+        request=dict(question='Synthetic question',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=datetime(2026,11,26,tzinfo=UTC),context={})
+        other=submit(self.db,**{**scope,'identity':IdentityReference('https://identity.example','owner')},**request,request_key='owner')
+        role=sql.Identifier('ruleledger_api_'+uuid4().hex)
+        self.db.execute(sql.SQL('CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS').format(role))
+        try:
+            self.db.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(self.schema),role))
+            tables=sql.SQL(',').join(sql.Identifier(t) for t in (*READ_TABLES,'answer_jobs'))
+            self.db.execute(sql.SQL('GRANT SELECT ON {} TO {}').format(tables,role))
+            self.db.execute(sql.SQL('GRANT INSERT ({}) ON answer_jobs TO {}').format(sql.SQL(',').join(sql.Identifier(c) for c in _REQUEST_COLUMNS),role))
+            self.db.execute(sql.SQL('SET ROLE {}').format(role))
+            self.db.execute("SELECT set_config('ruleledger.organization_id','a',false),set_config('ruleledger.request_issuer','https://identity.example',false),set_config('ruleledger.request_subject','staff',false)")
+            check_answer_role(self.db)
+            first=submit(self.db,**scope,**request,request_key='first')
+            for i in range(19):
+                submit(self.db,**scope,**request,request_key=f'job-{i}')
+            with self.assertRaises(QueueLimit):
+                submit(self.db,**scope,**request,request_key='over-limit')
+            self.assertEqual(submit(self.db,**scope,**request,request_key='first'),first)
+            self.assertEqual(len(list_jobs(self.db,**scope)),20)
+            self.assertEqual(self.db.execute('SELECT count(*) FROM answer_jobs WHERE id=%s',(other,)).fetchone()[0],0)
+            self.db.execute('RESET ROLE')
+            self.db.execute(sql.SQL('GRANT UPDATE(status) ON answer_jobs TO {}').format(role))
+            self.db.execute(sql.SQL('SET ROLE {}').format(role))
+            with self.assertRaises(RuntimeError):
+                check_answer_role(self.db)
+        finally:
+            self.db.execute('RESET ROLE')
+            self.db.execute("SELECT set_config('ruleledger.organization_id','',false),set_config('ruleledger.request_issuer','',false),set_config('ruleledger.request_subject','',false)")
+            self.db.execute(sql.SQL('DROP OWNED BY {}').format(role))
+            self.db.execute(sql.SQL('DROP ROLE {}').format(role))
 
     def test_organization_row_security_for_non_owner(self):
         from psycopg import sql
