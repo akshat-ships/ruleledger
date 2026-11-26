@@ -20,6 +20,7 @@ class HttpResult:
     status: int
     body: bytes = field(default=b'', repr=False)
     location: str | None = field(default=None, repr=False)
+    retry_after: int | None = None
 
 
 def _https_url(url):
@@ -47,7 +48,9 @@ def https_request(method,url,*,headers,body=None,max_bytes):
                 locations=response.headers.get_all('Location') or []
                 return HttpResult(302,location=locations[0] if len(locations)==1 else None)
             if response.status!=200:
-                return HttpResult(response.status)
+                delay=response.getheader('Retry-After','')
+                retry_after=int(delay) if isinstance(delay,str) and delay.isascii() and delay.isdecimal() and len(delay)<=6 else None
+                return HttpResult(response.status,retry_after=retry_after)
             if response.getheader('Content-Encoding','identity').lower()!='identity':
                 raise ConnectorRejected('Unexpected response encoding')
             declared=response.getheader('Content-Length')
@@ -70,7 +73,7 @@ def _call(request,method,url,*,headers,body=None,max_bytes):
     try:
         result=request(method,url,headers=headers,body=body,max_bytes=max_bytes)
     except GraphError as exc:
-        raise GraphError(exc.status) from None
+        raise GraphError(exc.status,exc.retry_after) from None
     except Exception:
         raise ConnectorRejected('HTTPS request unavailable') from None
     if not isinstance(result,HttpResult) or not isinstance(result.body,bytes) or len(result.body)>max_bytes:
@@ -119,7 +122,7 @@ class EntraApplicationToken:
             response=_call(self._request,'POST','https://login.microsoftonline.com/'+self.tenant_id+'/oauth2/v2.0/token',
                            headers={'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body=body,max_bytes=65536)
             if response.status!=200:
-                raise GraphError(response.status)
+                raise GraphError(response.status,response.retry_after)
             data=_object(response.body)
             token,expires=data.get('access_token'),data.get('expires_in')
             if (not isinstance(token,str) or not 0<len(token)<=16384 or not re.fullmatch(r'[A-Za-z0-9._~+/=-]+',token)
@@ -166,7 +169,7 @@ class MicrosoftGraphReader:
     def get_json(self,url):
         result=self._graph(url)
         if result.status!=200:
-            raise GraphError(result.status)
+            raise GraphError(result.status,result.retry_after)
         return _object(result.body)
 
     def download(self,url,*,max_bytes):
@@ -180,7 +183,7 @@ class MicrosoftGraphReader:
             # No authorization or cookies forwarded, no further redirects.
             result=_call(self._request,'GET',result.location,headers={'Accept':'application/octet-stream'},max_bytes=max_bytes)
         if result.status!=200:
-            raise GraphError(result.status)
+            raise GraphError(result.status,result.retry_after)
         if len(result.body)>max_bytes:
             raise ConnectorRejected('Download size limit')
         return result.body

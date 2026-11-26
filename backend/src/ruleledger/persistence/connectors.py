@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
-from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ResourceSnapshot, identifier
+from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ConnectorThrottled, ResourceSnapshot, identifier
 from ruleledger.ingestion.intake import register_revision
 from ruleledger.persistence.human_review import _actor
 
@@ -22,6 +22,7 @@ def create_connection(connection, *, organization_id,workspace_id,identity,provi
         connection_id=str(uuid4())
         cur.execute('''INSERT INTO connector_connections (organization_id,id,workspace_id,provider,collection_id,identity_issuer,approved_by)
             VALUES (%s,%s,%s,%s,%s,%s,%s)''',(organization_id,connection_id,workspace_id,provider,collection_id,identity_issuer,owner))
+        cur.execute('INSERT INTO connector_schedules (organization_id,connection_id) VALUES (%s,%s)',(organization_id,connection_id))
         return connection_id
 
 
@@ -76,9 +77,11 @@ def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generat
         (org,source,resource.revision_id,observed,org,issuer,list(resource.subjects)))
 
 
-def sync_one(connection, *, organization_id,connection_id,adapter):
+def sync_one(connection, *, organization_id,connection_id,adapter,lease_valid=lambda: True):
     """Fetch outside transaction, then fence by generation; failed pages never advance cursor."""
     _idle(connection)
+    if not lease_valid():
+        return False
     row=connection.execute('''SELECT workspace_id,provider,collection_id,identity_issuer,cursor,generation,status,clock_timestamp()
         FROM connector_connections WHERE organization_id=%s AND id=%s''',(organization_id,connection_id)).fetchone()
     if not row or row[6] not in ('active','degraded') or (adapter.provider,adapter.collection_id)!=row[1:3] or getattr(adapter,'identity_issuer',None) not in (None,row[3]):
@@ -90,19 +93,27 @@ def sync_one(connection, *, organization_id,connection_id,adapter):
             raise ConnectorRejected('Invalid page')
     except AccessRevoked:
         with connection.transaction(),connection.cursor() as cur:
+            cur.execute('SELECT id FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE',(organization_id,connection_id))
+            if not lease_valid():
+                return False
             cur.execute("""UPDATE connector_connections SET status='access_revoked',generation=generation+1
                 WHERE organization_id=%s AND id=%s AND generation=%s RETURNING id""",(organization_id,connection_id,generation))
             if cur.fetchone():
                 _revoke(cur,organization_id,connection_id)
         return False
+    except ConnectorThrottled:
+        raise
     except Exception:
-        connection.execute("""UPDATE connector_connections SET status='degraded' WHERE organization_id=%s AND id=%s AND generation=%s""",
-                           (organization_id,connection_id,generation))
+        with connection.transaction(),connection.cursor() as cur:
+            cur.execute('SELECT id FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE',(organization_id,connection_id))
+            if lease_valid():
+                cur.execute("""UPDATE connector_connections SET status='degraded' WHERE organization_id=%s AND id=%s AND generation=%s""",
+                            (organization_id,connection_id,generation))
         raise ConnectorRejected('Provider synchronization failed') from None
     with connection.transaction(),connection.cursor() as cur:
         cur.execute('''SELECT generation,status FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE''',(organization_id,connection_id))
         current=cur.fetchone()
-        if not current or current[0]!=generation or current[1] not in ('active','degraded'):
+        if not current or current[0]!=generation or current[1] not in ('active','degraded') or not lease_valid():
             return False
         # A slow page cannot mint fresh authorization from an old observation.
         cur.execute("SELECT clock_timestamp()<%s::timestamptz+interval '15 minutes'",(observed,))
@@ -115,9 +126,11 @@ def sync_one(connection, *, organization_id,connection_id,adapter):
         return True
 
 
-def refresh_one(connection, *, organization_id,connection_id,adapter):
+def refresh_one(connection, *, organization_id,connection_id,adapter,lease_valid=lambda: True):
     """Refresh oldest due known resource without changing the delta cursor."""
     _idle(connection)
+    if not lease_valid():
+        return False
     row=connection.execute('''SELECT workspace_id,provider,collection_id,identity_issuer,generation,status,clock_timestamp()
         FROM connector_connections WHERE organization_id=%s AND id=%s''',(organization_id,connection_id)).fetchone()
     if not row or row[5] not in ('active','degraded') or (adapter.provider,adapter.collection_id)!=row[1:3] or getattr(adapter,'identity_issuer',None) not in (None,row[3]):
@@ -128,28 +141,37 @@ def refresh_one(connection, *, organization_id,connection_id,adapter):
         (organization_id,connection_id,observed)).fetchone()
     if resource is None:
         return False
+    throttled=None
     try:
         snapshot=adapter.refresh_resource(resource[0])
         if not isinstance(snapshot,ResourceSnapshot) or snapshot.resource_id!=resource[0]:
             raise ConnectorRejected('Invalid refresh snapshot')
     except AccessRevoked:
         with connection.transaction(),connection.cursor() as cur:
+            cur.execute('SELECT id FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE',(organization_id,connection_id))
+            if not lease_valid():
+                return False
             cur.execute("""UPDATE connector_connections SET status='access_revoked',generation=generation+1
                 WHERE organization_id=%s AND id=%s AND generation=%s RETURNING id""",(organization_id,connection_id,generation))
             if cur.fetchone():
                 _revoke(cur,organization_id,connection_id)
         return False
+    except ConnectorThrottled as exc:
+        throttled=exc
+        snapshot=ResourceSnapshot(resource[0],'access_revoked')
     except Exception:
         # Never renew grants on an uncertain refresh. Revoke this resource if the generation is current.
         snapshot=ResourceSnapshot(resource[0],'access_revoked')
     with connection.transaction(),connection.cursor() as cur:
         cur.execute('SELECT generation,status FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE',(organization_id,connection_id))
         current=cur.fetchone()
-        if not current or current[0]!=generation or current[1] not in ('active','degraded'):
+        if not current or current[0]!=generation or current[1] not in ('active','degraded') or not lease_valid():
             return False
         cur.execute("SELECT clock_timestamp()<%s::timestamptz+interval '15 minutes'",(observed,))
         if not cur.fetchone()[0]:
             snapshot=ResourceSnapshot(resource[0],'access_revoked')
         _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,snapshot)
         cur.execute('UPDATE connector_connections SET generation=generation+1 WHERE organization_id=%s AND id=%s',(organization_id,connection_id))
-        return True
+    if throttled is not None:
+        raise throttled
+    return True

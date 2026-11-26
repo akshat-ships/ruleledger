@@ -374,6 +374,39 @@ class PublicationTests(unittest.TestCase):
         self.assertTrue(refresh_one(self.db,**args))
         self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchone()[0],1)
 
+    def test_connector_schedule_recovery_and_throttle(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connectors import create_connection,disconnect
+        from ruleledger.persistence.connector_scheduler import claim,finish,tick,health
+        from ruleledger.ingestion.microsoft_drive import MicrosoftDriveAdapter,GraphError
+        from test_microsoft_drive import Reader,Access,NEXT
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        conn_id=create_connection(self.db,**scope,provider='microsoft-drive',collection_id='drive1',identity_issuer='https://identity.example')
+        self.db.execute("UPDATE connector_schedules SET next_refresh_at=now()+interval '1 minute' WHERE connection_id=%s",(conn_id,))
+        old=claim(self.db,'a')
+        self.assertEqual(old.kind,'sync')
+        self.assertIsNone(claim(self.db,'a'))
+        self.db.execute("UPDATE connector_schedules SET lease_until=now()-interval '1 second' WHERE connection_id=%s",(conn_id,))
+        reader=Reader()
+        adapter=MicrosoftDriveAdapter(drive_id='drive1',reader=reader,access=Access())
+        factory=lambda org,cid:adapter
+        self.assertTrue(tick(self.db,'a',adapter_factory=factory))
+        self.assertFalse(finish(self.db,old,worked=True))
+        self.assertEqual(self.db.execute('SELECT cursor FROM connector_connections WHERE id=%s',(conn_id,)).fetchone()[0],NEXT)
+        self.db.execute("UPDATE connector_schedules SET next_sync_at=now()-interval '1 second' WHERE connection_id=%s",(conn_id,))
+        reader.page=GraphError(429,120)
+        self.assertTrue(tick(self.db,'a',adapter_factory=factory))
+        state=health(self.db,**scope)[0]
+        self.assertEqual((state['last_error'],state['sync_failures']),('throttled',1))
+        self.assertTrue(self.db.execute("SELECT blocked_until>now()+interval '100 seconds' FROM connector_schedules WHERE connection_id=%s",(conn_id,)).fetchone()[0])
+        self.assertIsNone(claim(self.db,'a'))
+        with self.assertRaises(PublicationRejected):
+            health(self.db,**{**scope,'identity':IdentityReference('https://identity.example','staff')})
+        disconnect(self.db,**scope,connection_id=conn_id)
+        self.db.execute("UPDATE connector_schedules SET blocked_until=now(),next_sync_at=now() WHERE connection_id=%s",(conn_id,))
+        self.assertIsNone(claim(self.db,'a'))
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
