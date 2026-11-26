@@ -39,11 +39,14 @@ class HybridTests(unittest.TestCase):
             meta=SimpleNamespace(region_name='ap-south-1')
             def invoke_model(self,**kwargs):
                 self.request=kwargs
-                return {'body':BytesIO(json.dumps({'embedding':basis(0)}).encode())}
+                return {'body':BytesIO(json.dumps({'embedding':basis(0),'inputTextTokenCount':7}).encode())}
         client=Client()
         policy=dict(approved_models=frozenset({BedrockEmbeddingModel.model_id}),region='ap-south-1')
         with self.assertRaises(ValueError):
             BedrockEmbeddingModel(client,**policy)
         model=BedrockEmbeddingModel(client,**policy,enabled=True)
         self.assertEqual(model.embed('Synthetic policy')[0],1.0)
+        vector,tokens=model.embed_with_usage('Synthetic policy')
+        self.assertEqual(vector[0],1.0)
+        self.assertEqual(tokens,7)
         self.assertEqual(json.loads(client.request['body'])['dimensions'],DIMENSIONS)

@@ -7,6 +7,7 @@ import json
 from uuid import uuid4
 
 from ruleledger.domain.knowledge import Applicability
+from ruleledger.ai.governance import BudgetDenied
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.persistence.authorization import IdentityReference
 from ruleledger.persistence.knowledge_read import read_claim
@@ -114,9 +115,19 @@ def process_one(connection, organization_id, **models):
         if result['status'] != 'model_verified' or not active():
             return _finish(connection,lease,'needs_review')
         manifest = [{'claim_id': h['claim_id'], 'digest': _digest(h)} for h in hits]
+    except BudgetDenied:
+        return _finish(connection,lease,'failed')
     except Exception:
         return _finish(connection,lease,'queued')
     return _finish(connection,lease,'answered',result,manifest)
+
+
+def process_governed(connection, organization_id, *, approved_routes, models):
+    """Deployment worker entry point; raw process_one remains an internal test seam."""
+    from ruleledger.ai.governance import answer_models
+    from ruleledger.persistence.inference_usage import UsageLedger
+    return process_one(connection,organization_id,**answer_models(
+        ledger=UsageLedger(connection,organization_id),approved_routes=approved_routes,models=models))
 
 
 def get_result(connection, *, organization_id, workspace_id, identity, job_id):

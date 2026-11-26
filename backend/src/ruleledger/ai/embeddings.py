@@ -37,6 +37,15 @@ class BedrockEmbeddingModel:
         self._client=client
 
     def embed(self,text):
+        return self._embed(text)[0]
+
+    def embed_with_usage(self,text):
+        vector,tokens = self._embed(text)
+        if type(tokens) is not int or tokens<0:
+            raise ValueError('Invalid embedding usage')
+        return vector,tokens
+
+    def _embed(self,text):
         if not isinstance(text,str) or not text.strip() or len(text)>8000:
             raise ValueError('Embedding input limit')
         result=self._client.invoke_model(modelId=self.model_id,contentType='application/json',accept='application/json',
@@ -45,4 +54,4 @@ class BedrockEmbeddingModel:
         if len(body)>100_000:
             raise ValueError('Embedding response limit')
         data=json.loads(body)
-        return validated_vector(data['embedding'])
+        return validated_vector(data['embedding']),data.get('inputTextTokenCount')
