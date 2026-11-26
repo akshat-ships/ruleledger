@@ -116,6 +116,24 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(hybrid_search(self.db,question='deadline',query_vector=basis(0),model_id=model.model_id,**scope),[])
         self.assertFalse(index_claim(self.db,model=model,claim_id='deadline',**scope))
 
+    def test_answer_revocation_at_delivery(self):
+        from datetime import UTC, datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.verified_answers import answer_question
+        from test_hybrid import FixtureEmbedding
+        from test_verified_answers import Stage
+        self._publish()
+        known = self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]
+        scope = dict(organization_id='a', workspace_id='admissions', identity=IdentityReference('https://identity.example','staff'),
+                     valid_at=datetime(2026,11,15,tzinfo=UTC), known_at=known, context={})
+        rank = Stage('rank', lambda p: [p['claims'][0]['id']])
+        gen = Stage('gen', lambda p: [{'text': 'November 30.', 'version_ids': [p['claims'][0]['id']]}])
+        verify = Stage('verify', {'sentences': ['supported'], 'complete': True})
+        args = dict(question='What is the deadline?', embedding=FixtureEmbedding(), reranker=rank, generator=gen, verifier=verify, **scope)
+        self.assertEqual(answer_question(self.db, **args)['status'], 'model_verified')
+        verify.callback = lambda: self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
+        self.assertEqual(answer_question(self.db, **args)['status'], 'abstained')
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
