@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from ruleledger.api.authentication import AuthenticationDenied, TokenVerifier
 from ruleledger.api.config import Settings
 from ruleledger.api.database import read_connection, answer_connection
+from ruleledger.api.governance import governance_router
+from ruleledger.api.governance_database import governance_connection
 from ruleledger.persistence.answer_jobs import submit, get_result, list_jobs, JobUnavailable, RequestConflict, QueueLimit
 from ruleledger.persistence.knowledge_read import read_claim, search_claims
 from ruleledger.domain.answers import evidence_response
@@ -34,7 +36,8 @@ class AnswerQuery(ClaimQuery):
     question: str = Field(min_length=1,max_length=1000)
 
 
-def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection):
+def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection,
+               governance_connection_factory=governance_connection):
     settings = settings or Settings.from_environment()
     verifier = TokenVerifier(settings)
     app = FastAPI(title='Ruleledger', version='0.1.0', docs_url=None, redoc_url=None, openapi_url=None)
@@ -137,4 +140,6 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
                 raise HTTPException(404,'Answer unavailable')
             return result
 
+    if settings.governance_database_url:
+        app.include_router(governance_router(settings,verified_identity,governance_connection_factory))
     return app

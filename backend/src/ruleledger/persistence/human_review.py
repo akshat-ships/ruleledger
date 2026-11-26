@@ -106,7 +106,7 @@ def escalate_question(connection, *, organization_id,workspace_id,identity,job_i
     with connection.transaction(),connection.cursor() as cur:
         actor=_actor(cur,scope,identity,('employee','owner','reviewer'))
         cur.execute('''SELECT 1 FROM answer_jobs WHERE organization_id=%s AND workspace_id=%s AND id=%s AND principal_id=%s
-            AND issuer=%s AND subject=%s AND status='needs_review' FOR UPDATE''',(*scope,job_id,actor,identity.issuer,identity.subject))
+            AND issuer=%s AND subject=%s AND status='needs_review' ''',(*scope,job_id,actor,identity.issuer,identity.subject))
         if not cur.fetchone() or reviewer_id==actor:
             raise PublicationRejected('Question unavailable')
         cur.execute('''SELECT 1 FROM workspace_memberships m JOIN principals p ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
