@@ -227,6 +227,104 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(get_result(self.db,**scope,job_id=accepted)['status'],'answered')
         self.assertEqual(self.db.execute("SELECT count(*) FROM inference_usage WHERE organization_id='a' AND status='completed'").fetchone()[0],4)
 
+    def test_governed_candidate_assignment_and_decision(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.human_review import assign_candidate,preview_candidate,decide_candidate,list_pending
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        item=dict(**scope,candidate_id='c1')
+        with self.assertRaises(PublicationRejected):
+            assign_candidate(self.db,**item,reviewer_id='submitter',rationale='Independent review')
+        assign_candidate(self.db,**item,reviewer_id='owner',rationale='Assign department owner')
+        self.assertEqual(list_pending(self.db,**scope)['candidates'],['c1'])
+        with self.assertRaises(PublicationRejected):
+            self._publish()
+        old=preview_candidate(self.db,**item)['decision_digest']
+        self.db.execute("UPDATE candidates SET statement='deadline is December 5' WHERE id='c1'")
+        with self.assertRaises(PublicationRejected):
+            decide_candidate(self.db,**item,decision_digest=old,approve=True,rationale='Reviewed')
+        fresh=preview_candidate(self.db,**item)['decision_digest']
+        publication=decide_candidate(self.db,**item,decision_digest=fresh,approve=True,rationale='Confirmed updated deadline')
+        self.assertTrue(publication)
+        self.assertEqual(list_pending(self.db,**scope)['candidates'],[])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM candidate_review_events WHERE candidate_id='c1'").fetchone()[0],2)
+        self._candidate('c2')
+        second={**item,'candidate_id':'c2'}
+        assign_candidate(self.db,**second,reviewer_id='owner',rationale='Review conflict')
+        preview=preview_candidate(self.db,**second)
+        self.assertEqual(len(preview['overlaps']),1)
+        self.assertIsNone(decide_candidate(self.db,**second,decision_digest=preview['decision_digest'],approve=False,rationale='Conflicting dates'))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],1)
+
+    def test_question_review_requires_consent_and_assigned_identity(self):
+        from datetime import UTC,datetime
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.answer_jobs import submit
+        from ruleledger.persistence.human_review import escalate_question,preview_question,close_question,list_pending
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        employee=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
+        owner={**employee,'identity':IdentityReference('https://identity.example','owner')}
+        job=submit(self.db,**employee,request_key='question',question='What is the deadline?',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=datetime.now(UTC),context={})
+        self.db.execute("UPDATE answer_jobs SET status='needs_review' WHERE id=%s",(job,))
+        with self.assertRaises(PublicationRejected):
+            escalate_question(self.db,**employee,job_id=job,reviewer_id='owner',consent=False)
+        escalate_question(self.db,**employee,job_id=job,reviewer_id='owner',consent=True)
+        self.assertEqual(list_pending(self.db,**owner)['questions'],[job])
+        with self.assertRaises(PublicationRejected):
+            preview_question(self.db,**{**owner,'identity':IdentityReference('https://identity.example','reviewer')},job_id=job)
+        self.assertEqual(preview_question(self.db,**owner,job_id=job)['question'],'What is the deadline?')
+        close_question(self.db,**owner,job_id=job,resolved=True,rationale='Asked policy team to clarify')
+        self.assertEqual(list_pending(self.db,**owner)['questions'],[])
+        self.assertEqual(self.db.execute('SELECT status FROM answer_jobs WHERE id=%s',(job,)).fetchone()[0],'needs_review')
+
+    def test_connector_sync_revision_acl_and_cursor_fencing(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connectors import create_connection,sync_one,disconnect
+        from ruleledger.ingestion.connector_contract import ChangePage,ResourceSnapshot,ConnectorRejected
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        connection_id=create_connection(self.db,**scope,provider='fixture',collection_id='library',identity_issuer='https://identity.example')
+        args=dict(organization_id='a',connection_id=connection_id)
+        class Adapter:
+            provider='fixture'
+            collection_id='library'
+            callback=None
+            def fetch_page(self,cursor):
+                self.cursor=cursor
+                if self.callback:
+                    self.callback()
+                return self.page
+        adapter=Adapter()
+        def active(revision,subjects=('staff',),payload=b'Rule text'):
+            return ResourceSnapshot('doc','active',revision,'text/plain',payload,subjects)
+        adapter.page=ChangePage('p1',(active('v1'),))
+        self.assertTrue(sync_one(self.db,**args,adapter=adapter))
+        source=self.db.execute("SELECT source_id FROM connector_resources WHERE connection_id=%s",(connection_id,)).fetchone()[0]
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs WHERE source_id=%s',(source,)).fetchone()[0],1)
+        adapter.page=ChangePage('p2',(active('v1',('owner',)),))
+        self.assertTrue(sync_one(self.db,**args,adapter=adapter))
+        self.assertEqual(adapter.cursor,'p1')
+        self.assertEqual(self.db.execute('SELECT principal_id FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchall(),[('owner',)])
+        adapter.page=ChangePage('bad',(active('v1',payload=b'Changed same revision'),))
+        with self.assertRaises(ValueError):
+            sync_one(self.db,**args,adapter=adapter)
+        self.assertEqual(self.db.execute('SELECT cursor FROM connector_connections WHERE id=%s',(connection_id,)).fetchone()[0],'p2')
+        adapter.page=ChangePage('p3',(active('v2'),))
+        self.assertTrue(sync_one(self.db,**args,adapter=adapter))
+        self.assertEqual(self.db.execute('SELECT revision_id FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchall(),[('v2',)])
+        # A concurrent accepted page fences the older fetch.
+        other=Adapter()
+        other.page=ChangePage('p4',(ResourceSnapshot('doc','deleted'),))
+        adapter.callback=lambda:sync_one(self.db,**args,adapter=other)
+        adapter.page=ChangePage('stale',(active('v2'),))
+        self.assertFalse(sync_one(self.db,**args,adapter=adapter))
+        self.assertEqual(self.db.execute('SELECT status FROM connector_resources WHERE source_id=%s',(source,)).fetchone()[0],'deleted')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants WHERE source_id=%s AND revoked_at IS NULL',(source,)).fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_changes WHERE connection_id=%s',(connection_id,)).fetchone()[0],3)
+        disconnect(self.db,**scope,connection_id=connection_id)
+        with self.assertRaises(ConnectorRejected):
+            sync_one(self.db,**args,adapter=other)
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected
