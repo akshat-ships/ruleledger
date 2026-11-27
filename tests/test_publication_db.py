@@ -115,6 +115,37 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count(*) FROM quarantine_scan_receipts').fetchone()[0],3)
         self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
 
+    def test_upload_review_requires_clean_receipt_independent_reviewer_and_current_scan(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        upload=submit_upload(self.db,**scope,identity=owner,title='Draft',media_type='text/plain',content='Synthetic policy',request_key='review',authorized=True)['upload_id']
+        params=dict(**scope,upload_id=upload)
+        with self.assertRaises(PublicationRejected):
+            assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        scan=lambda: screen_upload(self.db,**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))['receipt_id']
+        receipt=scan()
+        with self.assertRaises(PublicationRejected):
+            assign_upload_review(self.db,**params,identity=owner,reviewer_id='owner',authorized=True)
+        self.assertEqual(assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)['receipt_id'],receipt)
+        self.assertEqual(list_upload_reviews(self.db,**scope,identity=reviewer),[{'upload_id':upload,'receipt_id':receipt}])
+        with self.assertRaises(PublicationRejected):
+            preview_upload_review(self.db,**params,identity=owner,receipt_id=receipt)
+        self.assertEqual(preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)['content'],'Synthetic policy')
+        decision=dict(**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Authorized synthetic draft')
+        self.assertEqual(decide_upload_review(self.db,**decision)['status'],'approved_for_release')
+        self.assertEqual(decide_upload_review(self.db,**decision)['status'],'approved_for_release')
+        with self.assertRaises(PublicationRejected):
+            decide_upload_review(self.db,**(decision|{'approved':False}))
+        scan()
+        with self.assertRaises(PublicationRejected):
+            preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

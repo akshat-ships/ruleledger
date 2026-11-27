@@ -18,6 +18,8 @@ INSERT={
     'version_evidence':('organization_id','workspace_id','version_id','source_id','revision_id','locator'),
     'question_reviews':('organization_id','workspace_id','job_id','reviewer_id','assigned_by'),
     'quarantined_uploads':('organization_id','workspace_id','id','submitted_by','request_key','title','media_type','payload','content_sha256'),
+    'quarantine_reviews':('organization_id','workspace_id','upload_id','receipt_id','assigned_by','reviewer_id'),
+    'quarantine_review_decisions':('organization_id','workspace_id','upload_id','receipt_id','approved','rationale'),
 }
 UPDATE={name:('organization_id',) for name in ('identity_bindings','principals','workspace_memberships','revision_access_grants',
     'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}

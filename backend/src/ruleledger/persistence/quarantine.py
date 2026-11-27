@@ -66,8 +66,11 @@ def list_uploads(connection, *, organization_id, workspace_id, identity):
     with connection.transaction(),connection.cursor() as cur:
         actor=_actor(cur,scope,identity,('owner',))
         cur.execute('''SELECT u.id,u.title,u.media_type,octet_length(u.payload),u.submitted_at,u.status,
-            COALESCE(s.verdict,'pending') FROM quarantined_uploads u LEFT JOIN LATERAL (
-                SELECT verdict FROM quarantine_scan_receipts r WHERE (r.organization_id,r.workspace_id,r.upload_id,r.content_sha256)=
+            COALESCE(s.verdict,'pending'),CASE WHEN d.approved THEN 'approved_for_release' WHEN d.approved=false THEN 'rejected'
+            WHEN a.reviewer_id IS NOT NULL THEN 'assigned' ELSE 'not_assigned' END FROM quarantined_uploads u LEFT JOIN LATERAL (
+                SELECT id,verdict FROM quarantine_scan_receipts r WHERE (r.organization_id,r.workspace_id,r.upload_id,r.content_sha256)=
                 (u.organization_id,u.workspace_id,u.id,u.content_sha256) ORDER BY completed_at DESC,id DESC LIMIT 1
-            ) s ON true WHERE u.organization_id=%s AND u.workspace_id=%s AND u.submitted_by=%s ORDER BY u.submitted_at DESC,u.id LIMIT 50''',(*scope,actor))
-        return [{'upload_id':r[0],'title':r[1],'media_type':r[2],'size_bytes':r[3],'submitted_at':r[4],'status':r[5],'screening_status':r[6]} for r in cur.fetchall()]
+            ) s ON true LEFT JOIN quarantine_reviews a ON (a.organization_id,a.workspace_id,a.upload_id,a.receipt_id)=(u.organization_id,u.workspace_id,u.id,s.id)
+            LEFT JOIN quarantine_review_decisions d ON (d.organization_id,d.workspace_id,d.upload_id,d.receipt_id)=(u.organization_id,u.workspace_id,u.id,s.id)
+            WHERE u.organization_id=%s AND u.workspace_id=%s AND u.submitted_by=%s ORDER BY u.submitted_at DESC,u.id LIMIT 50''',(*scope,actor))
+        return [{'upload_id':r[0],'title':r[1],'media_type':r[2],'size_bytes':r[3],'submitted_at':r[4],'status':r[5],'screening_status':r[6],'review_status':r[7]} for r in cur.fetchall()]
