@@ -17,12 +17,16 @@ INSERT={
     'claim_versions':('organization_id','workspace_id','id','claim_id','publication_id','statement','valid_from','valid_to','recorded_at','predecessor_version_id'),
     'version_evidence':('organization_id','workspace_id','version_id','source_id','revision_id','locator'),
     'question_reviews':('organization_id','workspace_id','job_id','reviewer_id','assigned_by'),
+    'quarantined_uploads':('organization_id','workspace_id','id','submitted_by','request_key','title','media_type','payload','content_sha256'),
+    'quarantine_reviews':('organization_id','workspace_id','upload_id','receipt_id','assigned_by','reviewer_id'),
+    'quarantine_review_decisions':('organization_id','workspace_id','upload_id','receipt_id','approved','rationale'),
 }
 UPDATE={name:('organization_id',) for name in ('identity_bindings','principals','workspace_memberships','revision_access_grants',
     'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}
 UPDATE.update(extraction_proposals=('candidate_id',),candidate_reviews=('reviewer_id','status','publication_id'),
               claim_versions=('retracted_at',),question_reviews=('status','resolution','resolved_at'))
-TABLES=tuple(sorted(set(INSERT)|set(UPDATE)|{'extraction_proposals','source_authority','answer_jobs','connector_connections','connector_schedules','connector_resources'}))
+TABLES=tuple(sorted(set(INSERT)|set(UPDATE)|{'extraction_proposals','source_authority','answer_jobs','connector_connections','connector_schedules','connector_resources',
+    'workspace_sources','source_revisions','ingestion_jobs','extraction_policies','extraction_jobs','quarantine_scan_receipts','quarantine_releases'}))
 
 
 def check_governance_role(conn):

@@ -45,6 +45,153 @@ class PublicationTests(unittest.TestCase):
         if evidence:
             self.db.execute("INSERT INTO candidate_evidence VALUES ('a','admissions',%s,'policy','v1','section 2')", (candidate_id,))
 
+    def test_source_inventory_filters_workspace_and_current_access(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.source_inventory import list_revisions
+        from ruleledger.ingestion.intake import register_revision
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        for revision in ('v2','v3','v4'):
+            register_revision(self.db,organization_id='a',workspace_id='admissions',source_id='policy',origin_uri='synthetic:policy',revision_id=revision,media_type='text/plain',payload=revision.encode())
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','policy','v2','owner',now()+interval '1 day',NULL),('a','policy','v3','owner',now()-interval '1 day',NULL),('a','policy','v4','owner',now()+interval '1 day',now())")
+        def inventory(**kwargs):
+            return list_revisions(self.db,organization_id='a',workspace_id='admissions',identity=owner,**kwargs)
+        first=inventory(limit=1)
+        self.assertEqual(first['revisions'][0]['revision_id'],'v2')
+        self.assertEqual(first['revisions'][0]['parse_status'],'queued')
+        self.assertEqual(first['next_offset'],1)
+        second=inventory(limit=1,offset=1)
+        self.assertEqual(second['revisions'][0]['revision_id'],'v1')
+        self.assertIsNone(second['next_offset'])
+        self.assertEqual(list_revisions(self.db,organization_id='a',workspace_id='finance',identity=owner)['revisions'],[])
+        with self.assertRaises(PublicationRejected):
+            list_revisions(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
+
+    def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
+        from unittest.mock import patch
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads,UploadConflict,UploadLimit
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        body=dict(title='Draft',media_type='text/plain',content='Unapproved synthetic content.',request_key='draft',authorized=True)
+        result=submit_upload(self.db,**scope,**body)
+        self.assertEqual(result,submit_upload(self.db,**scope,**body))
+        with self.assertRaises(UploadConflict):
+            submit_upload(self.db,**scope,**(body|{'content':'changed'}))
+        with patch('ruleledger.persistence.quarantine.MAX_WORKSPACE',1):
+            with self.assertRaises(UploadLimit):
+                submit_upload(self.db,**scope,**(body|{'request_key':'another'}))
+        rows=list_uploads(self.db,**scope)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['upload_id'],result['upload_id'])
+        self.assertNotIn('payload',rows[0]); self.assertNotIn('content',rows[0])
+        self.assertEqual(list_uploads(self.db,**(scope|{'workspace_id':'finance'})),[])
+        with self.assertRaises(PublicationRejected):
+            submit_upload(self.db,**(scope|{'identity':IdentityReference('https://identity.example','staff')}),**body)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM extraction_jobs').fetchone()[0],0)
+
+    def test_screening_receipts_are_digest_bound_and_do_not_release(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions')
+        identity=IdentityReference('https://identity.example','owner')
+        result=submit_upload(self.db,**scope,identity=identity,title='Draft',media_type='text/plain',content='Synthetic sample',request_key='screen',authorized=True)
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['screening_status'],'pending')
+        def scan(payload):
+            self.assertEqual(payload,b'Synthetic sample')
+            self.assertEqual(self.db.info.transaction_status.name,'IDLE')
+            return ScreeningResult('clean','fixture-v1')
+        params=dict(**scope,upload_id=result['upload_id'],scanner_id='fixture')
+        self.assertEqual(screen_upload(self.db,**params,scanner=scan)['verdict'],'clean')
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['screening_status'],'clean')
+        self.assertEqual(screen_upload(self.db,**params,scanner=lambda _:None)['verdict'],'unavailable')
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['screening_status'],'unavailable')
+        self.assertEqual(screen_upload(self.db,**params,scanner=lambda _:ScreeningResult('blocked','fixture-v2'))['verdict'],'blocked')
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['status'],'quarantined')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM quarantine_scan_receipts').fetchone()[0],3)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+
+    def test_upload_review_requires_clean_receipt_independent_reviewer_and_current_scan(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        upload=submit_upload(self.db,**scope,identity=owner,title='Draft',media_type='text/plain',content='Synthetic policy',request_key='review',authorized=True)['upload_id']
+        params=dict(**scope,upload_id=upload)
+        with self.assertRaises(PublicationRejected):
+            assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        scan=lambda: screen_upload(self.db,**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))['receipt_id']
+        receipt=scan()
+        with self.assertRaises(PublicationRejected):
+            assign_upload_review(self.db,**params,identity=owner,reviewer_id='owner',authorized=True)
+        self.assertEqual(assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)['receipt_id'],receipt)
+        self.assertEqual(list_upload_reviews(self.db,**scope,identity=reviewer),[{'upload_id':upload,'receipt_id':receipt}])
+        with self.assertRaises(PublicationRejected):
+            preview_upload_review(self.db,**params,identity=owner,receipt_id=receipt)
+        self.assertEqual(preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)['content'],'Synthetic policy')
+        decision=dict(**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Authorized synthetic draft')
+        self.assertEqual(decide_upload_review(self.db,**decision)['status'],'approved_for_release')
+        self.assertEqual(decide_upload_review(self.db,**decision)['status'],'approved_for_release')
+        with self.assertRaises(PublicationRejected):
+            decide_upload_review(self.db,**(decision|{'approved':False}))
+        scan()
+        with self.assertRaises(PublicationRejected):
+            preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+
+    def test_approved_quarantine_release_creates_one_access_scoped_ingestion_job(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,decide_upload_review
+        from ruleledger.persistence.quarantine_release import release_upload
+        from ruleledger.ingestion.intake import process_one
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        body=dict(title='Draft',media_type='text/plain',content='Synthetic manual policy',request_key='release',authorized=True)
+        upload=submit_upload(self.db,**scope,identity=owner,**body)['upload_id']
+        params=dict(**scope,upload_id=upload)
+        def scan():
+            return screen_upload(self.db,**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))['receipt_id']
+        receipt=scan()
+        args=dict(**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=True)
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args)
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic rights confirmed')
+        # A rescan fences the previously approved receipt.
+        receipt=scan()
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args)
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic rights confirmed')
+        args['receipt_id']=receipt
+        self.db.execute("UPDATE workspace_memberships SET active=false WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args)
+        self.db.execute("UPDATE workspace_memberships SET active=true WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+        released=release_upload(self.db,**args)
+        self.assertEqual(release_upload(self.db,**args),released)
+        self.assertEqual(submit_upload(self.db,**scope,identity=owner,**body)['status'],'released')
+        self.assertEqual(list_uploads(self.db,**scope,identity=owner)[0]['status'],'released')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],1)
+        grants=self.db.execute('SELECT principal_id FROM revision_access_grants WHERE source_id=%s ORDER BY principal_id',(released['source_id'],)).fetchall()
+        self.assertEqual(grants,[('owner',),('submitter',)])
+        self.assertTrue(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(released['source_id'],)).fetchone()[0],'Synthetic manual policy')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        with self.assertRaises(ValueError):
+            scan()
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

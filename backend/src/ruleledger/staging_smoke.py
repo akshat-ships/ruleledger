@@ -30,8 +30,26 @@ def run():
         raise RuntimeError('Synthetic staging did not progress')
     with urlopen('http://127.0.0.1:8000/',timeout=5) as response:
         assert b'Ruleledger' in response.read(10000)
+    upload={'title':'Synthetic draft','media_type':'text/plain','content':'Unapproved synthetic material.','request_key':'synthetic-upload','authorized':True}
+    queued=call('/governance/uploads','owner',upload)
+    assert queued['status']=='quarantined' and call('/governance/uploads','owner',upload)==queued
+    assert any(r['upload_id']==queued['upload_id'] and 'content' not in r and 'payload' not in r for r in call('/governance/uploads','owner')['uploads'])
+    try:
+        call('/governance/uploads','employee',upload)
+    except RuntimeError as exc:
+        assert '404' in str(exc)
+    else:
+        raise RuntimeError('Employee upload access was not denied')
     proposals=until(lambda:call('/governance/proposals','owner'),lambda r:bool(r['proposals']))['proposals']
     proposal=next(p for p in proposals if p['statement']==RULE)
+    inventory=call('/governance/source-revisions','owner')['revisions']
+    assert any(r['source_id']==proposal['source_id'] and r['revision_id']==proposal['revision_id'] and r['parse_status']=='parsed' and r['extraction_status']=='ready' for r in inventory)
+    try:
+        call('/governance/source-revisions','employee')
+    except RuntimeError as exc:
+        assert '404' in str(exc)
+    else:
+        raise RuntimeError('Employee inventory access was not denied')
     claim=call('/governance/catalog','owner',{'topic':'People operations','label':'Annual leave carry-forward','applicability':{}})['claim_id']
     candidate=call(f"/governance/proposals/{proposal['proposal_id']}/candidate",'owner',{
         'claim_id':claim,'confirmed_statement':RULE,'valid_from':'2026-01-01T00:00:00Z','reviewer_id':'reviewer','rationale':'Synthetic fixture review'})['candidate_id']

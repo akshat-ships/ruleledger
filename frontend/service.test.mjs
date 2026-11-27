@@ -41,3 +41,27 @@ test('real API adapter only uses same origin with explicit token and no redirect
   await assert.rejects(service.request('//other.example'));
   assert.equal(calls.length,1);
 });
+
+test('source inventory uses paginated same-origin endpoint and synthetic rows',async()=>{
+  const calls=[];
+  const api=new ApiService('admissions','synthetic-token',async(url)=>{calls.push(url);return {ok:true,json:async()=>({revisions:[],next_offset:null})};});
+  await api.sources(50);
+  assert.deepEqual(calls,['/v1/workspaces/admissions/governance/source-revisions?offset=50']);
+  const demo=await new DemoService().sources();
+  assert.ok(demo.revisions.some(r=>r.parse_status==='needs_review'));
+  assert.ok(demo.revisions.some(r=>r.extraction_status==='ready'));
+});
+
+test('quarantine submissions are idempotent and do not enter source inventory',async()=>{
+  const demo=new DemoService();
+  const body={title:'Draft',media_type:'text/plain',content:'Synthetic draft',request_key:'u1',authorized:true};
+  const result=await demo.upload(body);
+  assert.deepEqual(await demo.upload(body),result);
+  await assert.rejects(demo.upload({...body,content:'different'}));
+  await assert.rejects(demo.upload({...body,authorized:false}));
+  const rows=(await demo.uploads()).uploads;
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].status,'quarantined');
+  assert.ok(!('content' in rows[0])&&!('signature' in rows[0]));
+  assert.ok(!(await demo.sources()).revisions.some(r=>r.source_id===result.upload_id));
+});

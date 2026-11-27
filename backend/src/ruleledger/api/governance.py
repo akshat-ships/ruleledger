@@ -3,9 +3,10 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from psycopg import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
@@ -15,6 +16,9 @@ from ruleledger.persistence.extraction_jobs import pending_proposals
 from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,list_pending,
     escalate_question,preview_question,close_question)
 from ruleledger.persistence.publication import PublicationRejected
+from ruleledger.persistence.source_inventory import list_revisions
+from ruleledger.persistence.quarantine import submit_upload,list_uploads,UploadConflict,UploadLimit
+from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews
 
 
 Id=Annotated[str,Field(min_length=1,max_length=512)]
@@ -60,6 +64,24 @@ class Resolution(Body):
     rationale: Reason
 
 
+class UploadRequest(Body):
+    title: Annotated[str,Field(min_length=1,max_length=200)]
+    media_type: Annotated[str,Field(min_length=1,max_length=32)]
+    content: Annotated[str,Field(min_length=1,max_length=65536)]
+    request_key: Annotated[str,Field(min_length=1,max_length=128)]
+    authorized: StrictBool
+
+
+class UploadReviewAssignment(Body):
+    reviewer_id: Id
+    authorized: StrictBool
+
+
+class UploadReviewDecision(Body):
+    approved: StrictBool
+    rationale: Reason
+
+
 def _catalog(conn,*,organization_id,workspace_id,identity,**data):
     with conn.transaction(),conn.cursor() as cur:
         owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
@@ -102,6 +124,10 @@ def governance_router(settings,verified_identity,connection_factory):
             raise HTTPException(404,'Governance action unavailable') from None
         except IntegrityError:
             raise HTTPException(409,'Governance conflict') from None
+        except UploadConflict:
+            raise HTTPException(409,'Upload key conflict') from None
+        except UploadLimit:
+            raise HTTPException(429,'Quarantine intake limit reached') from None
         except ValueError:
             raise HTTPException(422,'Invalid governance request') from None
         except Exception:
@@ -148,6 +174,49 @@ def governance_router(settings,verified_identity,connection_factory):
     @router.get('/connector-health')
     def connector_health(workspace_id:str,identity=Depends(verified_identity)):
         return {'connections':invoke(health,workspace_id,identity)}
+
+    @router.get('/source-revisions')
+    def source_revisions(workspace_id:str,limit:Annotated[int,Query(ge=1,le=100)]=50,
+                         offset:Annotated[int,Query(ge=0,le=100000)]=0,identity=Depends(verified_identity)):
+        return invoke(list_revisions,workspace_id,identity,limit=limit,offset=offset)
+
+    @router.get('/uploads')
+    def uploads(workspace_id:str,identity=Depends(verified_identity)):
+        return {'uploads':invoke(list_uploads,workspace_id,identity)}
+
+    @router.post('/uploads/{upload_id}/assignment')
+    def upload_assignment(workspace_id:str,upload_id:str,body:UploadReviewAssignment,identity=Depends(verified_identity)):
+        return invoke(assign_upload_review,workspace_id,identity,upload_id=upload_id,**body.model_dump())
+
+    @router.get('/upload-reviews')
+    def upload_reviews(workspace_id:str,identity=Depends(verified_identity)):
+        return {'reviews':invoke(list_upload_reviews,workspace_id,identity)}
+
+    @router.get('/uploads/{upload_id}/reviews/{receipt_id}')
+    def upload_preview(workspace_id:str,upload_id:str,receipt_id:str,identity=Depends(verified_identity)):
+        return invoke(preview_upload_review,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id)
+
+    @router.post('/uploads/{upload_id}/reviews/{receipt_id}/decision')
+    def upload_decision(workspace_id:str,upload_id:str,receipt_id:str,body:UploadReviewDecision,identity=Depends(verified_identity)):
+        return invoke(decide_upload_review,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id,**body.model_dump())
+
+    @router.post('/uploads',status_code=202)
+    async def upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
+        # Bound the actual received bytes, not just a client-supplied Content-Length.
+        if request.headers.get('content-type','').split(';')[0].lower()!='application/json':
+            raise HTTPException(415,'Only JSON text submissions are supported')
+        if request.headers.get('content-encoding','identity').lower()!='identity':
+            raise HTTPException(415,'Compressed submissions are not supported')
+        raw=bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>400000:
+                raise HTTPException(413,'Upload request too large')
+            raw.extend(chunk)
+        try:
+            body=UploadRequest.model_validate_json(raw)
+        except ValidationError:
+            raise HTTPException(422,'Invalid upload request') from None
+        return await run_in_threadpool(invoke,submit_upload,workspace_id,identity,**body.model_dump())
 
     @router.post('/questions/{job_id}/escalation',status_code=201)
     def escalate(workspace_id:str,job_id:str,body:Escalation,identity=Depends(verified_identity)):
