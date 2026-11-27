@@ -27,6 +27,7 @@ class WorkerConfig:
     extraction_model: object = field(default=None,repr=False)
     answer_routes: dict | None = None
     answer_models: dict | None = field(default=None,repr=False)
+    object_store: object = field(default=None,repr=False)
 
     def validate(self,lane):
         if lane not in LANES or not isinstance(self.organization_id,str) or not self.organization_id.strip() or not callable(self.connection_factory):
@@ -79,9 +80,9 @@ class Worker:
         c=self.config
         org=c.organization_id
         if stage=='connector':
-            return connector_scheduler.tick(connection,org,adapter_factory=c.adapter_factory)
+            return connector_scheduler.tick(connection,org,adapter_factory=c.adapter_factory,object_store=c.object_store)
         if stage=='parse':
-            return intake.process_one(connection,org)
+            return intake.process_one(connection,org,**({'object_store':c.object_store} if c.object_store is not None else {}))
         if stage=='discover':
             return extraction_jobs.discover(connection,org)
         if stage=='extract':
