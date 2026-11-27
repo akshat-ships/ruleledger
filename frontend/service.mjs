@@ -27,10 +27,18 @@ export class ApiService {
   sources(offset=0) { return this.request(`/governance/source-revisions?offset=${offset}`); }
   uploads() { return this.request('/governance/uploads'); }
   upload(body) { return this.request('/governance/uploads','POST',body); }
+  binaryUpload(body) { return this.request('/governance/uploads/binary','POST',body); }
+  async downloadReviewOriginal(id,receipt) {
+    const path=`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}/original`;
+    const response=await this.fetcher(path,{headers:{Authorization:`Bearer ${this.token}`},credentials:'omit',cache:'no-store',redirect:'error'});
+    if(!response.ok||response.headers.get('content-type')!=='application/octet-stream')throw new Error('Original unavailable.');
+    const blob=await response.blob();if(!blob.size||blob.size>1048576)throw new Error('Invalid original size.');return blob;
+  }
   assignUpload(id,body) { return this.request(`/governance/uploads/${encodeURIComponent(id)}/assignment`,'POST',body); }
   uploadReviews() { return this.request('/governance/upload-reviews'); }
   uploadPreview(id,receipt) { return this.request(`/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}`); }
   uploadDecision(id,receipt,body) { return this.request(`/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}/decision`,'POST',body); }
+  releaseUpload(id,body) { return this.request(`/governance/uploads/${encodeURIComponent(id)}/release`,'POST',body); }
   escalate(id,body) { return this.request(`/governance/questions/${encodeURIComponent(id)}/escalation`,'POST',body); }
   question(id) { return this.request(`/governance/questions/${encodeURIComponent(id)}`); }
   resolve(id,body) { return this.request(`/governance/questions/${encodeURIComponent(id)}/resolution`,'POST',body); }

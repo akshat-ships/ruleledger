@@ -1,12 +1,16 @@
-"""Bounded, inert text intake. No release or parsing path exists in this increment."""
+"""Bounded inert document intake; release and parsing are separate boundaries."""
 
 from hashlib import sha256
 import re
 from uuid import uuid4
 
 from ruleledger.persistence.human_review import _actor
+from ruleledger.ingestion.blocks import MAX_PAYLOAD
+from ruleledger.ingestion.documents import DOCX,XLSX,PPTX
 
 MAX_BYTES = 65536
+MAX_BINARY_BYTES = MAX_PAYLOAD
+BINARY_MEDIA = {'application/pdf':b'%PDF-',DOCX:b'PK\x03\x04',XLSX:b'PK\x03\x04',PPTX:b'PK\x03\x04'}
 MAX_WORKSPACE = 50
 MAX_ORGANIZATION = 200
 
@@ -37,6 +41,19 @@ def validate_upload(*, title, media_type, content, request_key, authorized):
 
 def submit_upload(connection, *, organization_id, workspace_id, identity, title, media_type, content, request_key, authorized):
     title,payload=validate_upload(title=title,media_type=media_type,content=content,request_key=request_key,authorized=authorized)
+    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key)
+
+
+def submit_binary_upload(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,authorized):
+    # Check only bounded identity/format hints; never decompress or parse here.
+    title,_=validate_upload(title=title,media_type='text/plain',content='validation',request_key=request_key,authorized=authorized)
+    if (not isinstance(media_type,str) or media_type not in BINARY_MEDIA or not isinstance(payload,bytes)
+            or not 0<len(payload)<=MAX_BINARY_BYTES or not payload.startswith(BINARY_MEDIA[media_type])):
+        raise ValueError('Invalid binary upload')
+    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key)
+
+
+def _submit(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key):
     digest=sha256(payload).hexdigest()
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
@@ -67,10 +84,10 @@ def list_uploads(connection, *, organization_id, workspace_id, identity):
         actor=_actor(cur,scope,identity,('owner',))
         cur.execute('''SELECT u.id,u.title,u.media_type,octet_length(u.payload),u.submitted_at,u.status,
             COALESCE(s.verdict,'pending'),CASE WHEN d.approved THEN 'approved_for_release' WHEN d.approved=false THEN 'rejected'
-            WHEN a.reviewer_id IS NOT NULL THEN 'assigned' ELSE 'not_assigned' END FROM quarantined_uploads u LEFT JOIN LATERAL (
+            WHEN a.reviewer_id IS NOT NULL THEN 'assigned' ELSE 'not_assigned' END,s.id FROM quarantined_uploads u LEFT JOIN LATERAL (
                 SELECT id,verdict FROM quarantine_scan_receipts r WHERE (r.organization_id,r.workspace_id,r.upload_id,r.content_sha256)=
                 (u.organization_id,u.workspace_id,u.id,u.content_sha256) ORDER BY completed_at DESC,id DESC LIMIT 1
             ) s ON true LEFT JOIN quarantine_reviews a ON (a.organization_id,a.workspace_id,a.upload_id,a.receipt_id)=(u.organization_id,u.workspace_id,u.id,s.id)
             LEFT JOIN quarantine_review_decisions d ON (d.organization_id,d.workspace_id,d.upload_id,d.receipt_id)=(u.organization_id,u.workspace_id,u.id,s.id)
             WHERE u.organization_id=%s AND u.workspace_id=%s AND u.submitted_by=%s ORDER BY u.submitted_at DESC,u.id LIMIT 50''',(*scope,actor))
-        return [{'upload_id':r[0],'title':r[1],'media_type':r[2],'size_bytes':r[3],'submitted_at':r[4],'status':r[5],'screening_status':r[6],'review_status':r[7]} for r in cur.fetchall()]
+        return [{'upload_id':r[0],'title':r[1],'media_type':r[2],'size_bytes':r[3],'submitted_at':r[4],'status':r[5],'screening_status':r[6],'review_status':r[7],'receipt_id':r[8]} for r in cur.fetchall()]

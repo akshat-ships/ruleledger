@@ -26,7 +26,8 @@ def release_upload(connection, *, organization_id,workspace_id,identity,upload_i
         cur.execute('''SELECT a.reviewer_id FROM quarantine_reviews a JOIN quarantine_review_decisions d
             USING (organization_id,workspace_id,upload_id,receipt_id)
             WHERE (a.organization_id,a.workspace_id,a.upload_id,a.receipt_id)=(%s,%s,%s,%s)
-              AND a.assigned_by=%s AND a.reviewer_id<>%s AND d.approved''',(*scope,receipt_id,owner,owner))
+              AND a.assigned_by=%s AND a.reviewer_id<>%s AND d.approved
+              AND (%s IN ('text/plain','text/markdown') OR d.reviewed_original)''',(*scope,receipt_id,owner,owner,row[2]))
         reviewed=cur.fetchone()
         if reviewed is None:
             raise PublicationRejected('Upload release unavailable')

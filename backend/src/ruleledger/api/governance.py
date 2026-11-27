@@ -1,9 +1,11 @@
 """Authenticated owner/reviewer routes; no direct publication endpoint."""
 
 from datetime import datetime
+from base64 import b64decode
+from binascii import Error as Base64Error
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from psycopg import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -17,8 +19,10 @@ from ruleledger.persistence.human_review import (_actor,assign_candidate,preview
     escalate_question,preview_question,close_question)
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import list_revisions
-from ruleledger.persistence.quarantine import submit_upload,list_uploads,UploadConflict,UploadLimit
-from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews
+from ruleledger.persistence.quarantine import submit_upload,submit_binary_upload,list_uploads,UploadConflict,UploadLimit
+from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews,download_review_original
+from ruleledger.persistence.quarantine_release import release_upload
+from ruleledger.api.release_database import release_connection
 
 
 Id=Annotated[str,Field(min_length=1,max_length=512)]
@@ -80,6 +84,21 @@ class UploadReviewAssignment(Body):
 class UploadReviewDecision(Body):
     approved: StrictBool
     rationale: Reason
+    reviewed_original: StrictBool=False
+
+
+class BinaryUpload(Body):
+    title: Annotated[str,Field(min_length=1,max_length=200)]
+    media_type: Annotated[str,Field(min_length=1,max_length=128)]
+    payload_base64: Annotated[str,Field(min_length=1,max_length=1398104)]
+    request_key: Annotated[str,Field(min_length=1,max_length=128)]
+    authorized: StrictBool
+
+
+class UploadRelease(Body):
+    receipt_id: Id
+    authorized: StrictBool
+    reviewer_access: StrictBool
 
 
 def _catalog(conn,*,organization_id,workspace_id,identity,**data):
@@ -182,7 +201,49 @@ def governance_router(settings,verified_identity,connection_factory):
 
     @router.get('/uploads')
     def uploads(workspace_id:str,identity=Depends(verified_identity)):
-        return {'uploads':invoke(list_uploads,workspace_id,identity)}
+        return {'uploads':invoke(list_uploads,workspace_id,identity),'release_enabled':bool(settings.release_database_url),'binary_enabled':settings.enable_binary_uploads}
+
+    if settings.enable_binary_uploads:
+        @router.post('/uploads/binary',status_code=202)
+        async def binary_upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
+            if request.headers.get('content-type','').split(';')[0].lower()!='application/json' or request.headers.get('content-encoding','identity').lower()!='identity':
+                raise HTTPException(415,'Unsupported upload encoding')
+            raw=bytearray()
+            async for chunk in request.stream():
+                if len(raw)+len(chunk)>1405000:
+                    raise HTTPException(413,'Upload request too large')
+                raw.extend(chunk)
+            try:
+                body=BinaryUpload.model_validate_json(raw).model_dump()
+                payload=b64decode(body.pop('payload_base64'),validate=True)
+            except (ValidationError,ValueError,Base64Error):
+                raise HTTPException(422,'Invalid binary upload') from None
+            return await run_in_threadpool(invoke,submit_binary_upload,workspace_id,identity,payload=payload,**body)
+
+        @router.get('/uploads/{upload_id}/reviews/{receipt_id}/original')
+        def review_original(workspace_id:str,upload_id:str,receipt_id:str,identity=Depends(verified_identity)):
+            media,payload=invoke(download_review_original,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id)
+            suffix={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx',
+                'application/vnd.openxmlformats-officedocument.presentationml.presentation':'pptx'}[media]
+            return Response(payload,media_type='application/octet-stream',headers={'Content-Disposition':f'attachment; filename="review-original.{suffix}"',
+                'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Content-Security-Policy':'sandbox'})
+
+    if settings.release_database_url:
+        @router.post('/uploads/{upload_id}/release')
+        def release(workspace_id:str,upload_id:str,body:UploadRelease,identity=Depends(verified_identity)):
+            try:
+                with release_connection(settings) as conn:
+                    return release_upload(conn,organization_id=settings.organization_id,workspace_id=workspace_id,
+                                          identity=identity,upload_id=upload_id,**body.model_dump())
+            except PublicationRejected:
+                raise HTTPException(404,'Upload release unavailable') from None
+            except IntegrityError:
+                raise HTTPException(409,'Upload release conflict') from None
+            except ValueError:
+                raise HTTPException(422,'Invalid release request') from None
+            except Exception:
+                raise HTTPException(503,'Release service unavailable') from None
 
     @router.post('/uploads/{upload_id}/assignment')
     def upload_assignment(workspace_id:str,upload_id:str,body:UploadReviewAssignment,identity=Depends(verified_identity)):

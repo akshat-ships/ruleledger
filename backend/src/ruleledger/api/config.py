@@ -15,6 +15,8 @@ class Settings:
     database_url: str = field(repr=False)
     answer_database_url: str | None = field(default=None,repr=False)
     governance_database_url: str | None = field(default=None,repr=False)
+    release_database_url: str | None = field(default=None,repr=False)
+    enable_binary_uploads: bool = False
 
     def __post_init__(self):
         if not all(v.strip() for v in (self.organization_id, self.issuer, self.audience,
@@ -33,4 +35,5 @@ class Settings:
         return cls(os.environ[required[0]], os.environ[required[1]], os.environ[required[2]],
                    Path(os.environ[required[3]]).read_text(), os.environ[required[4]],
                    os.environ.get('RULELEDGER_ANSWER_DATABASE_URL') or None,
-                   os.environ.get('RULELEDGER_GOVERNANCE_DATABASE_URL') or None)
+                   os.environ.get('RULELEDGER_GOVERNANCE_DATABASE_URL') or None,
+                   os.environ.get('RULELEDGER_RELEASE_DATABASE_URL') or None)

@@ -74,20 +74,33 @@ def _review(cur,scope,identity,receipt_id):
 def preview_upload_review(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id):
     with connection.transaction(),connection.cursor() as cur:
         row=_review(cur,(organization_id,workspace_id,upload_id),identity,receipt_id)
-        return {'upload_id':upload_id,'receipt_id':receipt_id,'title':row[1],'media_type':row[2],'content':bytes(row[3]).decode('utf-8')}
+        binary=row[2] not in ('text/plain','text/markdown')
+        return {'upload_id':upload_id,'receipt_id':receipt_id,'title':row[1],'media_type':row[2],
+            'content':None if binary else bytes(row[3]).decode('utf-8'),'binary':binary,'size_bytes':len(row[3]),'content_sha256':row[4]}
 
 
-def decide_upload_review(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id,approved,rationale):
-    if type(approved) is not bool or not isinstance(rationale,str) or not 1<=len(rationale.strip())<=2000:
+def download_review_original(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id):
+    from ruleledger.persistence.quarantine import BINARY_MEDIA
+    with connection.transaction(),connection.cursor() as cur:
+        row=_review(cur,(organization_id,workspace_id,upload_id),identity,receipt_id)
+        if row[2] not in BINARY_MEDIA:
+            raise PublicationRejected('Original unavailable')
+        return row[2],bytes(row[3])
+
+
+def decide_upload_review(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id,approved,rationale,reviewed_original=False):
+    if type(approved) is not bool or type(reviewed_original) is not bool or not isinstance(rationale,str) or not 1<=len(rationale.strip())<=2000:
         raise ValueError('Explicit decision and rationale required')
     scope=(organization_id,workspace_id,upload_id)
     with connection.transaction(),connection.cursor() as cur:
-        _review(cur,scope,identity,receipt_id)
-        cur.execute('''INSERT INTO quarantine_review_decisions (organization_id,workspace_id,upload_id,receipt_id,approved,rationale)
-            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING approved''',(*scope,receipt_id,approved,rationale.strip()))
+        row=_review(cur,scope,identity,receipt_id)
+        if approved and row[2] not in ('text/plain','text/markdown') and not reviewed_original:
+            raise ValueError('Explicit original-document review required')
+        cur.execute('''INSERT INTO quarantine_review_decisions (organization_id,workspace_id,upload_id,receipt_id,approved,rationale,reviewed_original)
+            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING approved''',(*scope,receipt_id,approved,rationale.strip(),reviewed_original))
         if cur.fetchone() is None:
-            cur.execute('SELECT approved,rationale FROM quarantine_review_decisions WHERE (organization_id,workspace_id,upload_id,receipt_id)=(%s,%s,%s,%s)',(*scope,receipt_id))
-            if cur.fetchone()!=(approved,rationale.strip()):
+            cur.execute('SELECT approved,rationale,reviewed_original FROM quarantine_review_decisions WHERE (organization_id,workspace_id,upload_id,receipt_id)=(%s,%s,%s,%s)',(*scope,receipt_id))
+            if cur.fetchone()!=(approved,rationale.strip(),reviewed_original):
                 raise PublicationRejected('Upload decision unavailable')
         return {'status':'approved_for_release' if approved else 'rejected','receipt_id':receipt_id}
 
