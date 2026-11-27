@@ -6,6 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
+  aws-image-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -f infrastructure/Dockerfile.aws -t ruleledger-release-check .
+      - run: docker run --rm --network none ruleledger-release-check python -c 'import os; assert os.getuid() == 10001; import boto3, psycopg, uvicorn; from ruleledger.aws_runtime import configuration; assert not os.environ.get("RULELEDGER_AWS_RUNTIME")'
   aws-sdk-contract:
     runs-on: ubuntu-latest
     steps:
