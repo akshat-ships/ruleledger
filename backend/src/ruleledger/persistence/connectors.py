@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ConnectorThrottled, ResourceSnapshot, identifier
 from ruleledger.ingestion.intake import register_revision
+from ruleledger.ingestion.evidence_objects import ObjectRef
 from ruleledger.persistence.human_review import _actor
 
 
@@ -47,14 +48,33 @@ def disconnect(connection, *, organization_id,workspace_id,identity,connection_i
         _revoke(cur,organization_id,connection_id)
 
 
-def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generation,resource):
+def _prepare(connection,org,connection_id,resource,object_store):
+    """No network calls under a database transaction; reuse existing revision references."""
+    if object_store is None or resource.status!='active':
+        return None
+    _idle(connection)
+    source=_source_id(connection_id,resource.resource_id)
+    row=connection.execute('''SELECT r.content_sha256,p.media_type,p.object_bucket,p.object_key,p.object_version,p.object_size
+        FROM source_revisions r JOIN revision_payloads p ON (p.organization_id,p.source_id,p.revision_id)=(r.organization_id,r.source_id,r.id)
+        WHERE r.organization_id=%s AND r.source_id=%s AND r.id=%s''',(org,source,resource.revision_id)).fetchone()
+    digest=sha256(resource.payload).hexdigest()
+    if row:
+        if row[:2]!=(digest,resource.media_type):
+            raise ConnectorRejected('Revision identity conflict')
+        if row[2] is not None and row[2]!=object_store.bucket:
+            raise ConnectorRejected('Evidence bucket mismatch')
+        return ObjectRef(*row[2:],digest) if row[2] is not None else None
+    return object_store.put(org,source,resource.revision_id,resource.payload)
+
+
+def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generation,resource,object_ref=None):
     source=_source_id(connection_id,resource.resource_id)
     cur.execute('SELECT current_revision_id,status FROM connector_resources WHERE organization_id=%s AND connection_id=%s AND provider_resource_id=%s',
                 (org,connection_id,resource.resource_id))
     previous=cur.fetchone()
     if resource.status=='active':
         register_revision(connection,organization_id=org,workspace_id=workspace,source_id=source,
-                          origin_uri=source,revision_id=resource.revision_id,media_type=resource.media_type,payload=resource.payload)
+                          origin_uri=source,revision_id=resource.revision_id,media_type=resource.media_type,payload=resource.payload,object_ref=object_ref)
     else:
         # A tombstone may precede any content fetch; keep stable identity without creating evidence.
         cur.execute('INSERT INTO source_resources VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',(org,source,source))
@@ -77,7 +97,7 @@ def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generat
         (org,source,resource.revision_id,observed,org,issuer,list(resource.subjects)))
 
 
-def sync_one(connection, *, organization_id,connection_id,adapter,lease_valid=lambda: True):
+def sync_one(connection, *, organization_id,connection_id,adapter,lease_valid=lambda: True,object_store=None):
     """Fetch outside transaction, then fence by generation; failed pages never advance cursor."""
     _idle(connection)
     if not lease_valid():
@@ -91,6 +111,7 @@ def sync_one(connection, *, organization_id,connection_id,adapter,lease_valid=la
         page=adapter.fetch_page(cursor)
         if not isinstance(page,ChangePage):
             raise ConnectorRejected('Invalid page')
+        prepared=[_prepare(connection,organization_id,connection_id,r,object_store) for r in page.resources]
     except AccessRevoked:
         with connection.transaction(),connection.cursor() as cur:
             cur.execute('SELECT id FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE',(organization_id,connection_id))
@@ -119,14 +140,14 @@ def sync_one(connection, *, organization_id,connection_id,adapter,lease_valid=la
         cur.execute("SELECT clock_timestamp()<%s::timestamptz+interval '15 minutes'",(observed,))
         if not cur.fetchone()[0]:
             raise ConnectorRejected('Expired page observation')
-        for resource in page.resources:
-            _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,resource)
+        for resource,reference in zip(page.resources,prepared):
+            _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,resource,reference)
         cur.execute("""UPDATE connector_connections SET cursor=%s,generation=generation+1,status='active',last_success_at=clock_timestamp()
             WHERE organization_id=%s AND id=%s""",(page.next_cursor,organization_id,connection_id))
         return True
 
 
-def refresh_one(connection, *, organization_id,connection_id,adapter,lease_valid=lambda: True):
+def refresh_one(connection, *, organization_id,connection_id,adapter,lease_valid=lambda: True,object_store=None):
     """Refresh oldest due known resource without changing the delta cursor."""
     _idle(connection)
     if not lease_valid():
@@ -142,10 +163,12 @@ def refresh_one(connection, *, organization_id,connection_id,adapter,lease_valid
     if resource is None:
         return False
     throttled=None
+    reference=None
     try:
         snapshot=adapter.refresh_resource(resource[0])
         if not isinstance(snapshot,ResourceSnapshot) or snapshot.resource_id!=resource[0]:
             raise ConnectorRejected('Invalid refresh snapshot')
+        reference=_prepare(connection,organization_id,connection_id,snapshot,object_store)
     except AccessRevoked:
         with connection.transaction(),connection.cursor() as cur:
             cur.execute('SELECT id FROM connector_connections WHERE organization_id=%s AND id=%s FOR UPDATE',(organization_id,connection_id))
@@ -170,7 +193,7 @@ def refresh_one(connection, *, organization_id,connection_id,adapter,lease_valid
         cur.execute("SELECT clock_timestamp()<%s::timestamptz+interval '15 minutes'",(observed,))
         if not cur.fetchone()[0]:
             snapshot=ResourceSnapshot(resource[0],'access_revoked')
-        _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,snapshot)
+        _snapshot(connection,cur,organization_id,connection_id,workspace,issuer,observed,generation+1,snapshot,reference if snapshot.status=='active' else None)
         cur.execute('UPDATE connector_connections SET generation=generation+1 WHERE organization_id=%s AND id=%s',(organization_id,connection_id))
     if throttled is not None:
         raise throttled
