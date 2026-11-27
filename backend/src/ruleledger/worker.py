@@ -159,4 +159,6 @@ def main(argv=None):
 
 
 if __name__=='__main__':
-    raise SystemExit(main())
+    # Resolve the canonical module so factories importing WorkerConfig share its type.
+    from ruleledger.worker import main as run_main
+    raise SystemExit(run_main())
