@@ -19,6 +19,8 @@ from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import list_revisions
 from ruleledger.persistence.quarantine import submit_upload,list_uploads,UploadConflict,UploadLimit
 from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews
+from ruleledger.persistence.quarantine_release import release_upload
+from ruleledger.api.release_database import release_connection
 
 
 Id=Annotated[str,Field(min_length=1,max_length=512)]
@@ -80,6 +82,12 @@ class UploadReviewAssignment(Body):
 class UploadReviewDecision(Body):
     approved: StrictBool
     rationale: Reason
+
+
+class UploadRelease(Body):
+    receipt_id: Id
+    authorized: StrictBool
+    reviewer_access: StrictBool
 
 
 def _catalog(conn,*,organization_id,workspace_id,identity,**data):
@@ -182,7 +190,23 @@ def governance_router(settings,verified_identity,connection_factory):
 
     @router.get('/uploads')
     def uploads(workspace_id:str,identity=Depends(verified_identity)):
-        return {'uploads':invoke(list_uploads,workspace_id,identity)}
+        return {'uploads':invoke(list_uploads,workspace_id,identity),'release_enabled':bool(settings.release_database_url)}
+
+    if settings.release_database_url:
+        @router.post('/uploads/{upload_id}/release')
+        def release(workspace_id:str,upload_id:str,body:UploadRelease,identity=Depends(verified_identity)):
+            try:
+                with release_connection(settings) as conn:
+                    return release_upload(conn,organization_id=settings.organization_id,workspace_id=workspace_id,
+                                          identity=identity,upload_id=upload_id,**body.model_dump())
+            except PublicationRejected:
+                raise HTTPException(404,'Upload release unavailable') from None
+            except IntegrityError:
+                raise HTTPException(409,'Upload release conflict') from None
+            except ValueError:
+                raise HTTPException(422,'Invalid release request') from None
+            except Exception:
+                raise HTTPException(503,'Release service unavailable') from None
 
     @router.post('/uploads/{upload_id}/assignment')
     def upload_assignment(workspace_id:str,upload_id:str,body:UploadReviewAssignment,identity=Depends(verified_identity)):

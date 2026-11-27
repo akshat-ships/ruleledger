@@ -68,7 +68,32 @@ def run():
         assert '404' in str(exc)
     else:
         raise RuntimeError('Cross-identity answer access was not denied')
-    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation')
+    # The separately provisioned release role must accept only an approved fixture.
+    listing=call('/governance/uploads','owner')
+    assert listing['release_enabled']
+    fixture=next(r for r in listing['uploads'] if r['title']=='Synthetic release fixture')
+    path=f"/governance/uploads/{fixture['upload_id']}"
+    receipt=fixture['receipt_id']
+    release_body={'receipt_id':receipt,'authorized':True,'reviewer_access':True}
+    try:
+        call(path+'/release','owner',release_body)
+    except RuntimeError as exc:
+        assert '404' in str(exc)
+    else:
+        raise RuntimeError('Unapproved release was not denied')
+    call(path+'/assignment','owner',{'reviewer_id':'reviewer','authorized':True})
+    assert call(path+f'/reviews/{receipt}','reviewer')['content']=='Synthetic admission workflow only.'
+    call(path+f'/reviews/{receipt}/decision','reviewer',{'approved':True,'rationale':'Synthetic fixture only'})
+    try:
+        call(path+'/release','reviewer',release_body)
+    except RuntimeError as exc:
+        assert '404' in str(exc)
+    else:
+        raise RuntimeError('Non-owner release was not denied')
+    released=call(path+'/release','owner',release_body)
+    assert released['status']=='released' and call(path+'/release','owner',release_body)==released
+    until(lambda:call('/governance/source-revisions','owner'),lambda r:any(x['source_id']==released['source_id'] and x['parse_status']=='parsed' for x in r['revisions']))
+    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation, manual release')
 
 
 if __name__=='__main__':

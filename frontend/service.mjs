@@ -31,6 +31,7 @@ export class ApiService {
   uploadReviews() { return this.request('/governance/upload-reviews'); }
   uploadPreview(id,receipt) { return this.request(`/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}`); }
   uploadDecision(id,receipt,body) { return this.request(`/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}/decision`,'POST',body); }
+  releaseUpload(id,body) { return this.request(`/governance/uploads/${encodeURIComponent(id)}/release`,'POST',body); }
   escalate(id,body) { return this.request(`/governance/questions/${encodeURIComponent(id)}/escalation`,'POST',body); }
   question(id) { return this.request(`/governance/questions/${encodeURIComponent(id)}`); }
   resolve(id,body) { return this.request(`/governance/questions/${encodeURIComponent(id)}/resolution`,'POST',body); }
