@@ -93,7 +93,17 @@ def run():
     released=call(path+'/release','owner',release_body)
     assert released['status']=='released' and call(path+'/release','owner',release_body)==released
     until(lambda:call('/governance/source-revisions','owner'),lambda r:any(x['source_id']==released['source_id'] and x['parse_status']=='parsed' for x in r['revisions']))
-    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation, manual release')
+    # Exercise the same independent per-file requests used by the browser batch.
+    from base64 import b64encode
+    batch_text={'title':'Synthetic batch text','media_type':'text/plain','content':'Fictional batch document.','request_key':'batch-text','authorized':True}
+    batch_binary={'title':'Synthetic batch header fixture','media_type':'application/pdf','payload_base64':b64encode(b'%PDF-1.7\nsynthetic header fixture, not a real PDF').decode(),'request_key':'batch-binary','authorized':True}
+    text_result=call('/governance/uploads','owner',batch_text)
+    binary_result=call('/governance/uploads/binary','owner',batch_binary)
+    assert text_result['upload_id']!=binary_result['upload_id']
+    assert call('/governance/uploads/binary','owner',batch_binary)==binary_result
+    rows=call('/governance/uploads','owner')['uploads']
+    assert all(any(r['upload_id']==item['upload_id'] and r['status']=='quarantined' and r['scan_job_status']!='not_queued' for r in rows) for item in (text_result,binary_result))
+    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation, manual release, batch admission')
 
 
 if __name__=='__main__':

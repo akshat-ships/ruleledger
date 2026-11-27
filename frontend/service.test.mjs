@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ApiService,DemoService} from './service.mjs';
+import {UploadBatch,MAX_BATCH_FILES,MAX_BATCH_BYTES} from './bulk.mjs';
 
 const question={request_key:'one',question:'How many annual leave days can I carry forward?',valid_at:'2026-11-26T00:00:00Z',known_at:'2026-11-26T00:00:00Z',context:{}};
 
@@ -64,4 +65,36 @@ test('quarantine submissions are idempotent and do not enter source inventory',a
   assert.equal(rows[0].status,'quarantined');
   assert.ok(!('content' in rows[0])&&!('signature' in rows[0]));
   assert.ok(!(await demo.sources()).revisions.some(r=>r.source_id===result.upload_id));
+});
+
+const fixtureFile=(name,bytes)=>({name,size:bytes.length,arrayBuffer:async()=>Uint8Array.from(bytes).buffer});
+const textFile=(name,text)=>fixtureFile(name,new TextEncoder().encode(text));
+
+test('bulk upload preserves exact per-file identity across partial failure and retry',async()=>{
+  let sequence=0;
+  const batch=new UploadBatch([textFile('first.txt','Fictional policy'),fixtureFile('second.pdf',[37,80,68,70,45,0,255]),textFile('unsupported.exe','fixture')],{binaryEnabled:true,keyFactory:()=>`batch-${++sequence}`});
+  const calls=[];let fail=true;
+  const service={upload:async body=>{calls.push(body);return {upload_id:'u1',status:'quarantined'};},binaryUpload:async body=>{calls.push(body);if(fail)throw Error('connection lost');return {upload_id:'u2',status:'quarantined'};}};
+  await assert.rejects(batch.submit(service));assert.equal(calls.length,0);
+  await batch.submit(service,{authorized:true});
+  assert.deepEqual(batch.rows.map(r=>r.status),['submitted','failed','invalid']);
+  fail=false;await batch.submit(service,{authorized:true});
+  assert.deepEqual(batch.rows.map(r=>r.status),['submitted','submitted','invalid']);
+  assert.equal(calls.length,3);assert.equal(calls[1].request_key,calls[2].request_key);
+  assert.deepEqual(Buffer.from(calls[2].payload_base64,'base64'),Buffer.from([37,80,68,70,45,0,255]));
+});
+
+test('bulk limits, binary feature gate and pause between files',async()=>{
+  const file=textFile('a.txt','fixture');
+  assert.throws(()=>new UploadBatch(Array(MAX_BATCH_FILES+1).fill(file)));
+  assert.throws(()=>new UploadBatch([{name:'a.pdf',size:MAX_BATCH_BYTES+1}]));
+  const disabled=new UploadBatch([fixtureFile('a.pdf',[37,80,68,70,45])],{keyFactory:()=> 'key'});
+  assert.equal(disabled.rows[0].status,'invalid');
+  let sequence=0,active=true;
+  const batch=new UploadBatch([file,textFile('b.md','fixture two')],{keyFactory:()=>`k-${++sequence}`});
+  const service={upload:async()=>{active=false;return {upload_id:'u',status:'quarantined'};}};
+  await batch.submit(service,{authorized:true,shouldContinue:()=>active});
+  assert.deepEqual(batch.rows.map(r=>r.status),['submitted','pending']);
+  active=true;await batch.submit(service,{authorized:true,shouldContinue:()=>active});
+  assert.deepEqual(batch.rows.map(r=>r.status),['submitted','submitted']);
 });
