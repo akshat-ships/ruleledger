@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY backend/requirements-*.txt /app/backend/
+RUN python -m pip install --no-cache-dir -r backend/requirements-api.txt -r backend/requirements-parsers.txt -r backend/requirements-aws.txt
+COPY backend/src /app/backend/src
+COPY backend/migrations /app/backend/migrations
+COPY frontend /app/frontend
+ENV PYTHONPATH=/app/backend/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 10001:10001

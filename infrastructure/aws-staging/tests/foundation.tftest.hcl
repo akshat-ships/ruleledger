@@ -35,6 +35,48 @@ run "cost_conservative_foundation" {
     condition     = aws_ecr_repository.application.image_tag_mutability == "IMMUTABLE"
     error_message = "Release tags must be immutable."
   }
+  assert {
+    condition = length(aws_ecs_service.runtime) == 0 && length(aws_vpc_endpoint.runtime) == 0
+    error_message = "Default foundation must not create runtime services or billable endpoints."
+  }
+}
+
+run "unapproved_runtime_start_rejected" {
+  command = plan
+  variables {
+    deployment_approved = true
+    start_services = true
+  }
+  expect_failures = [terraform_data.runtime_gate]
+}
+
+run "runtime_dark_launch" {
+  command = plan
+  variables {
+    deployment_approved = true
+    enable_database = true
+    enable_runtime = true
+    organization_id = "synthetic-org"
+    image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    runtime_secret_arns = {
+      api = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:api-AbCdEf"
+      ingestion = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:ingestion-AbCdEf"
+      answer = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:answer-AbCdEf"
+      migration = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:migration-AbCdEf"
+    }
+    worker_model_ids = {
+      ingestion = ["amazon.nova-lite-v1:0"]
+      answer = ["amazon.titan-embed-text-v2:0", "amazon.nova-lite-v1:0"]
+    }
+  }
+  assert {
+    condition = length(aws_ecs_task_definition.runtime) == 4 && length(aws_ecs_service.runtime) == 3
+    error_message = "Register three service lanes and one manual migration task."
+  }
+  assert {
+    condition = alltrue([for service in aws_ecs_service.runtime : service.desired_count == 0 && !one(service.network_configuration).assign_public_ip])
+    error_message = "Services must stay stopped and private until approved."
+  }
 }
 
 run "explicit_database_opt_in" {

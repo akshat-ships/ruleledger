@@ -17,3 +17,9 @@ output "private_subnets" {
 output "database_enabled" {
   value = var.enable_database
 }
+output "runtime_task_definitions" {
+  value = { for lane, task in aws_ecs_task_definition.runtime : lane => task.arn }
+}
+output "runtime_security_group" {
+  value = aws_security_group.app.id
+}
