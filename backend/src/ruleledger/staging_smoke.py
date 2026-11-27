@@ -69,7 +69,7 @@ def run():
     else:
         raise RuntimeError('Cross-identity answer access was not denied')
     # The separately provisioned release role must accept only an approved fixture.
-    listing=call('/governance/uploads','owner')
+    listing=until(lambda:call('/governance/uploads','owner'),lambda r:any(x['title']=='Synthetic release fixture' and x['scan_job_status']=='clean' for x in r['uploads']))
     assert listing['release_enabled']
     fixture=next(r for r in listing['uploads'] if r['title']=='Synthetic release fixture')
     path=f"/governance/uploads/{fixture['upload_id']}"

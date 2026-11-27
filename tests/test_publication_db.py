@@ -224,6 +224,36 @@ class PublicationTests(unittest.TestCase):
         released=release_upload(self.db,**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False)
         self.assertEqual(bytes(self.db.execute('SELECT payload FROM revision_payloads WHERE source_id=%s',(released['source_id'],)).fetchone()[0]),payload)
 
+    def test_screening_queue_recovers_and_retries_without_releasing(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import ScreeningResult
+        from ruleledger.ingestion.screening_jobs import claim_job,process_one,StaleScanLease
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        body=dict(title='Draft',media_type='text/plain',content='Synthetic queue fixture',request_key='queue',authorized=True)
+        upload=submit_upload(self.db,**scope,**body)['upload_id']
+        self.assertEqual(submit_upload(self.db,**scope,**body)['upload_id'],upload)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],1)
+        lease=claim_job(self.db,'a'); self.assertEqual(lease.upload_id,upload)
+        self.assertIsNone(claim_job(self.db,'a'))
+        self.db.execute("UPDATE screening_jobs SET lease_until=clock_timestamp()-interval '1 second'")
+        def expire_during_scan(_):
+            self.db.execute("UPDATE screening_jobs SET lease_until=clock_timestamp()-interval '1 second'")
+            return ScreeningResult('clean','fixture-v1')
+        with self.assertRaises(StaleScanLease):
+            process_one(self.db,'a',scanner_id='clamav-local',scanner=expire_during_scan)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM quarantine_scan_receipts').fetchone()[0],0)
+        self.assertTrue(process_one(self.db,'a',scanner_id='clamav-local',scanner=lambda _:ScreeningResult('unavailable','fixture-v1')))
+        row=list_uploads(self.db,**scope)[0]
+        self.assertEqual((row['scan_job_status'],row['scan_attempts'],row['status']),('failed',3,'quarantined'))
+        self.assertFalse(process_one(self.db,'a',scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1')))
+        second=submit_upload(self.db,**scope,**(body|{'request_key':'queue2'}))['upload_id']
+        self.assertTrue(process_one(self.db,'a',scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1')))
+        self.assertEqual(next(r for r in list_uploads(self.db,**scope) if r['upload_id']==second)['scan_job_status'],'clean')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

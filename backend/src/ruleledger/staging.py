@@ -21,6 +21,7 @@ AUDIENCE='ruleledger-staging'
 RULE='Annual leave carry-forward is capped at 6 days.'
 API_DIR=Path('/runtime/api')
 WORKER_DIR=Path('/runtime/worker')
+SCREENING_DIR=Path('/runtime/screening')
 
 
 def _enabled():
@@ -56,6 +57,7 @@ def _roles(conn):
     from ruleledger.api.database import READ_TABLES,_REQUEST_COLUMNS
     from ruleledger.api.governance_database import TABLES,INSERT,UPDATE
     from ruleledger.api import release_database
+    from ruleledger.ingestion import screening_cli
     def grant(role,action,tables,columns=None):
         cols=sql.SQL(' ({})').format(sql.SQL(',').join(map(sql.Identifier,columns))) if columns else sql.SQL('')
         conn.execute(sql.SQL('GRANT {}{} ON {} TO {}').format(sql.SQL(action),cols,sql.SQL(',').join(map(sql.Identifier,tables)),sql.Identifier(role)))
@@ -68,7 +70,8 @@ def _roles(conn):
         return make_conninfo(host='db',dbname='ruleledger_staging',user=name,password=password)
     read='rl_staging_read'; answer='rl_staging_answer'; governance='rl_staging_governance'; worker='rl_staging_worker'
     release='rl_staging_release'
-    urls={name:role(name) for name in (read,answer,governance,worker,release)}
+    screening='rl_staging_screening'
+    urls={name:role(name) for name in (read,answer,governance,worker,release,screening)}
     grant(read,'SELECT',READ_TABLES)
     grant(answer,'SELECT',(*READ_TABLES,'answer_jobs'));grant(answer,'INSERT',('answer_jobs',),_REQUEST_COLUMNS)
     grant(governance,'SELECT',TABLES)
@@ -77,6 +80,9 @@ def _roles(conn):
     grant(release,'SELECT',release_database.TABLES)
     for action,grants in (('INSERT',release_database.INSERT),('UPDATE',release_database.UPDATE)):
         for table,columns in grants.items():grant(release,action,(table,),columns)
+    grant(screening,'SELECT',screening_cli.TABLES)
+    for action,grants in (('INSERT',screening_cli.INSERT),('UPDATE',screening_cli.UPDATE)):
+        for table,columns in grants.items():grant(screening,action,(table,),columns)
     # Synthetic worker only. Provision its org fence for tables previously used only by trusted tests.
     worker_tables=('source_resources','source_revisions','workspace_sources','revision_payloads','ingestion_jobs','canonical_blocks',
         'extraction_runs','extraction_proposals','extraction_jobs','connector_connections','connector_resources','connector_changes','connector_schedules',
@@ -124,18 +130,16 @@ def bootstrap():
                 configure(conn,organization_id=ORG,workspace_id=WORKSPACE,identity=IdentityReference(ISSUER,'owner'),model_id='synthetic-extract',enabled=True)
         # Fictional screening fixture only, available solely in explicit synthetic staging.
         from ruleledger.persistence.quarantine import submit_upload
-        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
-        upload=submit_upload(conn,organization_id=ORG,workspace_id=WORKSPACE,identity=IdentityReference(ISSUER,'owner'),
+        submit_upload(conn,organization_id=ORG,workspace_id=WORKSPACE,identity=IdentityReference(ISSUER,'owner'),
             title='Synthetic release fixture',media_type='text/plain',content='Synthetic admission workflow only.',request_key='synthetic-release-fixture',authorized=True)
-        if upload['status']=='quarantined':
-            screen_upload(conn,organization_id=ORG,workspace_id=WORKSPACE,upload_id=upload['upload_id'],scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','synthetic-fixture'))
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
-    for directory in (API_DIR,WORKER_DIR):
+    for directory in (API_DIR,WORKER_DIR,SCREENING_DIR):
         directory.mkdir(exist_ok=True,parents=True);os.chown(directory,10001,10001);os.chmod(directory,0o700)
     public=key.public_key().public_bytes(Encoding.PEM,PublicFormat.SubjectPublicKeyInfo).decode()
     _write(API_DIR,'public.pem',public)
     _write(API_DIR,'database.json',json.dumps({k:urls[k] for k in ('rl_staging_read','rl_staging_answer','rl_staging_governance','rl_staging_release')}))
     _write(WORKER_DIR,'database.txt',urls['rl_staging_worker'])
+    _write(SCREENING_DIR,'database.txt',urls['rl_staging_screening'])
     now=datetime.now(UTC)
     tokens={subject:jwt.encode(dict(iss=ISSUER,aud=AUDIENCE,sub=subject,iat=now,exp=now+timedelta(hours=8)),key,algorithm='RS256',headers={'typ':'at+jwt'}) for subject in ('owner','reviewer','employee')}
     _write(API_DIR,'tokens.json',json.dumps(tokens))
@@ -190,6 +194,17 @@ def create_staging_app():
     app=create_app(Settings(ORG,ISSUER,AUDIENCE,(API_DIR/'public.pem').read_text(),urls['rl_staging_read'],urls['rl_staging_answer'],urls['rl_staging_governance'],urls['rl_staging_release'],True))
     app.mount('/',StaticFiles(directory='/app/frontend',html=True),name='frontend')
     return app
+
+
+def run_synthetic_screening():
+    _enabled()
+    from ruleledger.ingestion.screening_cli import run_queue
+    from ruleledger.ingestion.screening import ScreeningResult
+    def fixture(payload):
+        # Only the exact fictional fixture is accepted; this is NOT malware detection.
+        verdict='clean' if payload==b'Synthetic admission workflow only.' else 'unavailable'
+        return ScreeningResult(verdict,'synthetic-fixture')
+    return run_queue(postgres_factory((SCREENING_DIR/'database.txt').read_text(),ORG),ORG,'clamav-local',fixture)
 
 
 if __name__=='__main__':
