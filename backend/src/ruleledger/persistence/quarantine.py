@@ -1,12 +1,16 @@
-"""Bounded, inert text intake. No release or parsing path exists in this increment."""
+"""Bounded inert document intake; release and parsing are separate boundaries."""
 
 from hashlib import sha256
 import re
 from uuid import uuid4
 
 from ruleledger.persistence.human_review import _actor
+from ruleledger.ingestion.blocks import MAX_PAYLOAD
+from ruleledger.ingestion.documents import DOCX,XLSX,PPTX
 
 MAX_BYTES = 65536
+MAX_BINARY_BYTES = MAX_PAYLOAD
+BINARY_MEDIA = {'application/pdf':b'%PDF-',DOCX:b'PK\x03\x04',XLSX:b'PK\x03\x04',PPTX:b'PK\x03\x04'}
 MAX_WORKSPACE = 50
 MAX_ORGANIZATION = 200
 
@@ -37,6 +41,19 @@ def validate_upload(*, title, media_type, content, request_key, authorized):
 
 def submit_upload(connection, *, organization_id, workspace_id, identity, title, media_type, content, request_key, authorized):
     title,payload=validate_upload(title=title,media_type=media_type,content=content,request_key=request_key,authorized=authorized)
+    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key)
+
+
+def submit_binary_upload(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,authorized):
+    # Check only bounded identity/format hints; never decompress or parse here.
+    title,_=validate_upload(title=title,media_type='text/plain',content='validation',request_key=request_key,authorized=authorized)
+    if (not isinstance(media_type,str) or media_type not in BINARY_MEDIA or not isinstance(payload,bytes)
+            or not 0<len(payload)<=MAX_BINARY_BYTES or not payload.startswith(BINARY_MEDIA[media_type])):
+        raise ValueError('Invalid binary upload')
+    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key)
+
+
+def _submit(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key):
     digest=sha256(payload).hexdigest()
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:

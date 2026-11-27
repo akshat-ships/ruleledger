@@ -8,7 +8,7 @@ import struct
 from time import monotonic
 
 from ruleledger.ingestion.screening import ScreeningResult
-from ruleledger.persistence.quarantine import MAX_BYTES
+from ruleledger.persistence.quarantine import MAX_BINARY_BYTES
 
 
 class ClamAVScanner:
@@ -57,7 +57,7 @@ class ClamAVScanner:
         return response,version
 
     def __call__(self,payload):
-        if not isinstance(payload,bytes) or not 0<len(payload)<=MAX_BYTES:
+        if not isinstance(payload,bytes) or not 0<len(payload)<=MAX_BINARY_BYTES:
             return ScreeningResult('unavailable','unknown')
         deadline=monotonic()+self.timeout
         try:

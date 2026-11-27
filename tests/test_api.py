@@ -178,6 +178,29 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(result.json(),{'upload_id':'u1','status':'quarantined'})
             self.assertEqual(submit.call_args.kwargs['identity'].subject,'staff')
 
+    def test_binary_upload_opt_in_and_strict_encoding(self):
+        from dataclasses import replace
+        from base64 import b64encode
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        @contextmanager
+        def connection(settings):
+            yield object()
+        settings=replace(self.settings,governance_database_url='not-used')
+        disabled=TestClient(create_app(settings,governance_connection_factory=connection))
+        enabled=TestClient(create_app(replace(settings,enable_binary_uploads=True),governance_connection_factory=connection))
+        path='/v1/workspaces/admissions/governance/uploads/binary'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        binary=b'%PDF-1.7\nsynthetic fixture'
+        body={'title':'Draft','media_type':'application/pdf','payload_base64':b64encode(binary).decode(),'request_key':'binary1','authorized':True}
+        with patch('ruleledger.api.governance.submit_binary_upload',return_value={'upload_id':'u1','status':'quarantined'}) as submit:
+            self.assertEqual(disabled.post(path,json=body,headers=headers).status_code,404)
+            self.assertEqual(enabled.post(path,json=body).status_code,401)
+            self.assertEqual(enabled.post(path,json=body|{'payload_base64':'!invalid'},headers=headers).status_code,422)
+            submit.assert_not_called()
+            self.assertEqual(enabled.post(path,json=body,headers=headers).status_code,202)
+            self.assertEqual(submit.call_args.kwargs['payload'],binary)
+
     def test_governance_decisions_require_explicit_boolean(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

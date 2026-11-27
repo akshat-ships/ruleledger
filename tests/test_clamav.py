@@ -34,7 +34,7 @@ class ClamAVTests(unittest.TestCase):
         scanner=self.scanner()
         with patch.object(scanner,'_exchange',side_effect=[VERSION,b'stream: Synthetic-Fixture FOUND',VERSION]) as exchange:
             self.assertEqual(scanner(b'ordinary fixture').verdict,'blocked')
-            self.assertEqual(scanner(b'x'*65537).verdict,'unavailable')
+            self.assertEqual(scanner(b'x'*1048577).verdict,'unavailable')
             self.assertEqual(exchange.call_count,3)
 
     def test_local_socket_framing_and_limit(self):

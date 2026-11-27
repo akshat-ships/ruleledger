@@ -187,7 +187,7 @@ def create_staging_app():
     from ruleledger.api.config import Settings
     from ruleledger.api.main import create_app
     urls=json.loads((API_DIR/'database.json').read_text())
-    app=create_app(Settings(ORG,ISSUER,AUDIENCE,(API_DIR/'public.pem').read_text(),urls['rl_staging_read'],urls['rl_staging_answer'],urls['rl_staging_governance'],urls['rl_staging_release']))
+    app=create_app(Settings(ORG,ISSUER,AUDIENCE,(API_DIR/'public.pem').read_text(),urls['rl_staging_read'],urls['rl_staging_answer'],urls['rl_staging_governance'],urls['rl_staging_release'],True))
     app.mount('/',StaticFiles(directory='/app/frontend',html=True),name='frontend')
     return app
 
