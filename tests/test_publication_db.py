@@ -146,6 +146,52 @@ class PublicationTests(unittest.TestCase):
             preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)
         self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
 
+    def test_approved_quarantine_release_creates_one_access_scoped_ingestion_job(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,decide_upload_review
+        from ruleledger.persistence.quarantine_release import release_upload
+        from ruleledger.ingestion.intake import process_one
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        body=dict(title='Draft',media_type='text/plain',content='Synthetic manual policy',request_key='release',authorized=True)
+        upload=submit_upload(self.db,**scope,identity=owner,**body)['upload_id']
+        params=dict(**scope,upload_id=upload)
+        def scan():
+            return screen_upload(self.db,**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))['receipt_id']
+        receipt=scan()
+        args=dict(**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=True)
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args)
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic rights confirmed')
+        # A rescan fences the previously approved receipt.
+        receipt=scan()
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args)
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic rights confirmed')
+        args['receipt_id']=receipt
+        self.db.execute("UPDATE workspace_memberships SET active=false WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args)
+        self.db.execute("UPDATE workspace_memberships SET active=true WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+        released=release_upload(self.db,**args)
+        self.assertEqual(release_upload(self.db,**args),released)
+        self.assertEqual(submit_upload(self.db,**scope,identity=owner,**body)['status'],'released')
+        self.assertEqual(list_uploads(self.db,**scope,identity=owner)[0]['status'],'released')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],1)
+        grants=self.db.execute('SELECT principal_id FROM revision_access_grants WHERE source_id=%s ORDER BY principal_id',(released['source_id'],)).fetchall()
+        self.assertEqual(grants,[('owner',),('submitter',)])
+        self.assertTrue(process_one(self.db,'a'))
+        self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(released['source_id'],)).fetchone()[0],'Synthetic manual policy')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        with self.assertRaises(ValueError):
+            scan()
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)
