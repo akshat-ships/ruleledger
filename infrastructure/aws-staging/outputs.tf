@@ -23,3 +23,6 @@ output "runtime_task_definitions" {
 output "runtime_security_group" {
   value = aws_security_group.app.id
 }
+output "private_api_dns_name" {
+  value = try(aws_lb.api[0].dns_name, null)
+}

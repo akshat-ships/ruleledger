@@ -27,6 +27,14 @@ variable "worker_model_ids" {
   type    = map(set(string))
   default = {}
 }
+variable "enable_private_ingress" {
+  type    = bool
+  default = false
+}
+variable "api_certificate_arn" {
+  type    = string
+  default = ""
+}
 
 locals {
   runtime_lanes = var.enable_runtime ? toset(["api", "ingestion", "answer", "migration"]) : toset([])
@@ -46,6 +54,10 @@ resource "terraform_data" "runtime_gate" {
     precondition {
       condition     = !var.start_services || (var.enable_runtime && var.runtime_readiness_approved)
       error_message = "Services require runtime infrastructure."
+    }
+    precondition {
+      condition     = !var.enable_private_ingress || (var.enable_runtime && can(regex("^arn:aws:acm:${var.region}:${var.account_id}:certificate/[0-9a-f-]+$", var.api_certificate_arn)))
+      error_message = "Private HTTPS ingress requires runtime and a same-account regional ACM certificate."
     }
     precondition {
       condition = !var.enable_runtime || (var.enable_database && can(regex("^[A-Za-z0-9_-]{1,128}$", var.organization_id)) && can(regex("^sha256:[a-f0-9]{64}$", var.image_digest)))
@@ -194,5 +206,77 @@ resource "aws_ecs_service" "runtime" {
     enable   = true
     rollback = true
   }
-  depends_on = [aws_vpc_endpoint.runtime, aws_vpc_endpoint.s3, aws_route_table_association.runtime]
+  dynamic "load_balancer" {
+    for_each = each.key == "api" && var.enable_private_ingress ? [1] : []
+    content {
+      target_group_arn = aws_lb_target_group.api[0].arn
+      container_name   = "api"
+      container_port   = 8000
+    }
+  }
+  depends_on = [aws_vpc_endpoint.runtime, aws_vpc_endpoint.s3, aws_route_table_association.runtime, aws_lb_listener.api]
+}
+
+resource "aws_security_group" "api_ingress" {
+  count  = var.enable_private_ingress ? 1 : 0
+  name   = "${local.name}-private-https"
+  vpc_id = aws_vpc.staging.id
+}
+resource "aws_vpc_security_group_ingress_rule" "private_https" {
+  count             = var.enable_private_ingress ? 1 : 0
+  security_group_id = aws_security_group.api_ingress[0].id
+  cidr_ipv4         = aws_vpc.staging.cidr_block
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+resource "aws_vpc_security_group_egress_rule" "api_target" {
+  count                        = var.enable_private_ingress ? 1 : 0
+  security_group_id            = aws_security_group.api_ingress[0].id
+  referenced_security_group_id = aws_security_group.app.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8000
+  to_port                      = 8000
+}
+resource "aws_vpc_security_group_ingress_rule" "api_target" {
+  count                        = var.enable_private_ingress ? 1 : 0
+  security_group_id            = aws_security_group.app.id
+  referenced_security_group_id = aws_security_group.api_ingress[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 8000
+  to_port                      = 8000
+}
+resource "aws_lb" "api" {
+  count              = var.enable_private_ingress ? 1 : 0
+  name               = "${local.name}-api"
+  internal           = true
+  load_balancer_type = "application"
+  subnets            = aws_subnet.private[*].id
+  security_groups    = [aws_security_group.api_ingress[0].id]
+  drop_invalid_header_fields = true
+  depends_on = [terraform_data.runtime_gate]
+}
+resource "aws_lb_target_group" "api" {
+  count       = var.enable_private_ingress ? 1 : 0
+  name        = "${local.name}-api"
+  port        = 8000
+  protocol    = "HTTP"
+  target_type = "ip"
+  vpc_id      = aws_vpc.staging.id
+  health_check {
+    path    = "/health/live"
+    matcher = "200"
+  }
+}
+resource "aws_lb_listener" "api" {
+  count             = var.enable_private_ingress ? 1 : 0
+  load_balancer_arn = aws_lb.api[0].arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = var.api_certificate_arn
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api[0].arn
+  }
 }

@@ -36,7 +36,7 @@ run "cost_conservative_foundation" {
     error_message = "Release tags must be immutable."
   }
   assert {
-    condition = length(aws_ecs_service.runtime) == 0 && length(aws_vpc_endpoint.runtime) == 0
+    condition = length(aws_ecs_service.runtime) == 0 && length(aws_vpc_endpoint.runtime) == 0 && length(aws_lb.api) == 0
     error_message = "Default foundation must not create runtime services or billable endpoints."
   }
 }
@@ -56,6 +56,8 @@ run "runtime_dark_launch" {
     deployment_approved = true
     enable_database = true
     enable_runtime = true
+    enable_private_ingress = true
+    api_certificate_arn = "arn:aws:acm:ap-south-1:000000000000:certificate/12345678-1234-1234-1234-123456789abc"
     organization_id = "synthetic-org"
     image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     runtime_secret_arns = {
@@ -76,6 +78,10 @@ run "runtime_dark_launch" {
   assert {
     condition = alltrue([for service in aws_ecs_service.runtime : service.desired_count == 0 && !one(service.network_configuration).assign_public_ip])
     error_message = "Services must stay stopped and private until approved."
+  }
+  assert {
+    condition = aws_lb.api[0].internal && aws_lb_listener.api[0].protocol == "HTTPS" && aws_lb_target_group.api[0].target_type == "ip"
+    error_message = "Optional API ingress must remain internal and use HTTPS."
   }
 }
 
