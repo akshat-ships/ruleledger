@@ -43,13 +43,13 @@ def submit_upload(connection, *, organization_id, workspace_id, identity, title,
         actor=_actor(cur,scope,identity,('owner',))
         # Serialize quota admission across all uploaders/workspaces of this organization.
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",('ruleledger:quarantine:'+organization_id,))
-        cur.execute('''SELECT id,title,media_type,content_sha256 FROM quarantined_uploads
+        cur.execute('''SELECT id,title,media_type,content_sha256,status FROM quarantined_uploads
             WHERE organization_id=%s AND workspace_id=%s AND submitted_by=%s AND request_key=%s''',(*scope,actor,request_key))
         previous=cur.fetchone()
         if previous:
-            if previous[1:]!=(title,media_type,digest):
+            if previous[1:4]!=(title,media_type,digest):
                 raise UploadConflict('Upload key conflict')
-            return {'upload_id':previous[0],'status':'quarantined'}
+            return {'upload_id':previous[0],'status':previous[4]}
         cur.execute('''SELECT count(*),count(*) FILTER (WHERE workspace_id=%s)
             FROM quarantined_uploads WHERE organization_id=%s''',(workspace_id,organization_id))
         org_count,workspace_count=cur.fetchone()

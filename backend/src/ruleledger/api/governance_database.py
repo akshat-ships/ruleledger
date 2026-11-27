@@ -26,7 +26,7 @@ UPDATE={name:('organization_id',) for name in ('identity_bindings','principals',
 UPDATE.update(extraction_proposals=('candidate_id',),candidate_reviews=('reviewer_id','status','publication_id'),
               claim_versions=('retracted_at',),question_reviews=('status','resolution','resolved_at'))
 TABLES=tuple(sorted(set(INSERT)|set(UPDATE)|{'extraction_proposals','source_authority','answer_jobs','connector_connections','connector_schedules','connector_resources',
-    'workspace_sources','source_revisions','ingestion_jobs','extraction_policies','extraction_jobs','quarantine_scan_receipts'}))
+    'workspace_sources','source_revisions','ingestion_jobs','extraction_policies','extraction_jobs','quarantine_scan_receipts','quarantine_releases'}))
 
 
 def check_governance_role(conn):

@@ -26,6 +26,17 @@ def screen_upload(connection, *, organization_id, workspace_id, upload_id, scann
     if not _identifier(scanner_id) or not callable(scanner) or not connection.autocommit or connection.info.transaction_status.name!='IDLE':
         raise ValueError('Invalid screening configuration')
     scope=(organization_id,workspace_id,upload_id)
+    # Keep release/review fences held while scanning outside a SQL transaction.
+    # The trusted worker owns this dedicated session; finally releases its lock.
+    key='ruleledger:screen:'+':'.join(scope)
+    connection.execute('SELECT pg_advisory_lock(hashtextextended(%s,0))',(key,))
+    try:
+        return _screen_locked(connection,scope,scanner_id,scanner)
+    finally:
+        connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))',(key,))
+
+
+def _screen_locked(connection,scope,scanner_id,scanner):
     with connection.transaction():
         row=connection.execute('''SELECT payload,content_sha256 FROM quarantined_uploads
             WHERE organization_id=%s AND workspace_id=%s AND id=%s AND status='quarantined' ''',scope).fetchone()
@@ -41,8 +52,7 @@ def screen_upload(connection, *, organization_id, workspace_id, upload_id, scann
         except Exception:
             pass
     with connection.transaction():
-        # Serialize completion per upload and recheck the immutable bytes.
-        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('ruleledger:screen:'+':'.join(scope),))
+        # The session lock remains held; recheck immutable bytes.
         current=connection.execute('''SELECT payload,content_sha256 FROM quarantined_uploads
             WHERE organization_id=%s AND workspace_id=%s AND id=%s AND status='quarantined' ''',scope).fetchone()
         if current is None or current[1]!=digest or bytes(current[0])!=payload:
