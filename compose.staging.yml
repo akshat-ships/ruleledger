@@ -31,6 +31,7 @@ services:
         condition: service_healthy
   api:
     image: ruleledger-synthetic:local
+    pull_policy: never
     environment:
       RULELEDGER_SYNTHETIC_STAGING: "1"
     command: ["uvicorn", "ruleledger.staging:create_staging_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
@@ -48,6 +49,7 @@ services:
       retries: 20
   worker:
     image: ruleledger-synthetic:local
+    pull_policy: never
     environment:
       RULELEDGER_SYNTHETIC_STAGING: "1"
     command: ["python", "-m", "ruleledger.worker", "--lane", "all", "--factory", "ruleledger.staging:build_worker"]

@@ -19,6 +19,9 @@ jobs:
           docker compose -f compose.staging.yml up --build -d --wait
       - name: Run full synthetic API workflow
         run: docker compose -f compose.staging.yml exec -T api python -m ruleledger.staging_smoke
+      - name: Inspect synthetic service status on failure
+        if: failure()
+        run: docker compose -f compose.staging.yml ps -a
       - name: Stop isolated staging
         if: always()
         run: docker compose -f compose.staging.yml down --volumes
