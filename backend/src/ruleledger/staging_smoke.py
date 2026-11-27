@@ -1,0 +1,57 @@
+"""Synthetic staging HTTP smoke test. Never emits access tokens or response bodies."""
+
+from datetime import UTC,datetime
+import json
+from time import monotonic,sleep
+from urllib.error import HTTPError
+from urllib.request import Request,urlopen
+
+from ruleledger.staging import API_DIR,RULE,WORKSPACE,_enabled
+
+
+def run():
+    _enabled()
+    tokens=json.loads((API_DIR/'tokens.json').read_text())
+    base='http://127.0.0.1:8000/v1/workspaces/'+WORKSPACE
+    def call(path,who,body=None):
+        headers={'Authorization':'Bearer '+tokens[who]}
+        if body is not None:headers['Content-Type']='application/json'
+        req=Request(base+path,headers=headers,data=json.dumps(body).encode() if body is not None else None)
+        try:
+            with urlopen(req,timeout=15) as res:return json.load(res)
+        except HTTPError as exc:
+            raise RuntimeError(f'Synthetic HTTP check failed: {exc.code} {path.split("/")[1]}') from None
+    def until(fn,predicate):
+        deadline=monotonic()+90
+        while monotonic()<deadline:
+            value=fn()
+            if predicate(value):return value
+            sleep(1)
+        raise RuntimeError('Synthetic staging did not progress')
+    with urlopen('http://127.0.0.1:8000/',timeout=5) as response:
+        assert b'Ruleledger' in response.read(10000)
+    proposals=until(lambda:call('/governance/proposals','owner'),lambda r:bool(r['proposals']))['proposals']
+    proposal=next(p for p in proposals if p['statement']==RULE)
+    claim=call('/governance/catalog','owner',{'topic':'People operations','label':'Annual leave carry-forward','applicability':{}})['claim_id']
+    candidate=call(f"/governance/proposals/{proposal['proposal_id']}/candidate",'owner',{
+        'claim_id':claim,'confirmed_statement':RULE,'valid_from':'2026-01-01T00:00:00Z','reviewer_id':'reviewer','rationale':'Synthetic fixture review'})['candidate_id']
+    preview=call(f'/governance/candidates/{candidate}','reviewer')
+    approved=call(f'/governance/candidates/{candidate}/decision','reviewer',{'decision_digest':preview['decision_digest'],'approve':True,'rationale':'Synthetic evidence confirmed'})
+    assert approved['publication_id']
+    body={'request_key':'staging-smoke','question':'What is the annual leave carry-forward cap?','valid_at':'2026-11-26T00:00:00Z','known_at':datetime.now(UTC).isoformat()}
+    job=call('/answers','employee',body)['job_id']
+    result=until(lambda:call(f'/answers/{job}','employee'),lambda r:r['status'] not in ('queued','running'))
+    assert result['status']=='answered' and result['answer']['sentences'][0]['text']==RULE
+    assert result['answer']['sentences'][0]['citations'][0]['evidence']
+    assert any(j['job_id']==job for j in call('/answers','employee')['jobs'])
+    try:
+        call(f'/answers/{job}','owner')
+    except RuntimeError as exc:
+        assert '404' in str(exc)
+    else:
+        raise RuntimeError('Cross-identity answer access was not denied')
+    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation')
+
+
+if __name__=='__main__':
+    run()

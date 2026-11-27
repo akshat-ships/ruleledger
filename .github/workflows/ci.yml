@@ -6,6 +6,25 @@ on:
 permissions:
   contents: read
 jobs:
+  synthetic-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated staging
+        run: |
+          export RULELEDGER_STAGING_DB_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$RULELEDGER_STAGING_DB_PASSWORD"
+          printf 'RULELEDGER_STAGING_DB_PASSWORD=%s\n' "$RULELEDGER_STAGING_DB_PASSWORD" >> "$GITHUB_ENV"
+          docker compose -f compose.staging.yml up --build -d --wait
+      - name: Run full synthetic API workflow
+        run: docker compose -f compose.staging.yml exec -T api python -m ruleledger.staging_smoke
+      - name: Inspect synthetic service status on failure
+        if: failure()
+        run: docker compose -f compose.staging.yml ps -a
+      - name: Stop isolated staging
+        if: always()
+        run: docker compose -f compose.staging.yml down --volumes
   frontend-contract:
     runs-on: ubuntu-latest
     steps:

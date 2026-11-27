@@ -1,0 +1,64 @@
+name: ruleledger-synthetic-staging
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ruleledger_staging
+      POSTGRES_USER: staging_admin
+      POSTGRES_PASSWORD: ${RULELEDGER_STAGING_DB_PASSWORD:?Set an ephemeral synthetic staging database password}
+    volumes:
+      - staging-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U staging_admin -d ruleledger_staging"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  bootstrap:
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile.staging
+    image: ruleledger-synthetic:local
+    user: "0:0"
+    environment:
+      RULELEDGER_SYNTHETIC_STAGING: "1"
+      RULELEDGER_STAGING_DB_PASSWORD: ${RULELEDGER_STAGING_DB_PASSWORD:?Set an ephemeral synthetic staging database password}
+    command: ["python", "-m", "ruleledger.staging", "bootstrap"]
+    volumes:
+      - api-runtime:/runtime/api
+      - worker-runtime:/runtime/worker
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    image: ruleledger-synthetic:local
+    pull_policy: never
+    environment:
+      RULELEDGER_SYNTHETIC_STAGING: "1"
+    command: ["uvicorn", "ruleledger.staging:create_staging_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    ports:
+      - "127.0.0.1:8765:8000"
+    volumes:
+      - api-runtime:/runtime/api:ro
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  worker:
+    image: ruleledger-synthetic:local
+    pull_policy: never
+    environment:
+      RULELEDGER_SYNTHETIC_STAGING: "1"
+    command: ["python", "-m", "ruleledger.worker", "--lane", "all", "--factory", "ruleledger.staging:build_worker"]
+    volumes:
+      - worker-runtime:/runtime/worker:ro
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+volumes:
+  staging-db:
+  api-runtime:
+  worker-runtime:
