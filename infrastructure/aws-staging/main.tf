@@ -1,4 +1,4 @@
-terraform_data "approval" {
+resource "terraform_data" "approval" {
   input = var.account_id
   lifecycle {
     precondition {
