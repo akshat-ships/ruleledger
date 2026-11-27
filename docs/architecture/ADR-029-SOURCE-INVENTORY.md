@@ -1,0 +1,7 @@
+# ADR-029 — Department source inventory
+
+The Sources screen now distinguishes connector health from per-revision parsing and extraction progress. An authenticated active workspace owner can list only assigned revisions with a current explicit evidence grant. The endpoint returns bounded pages (50 default, 100 maximum), received timestamp, source/revision IDs, parser state/attempts, allowlisted error code and extraction state under the current policy generation. It returns no raw document, origin URI, payload, lease token or model input. Revoked and expired access is filtered on every request; pagination is a live view and can shift with concurrent ingestion. Metadata read policies supplement existing organization-scoped worker policies. Governance database roles require read-only grants on the additional tables, not access to original payloads.
+
+This is the first user-visible ingestion platform increment. Upload admission remains pending: explicit source ownership/ACL provisioning, quarantine and malware screening, bounded upload streaming, approved storage, per-workspace intake limits, user-facing retry and failure review. No live connector, auto-publication or customer upload is enabled by this change.
+
+Acceptance: owner-only API, current source ACL, workspace and organization isolation, pagination, parser/extraction status, frontend contract and full synthetic staging smoke workflow. Validate in CI without live external services.

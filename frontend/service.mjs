@@ -24,6 +24,7 @@ export class ApiService {
   catalog(body) { return this.request('/governance/catalog','POST',body); }
   decide(id,body) { return this.request(`/governance/candidates/${encodeURIComponent(id)}/decision`,'POST',body); }
   health() { return this.request('/governance/connector-health'); }
+  sources(offset=0) { return this.request(`/governance/source-revisions?offset=${offset}`); }
   escalate(id,body) { return this.request(`/governance/questions/${encodeURIComponent(id)}/escalation`,'POST',body); }
   question(id) { return this.request(`/governance/questions/${encodeURIComponent(id)}`); }
   resolve(id,body) { return this.request(`/governance/questions/${encodeURIComponent(id)}/resolution`,'POST',body); }
@@ -70,6 +71,7 @@ export class DemoService {
   }
   async decide(id,body) { const p=await this.preview(id); if(p.decision_digest!==body.decision_digest) throw new Error('Review changed.');this.candidates.delete(id);return {status:body.approve?'approved':'rejected',publication_id:body.approve?`PUB-${++this.sequence}`:null}; }
   async health() { return {connections:[{connection_id:'S-01',provider:'microsoft-drive',status:'active',last_sync_at:'2026-11-26T11:24:00Z',due_resources:0,sync_failures:0,refresh_failures:0,last_error:null},{connection_id:'S-02',provider:'manual-upload',status:'active',last_sync_at:'2026-11-26T10:02:00Z',due_resources:0,sync_failures:0,refresh_failures:0,last_error:null}]}; }
+  async sources(offset=0) { return {revisions:offset?[]:[{source_id:'Annual Leave Policy',revision_id:'2026.11',received_at:'2026-11-26T11:24:00Z',parse_status:'parsed',parse_attempts:1,error_code:null,extraction_status:'ready'},{source_id:'Expense Procedure',revision_id:'2026.11',received_at:'2026-11-26T10:02:00Z',parse_status:'needs_review',parse_attempts:1,error_code:'parse_review_required',extraction_status:'awaiting_parse'}],next_offset:null}; }
   async escalate(id,body) { const j=this.jobs.get(id);if(!body.consent||j?.status!=='needs_review')throw new Error('Explicit consent and unresolved question required.');this.questions.set(id,j);return {status:'assigned'}; }
   async question(id) { const j=this.questions.get(id);if(!j)throw new Error('Question unavailable.');return j; }
   async resolve(id) { this.questions.delete(id);return {status:'resolved'}; }
