@@ -26,6 +26,7 @@ export class ApiService {
   health() { return this.request('/governance/connector-health'); }
   sources(offset=0) { return this.request(`/governance/source-revisions?offset=${offset}`); }
   uploads() { return this.request('/governance/uploads'); }
+  uploadReservations() { return this.request('/governance/upload-reservations'); }
   upload(body) { return this.request('/governance/uploads','POST',body); }
   binaryUpload(body) { return this.request('/governance/uploads/binary','POST',body); }
   async downloadReviewOriginal(id,receipt) {
@@ -87,6 +88,7 @@ export class DemoService {
   async health() { return {connections:[{connection_id:'S-01',provider:'microsoft-drive',status:'active',last_sync_at:'2026-11-26T11:24:00Z',due_resources:0,sync_failures:0,refresh_failures:0,last_error:null},{connection_id:'S-02',provider:'manual-upload',status:'active',last_sync_at:'2026-11-26T10:02:00Z',due_resources:0,sync_failures:0,refresh_failures:0,last_error:null}]}; }
   async sources(offset=0) { return {revisions:offset?[]:[{source_id:'Annual Leave Policy',revision_id:'2026.11',received_at:'2026-11-26T11:24:00Z',parse_status:'parsed',parse_attempts:1,error_code:null,extraction_status:'ready'},{source_id:'Expense Procedure',revision_id:'2026.11',received_at:'2026-11-26T10:02:00Z',parse_status:'needs_review',parse_attempts:1,error_code:'parse_review_required',extraction_status:'awaiting_parse'}],next_offset:null}; }
   async uploads() { return {uploads:[...this.uploadRows.values()].map(({request_key,signature,...row})=>row).reverse()}; }
+  async uploadReservations() { return {reservations:[],storage_enabled:false}; }
   async uploadReviews() { return {reviews:[]}; }
   async upload(body) { const size=new TextEncoder().encode(body.content).length;if(body.authorized!==true||!body.title.trim()||!body.content.trim()||!size||size>65536||!['text/plain','text/markdown'].includes(body.media_type))throw new Error('Invalid text submission.');const signature=JSON.stringify(body);const old=this.uploadRows.get(body.request_key);if(old){if(old.signature!==signature)throw new Error('Upload key conflict.');return {upload_id:old.upload_id,status:'quarantined'};}if(this.uploadRows.size>=50)throw new Error('Quarantine limit reached.');const row={upload_id:`UPLOAD-${++this.sequence}`,title:body.title,media_type:body.media_type,size_bytes:size,submitted_at:new Date().toISOString(),status:'quarantined',request_key:body.request_key,signature};this.uploadRows.set(body.request_key,row);return {upload_id:row.upload_id,status:row.status}; }
   async escalate(id,body) { const j=this.jobs.get(id);if(!body.consent||j?.status!=='needs_review')throw new Error('Explicit consent and unresolved question required.');this.questions.set(id,j);return {status:'assigned'}; }

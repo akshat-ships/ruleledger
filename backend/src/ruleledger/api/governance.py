@@ -19,7 +19,7 @@ from ruleledger.persistence.human_review import (_actor,assign_candidate,preview
     escalate_question,preview_question,close_question)
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import list_revisions
-from ruleledger.persistence.quarantine import submit_upload,submit_binary_upload,list_uploads,UploadConflict,UploadLimit
+from ruleledger.persistence.quarantine import submit_upload,submit_binary_upload,list_uploads,list_upload_reservations,UploadConflict,UploadLimit
 from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews,download_review_original
 from ruleledger.persistence.quarantine_release import release_upload
 from ruleledger.api.release_database import release_connection
@@ -202,6 +202,10 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.get('/uploads')
     def uploads(workspace_id:str,identity=Depends(verified_identity)):
         return {'uploads':invoke(list_uploads,workspace_id,identity),'release_enabled':bool(settings.release_database_url),'binary_enabled':settings.enable_binary_uploads}
+
+    @router.get('/upload-reservations')
+    def upload_reservations(workspace_id:str,identity=Depends(verified_identity)):
+        return {'reservations':invoke(list_upload_reservations,workspace_id,identity),'storage_enabled':quarantine_object_store is not None}
 
     if settings.enable_binary_uploads:
         @router.post('/uploads/binary',status_code=202)

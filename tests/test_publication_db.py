@@ -340,6 +340,44 @@ class PublicationTests(unittest.TestCase):
         self.assertTrue(process_one(self.db,'a',object_store=evidence))
         self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(result['source_id'],)).fetchone()[0],body['content'])
 
+    def test_durable_upload_reservation_recovers_interrupted_object_write(self):
+        from unittest.mock import patch
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_upload_reservations,UploadConflict,UploadLimit
+        from ruleledger.ingestion.evidence_objects import S3EvidenceStore,ObjectStorageError
+        from test_evidence_objects import FixtureS3
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        body=dict(title='Reserved draft',media_type='text/plain',content='Synthetic reserved bytes',request_key='reserve',authorized=True)
+        client=FixtureS3()
+        store=S3EvidenceStore(client,organization_id='a',bucket='synthetic-quarantine',account_id='000000000000',region='ap-south-1',enabled=True)
+        original=store.put
+        def interrupted(*args):
+            self.assertEqual(self.db.info.transaction_status.name,'IDLE')
+            self.assertEqual(len(list_upload_reservations(self.db,**scope)),1)
+            original(*args)
+            raise ObjectStorageError('Synthetic interrupted response')
+        with patch.object(store,'put',side_effect=interrupted):
+            with self.assertRaises(ObjectStorageError):submit_upload(self.db,**scope,**body,object_store=store)
+        pending=list_upload_reservations(self.db,**scope)
+        self.assertEqual(len(pending),1)
+        self.assertEqual(pending[0]['request_key'],'reserve')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM quarantined_uploads').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],0)
+        with self.assertRaises(UploadConflict):submit_upload(self.db,**scope,**(body|{'content':'Changed bytes'}),object_store=store)
+        with self.assertRaises(UploadConflict):submit_upload(self.db,**scope,**body)
+        with patch('ruleledger.persistence.quarantine.MAX_WORKSPACE_BYTES',len(body['content'])):
+            with self.assertRaises(UploadLimit):submit_upload(self.db,**scope,**(body|{'request_key':'other'}),object_store=store)
+            result=submit_upload(self.db,**scope,**body,object_store=store)
+        self.assertEqual(result['upload_id'],pending[0]['upload_id'])
+        self.assertEqual(list_upload_reservations(self.db,**scope),[])
+        self.assertEqual(submit_upload(self.db,**scope,**body,object_store=store),result)
+        self.assertEqual(client.puts,2)
+        self.assertEqual(len(client.objects),1)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],1)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM upload_reservations').fetchone()[0],1)
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

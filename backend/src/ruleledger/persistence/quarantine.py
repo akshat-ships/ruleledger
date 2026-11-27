@@ -58,7 +58,7 @@ def submit_binary_upload(connection, *, organization_id,workspace_id,identity,ti
     return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,require_object_storage=require_object_storage)
 
 
-def _admit(cur,scope,identity,title,media_type,digest,size,request_key):
+def _admit(cur,scope,identity,title,media_type,digest,size,request_key,bucket=None):
         organization_id,workspace_id=scope
         actor=_actor(cur,scope,identity,('owner',))
         # Serialize quota admission across all uploaders/workspaces of this organization.
@@ -69,15 +69,28 @@ def _admit(cur,scope,identity,title,media_type,digest,size,request_key):
         if previous:
             if previous[1:4]!=(title,media_type,digest):
                 raise UploadConflict('Upload key conflict')
-            return actor,{'upload_id':previous[0],'status':previous[4]}
+            return actor,{'upload_id':previous[0],'status':previous[4]},None
+        cur.execute('''SELECT id,title,media_type,content_sha256,size_bytes,bucket FROM upload_reservations
+            WHERE organization_id=%s AND workspace_id=%s AND submitted_by=%s AND request_key=%s''',(*scope,actor,request_key))
+        reserved=cur.fetchone()
+        if reserved:
+            if reserved[1:]!=(title,media_type,digest,size,bucket):
+                raise UploadConflict('Upload reservation conflict')
+            return actor,None,reserved[0]
         cur.execute('''SELECT count(*),count(*) FILTER (WHERE workspace_id=%s),
             COALESCE(sum(COALESCE(octet_length(payload),object_size)),0),COALESCE(sum(COALESCE(octet_length(payload),object_size)) FILTER (WHERE workspace_id=%s),0)
             FROM quarantined_uploads WHERE organization_id=%s''',(workspace_id,workspace_id,organization_id))
         org_count,workspace_count,org_bytes,workspace_bytes=cur.fetchone()
+        cur.execute('''SELECT count(*),count(*) FILTER (WHERE r.workspace_id=%s),COALESCE(sum(r.size_bytes),0),
+            COALESCE(sum(r.size_bytes) FILTER (WHERE r.workspace_id=%s),0) FROM upload_reservations r
+            WHERE r.organization_id=%s AND NOT EXISTS (SELECT 1 FROM quarantined_uploads u WHERE
+            (u.organization_id,u.workspace_id,u.id)=(r.organization_id,r.workspace_id,r.id))''',(workspace_id,workspace_id,organization_id))
+        reserved_org,reserved_workspace,reserved_bytes,reserved_workspace_bytes=cur.fetchone()
+        org_count+=reserved_org;workspace_count+=reserved_workspace;org_bytes+=reserved_bytes;workspace_bytes+=reserved_workspace_bytes
         if (org_count>=MAX_ORGANIZATION or workspace_count>=MAX_WORKSPACE or
                 org_bytes+size>MAX_ORGANIZATION_BYTES or workspace_bytes+size>MAX_WORKSPACE_BYTES):
             raise UploadLimit('Quarantine intake limit')
-        return actor,None
+        return actor,None,None
 
 
 def _submit(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,object_store=None,require_object_storage=False):
@@ -103,23 +116,39 @@ def _submit_locked(connection, *, organization_id,workspace_id,identity,title,me
     ref=None;expected_actor=None;upload_id=str(uuid4())
     if object_store is not None:
         with connection.transaction(),connection.cursor() as cur:
-            expected_actor,previous=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key)
+            expected_actor,previous,reserved=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key,object_store.bucket)
             if previous:return previous
-        upload_id=str(uuid5(NAMESPACE_URL,json.dumps(['ruleledger-quarantine',*scope,expected_actor,request_key],ensure_ascii=False)))
+            upload_id=reserved or str(uuid5(NAMESPACE_URL,json.dumps(['ruleledger-quarantine',*scope,expected_actor,request_key],ensure_ascii=False)))
+            if reserved is None:
+                cur.execute('''INSERT INTO upload_reservations (organization_id,workspace_id,id,submitted_by,request_key,title,media_type,content_sha256,size_bytes,bucket)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,upload_id,expected_actor,request_key,title,media_type,digest,len(payload),object_store.bucket))
         source=quarantine_source(workspace_id,upload_id)
         ref=object_store.put(organization_id,source,digest,payload)
         if not isinstance(ref,ObjectRef) or not ref.matches(organization_id,source,digest,digest,len(payload)):
             raise ObjectStorageError('Quarantine object identity mismatch')
     with connection.transaction(),connection.cursor() as cur:
-        actor,previous=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key)
+        actor,previous,reserved=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key,object_store.bucket if object_store is not None else None)
         if expected_actor is not None and actor!=expected_actor:
             raise ObjectStorageError('Upload identity changed')
         if previous:return previous
+        if object_store is not None and reserved!=upload_id:
+            raise ObjectStorageError('Upload reservation unavailable')
         cur.execute('''INSERT INTO quarantined_uploads (organization_id,workspace_id,id,submitted_by,request_key,title,media_type,payload,content_sha256,object_bucket,object_key,object_version,object_size)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,upload_id,actor,request_key,title,media_type,None if ref else payload,digest,
                 *((ref.bucket,ref.key,ref.version,ref.size) if ref else (None,None,None,None))))
         cur.execute('INSERT INTO screening_jobs (organization_id,workspace_id,upload_id) VALUES (%s,%s,%s)',(*scope,upload_id))
         return {'upload_id':upload_id,'status':'quarantined'}
+
+
+def list_upload_reservations(connection, *, organization_id,workspace_id,identity):
+    scope=(organization_id,workspace_id)
+    with connection.transaction(),connection.cursor() as cur:
+        actor=_actor(cur,scope,identity,('owner',))
+        cur.execute('''SELECT r.id,r.request_key,r.title,r.media_type,r.size_bytes,r.reserved_at
+            FROM upload_reservations r WHERE r.organization_id=%s AND r.workspace_id=%s AND r.submitted_by=%s
+            AND NOT EXISTS (SELECT 1 FROM quarantined_uploads u WHERE
+            (u.organization_id,u.workspace_id,u.id)=(r.organization_id,r.workspace_id,r.id)) ORDER BY r.reserved_at DESC LIMIT 50''',(*scope,actor))
+        return [{'upload_id':r[0],'request_key':r[1],'title':r[2],'media_type':r[3],'size_bytes':r[4],'reserved_at':r[5]} for r in cur.fetchall()]
 
 
 def list_uploads(connection, *, organization_id, workspace_id, identity):
