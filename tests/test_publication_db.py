@@ -67,6 +67,31 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             list_revisions(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
 
+    def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
+        from unittest.mock import patch
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads,UploadConflict,UploadLimit
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        body=dict(title='Draft',media_type='text/plain',content='Unapproved synthetic content.',request_key='draft',authorized=True)
+        result=submit_upload(self.db,**scope,**body)
+        self.assertEqual(result,submit_upload(self.db,**scope,**body))
+        with self.assertRaises(UploadConflict):
+            submit_upload(self.db,**scope,**(body|{'content':'changed'}))
+        with patch('ruleledger.persistence.quarantine.MAX_WORKSPACE',1):
+            with self.assertRaises(UploadLimit):
+                submit_upload(self.db,**scope,**(body|{'request_key':'another'}))
+        rows=list_uploads(self.db,**scope)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['upload_id'],result['upload_id'])
+        self.assertNotIn('payload',rows[0]); self.assertNotIn('content',rows[0])
+        self.assertEqual(list_uploads(self.db,**(scope|{'workspace_id':'finance'})),[])
+        with self.assertRaises(PublicationRejected):
+            submit_upload(self.db,**(scope|{'identity':IdentityReference('https://identity.example','staff')}),**body)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM extraction_jobs').fetchone()[0],0)
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)
