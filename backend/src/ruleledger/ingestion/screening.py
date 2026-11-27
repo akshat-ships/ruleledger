@@ -1,0 +1,54 @@
+"""Trusted screening boundary. No HTTP caller can assert a scan verdict."""
+
+from dataclasses import dataclass
+from hashlib import sha256
+import re
+from uuid import uuid4
+
+
+@dataclass(frozen=True, slots=True)
+class ScreeningResult:
+    verdict: str
+    scanner_version: str
+
+
+def _identifier(value):
+    return isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9_.:+-]{1,128}',value) is not None
+
+
+def screen_upload(connection, *, organization_id, workspace_id, upload_id, scanner_id, scanner):
+    """Run an explicitly supplied trusted scanner outside transactions; record no raw output.
+
+    The scanner must return an actual engine verdict and version. An exception,
+    malformed response, or byte-integrity failure cannot produce a clean receipt.
+    This function is for a separately provisioned trusted screening worker only.
+    """
+    if not _identifier(scanner_id) or not callable(scanner) or not connection.autocommit or connection.info.transaction_status.name!='IDLE':
+        raise ValueError('Invalid screening configuration')
+    scope=(organization_id,workspace_id,upload_id)
+    with connection.transaction():
+        row=connection.execute('''SELECT payload,content_sha256 FROM quarantined_uploads
+            WHERE organization_id=%s AND workspace_id=%s AND id=%s AND status='quarantined' ''',scope).fetchone()
+    if row is None:
+        raise ValueError('Upload unavailable')
+    payload,digest=bytes(row[0]),row[1]
+    result=ScreeningResult('unavailable','unknown')
+    if sha256(payload).hexdigest()==digest:
+        try:
+            candidate=scanner(payload)
+            if isinstance(candidate,ScreeningResult) and candidate.verdict in ('clean','blocked','unavailable') and _identifier(candidate.scanner_version):
+                result=candidate
+        except Exception:
+            pass
+    with connection.transaction():
+        # Serialize completion per upload and recheck the immutable bytes.
+        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('ruleledger:screen:'+':'.join(scope),))
+        current=connection.execute('''SELECT payload,content_sha256 FROM quarantined_uploads
+            WHERE organization_id=%s AND workspace_id=%s AND id=%s AND status='quarantined' ''',scope).fetchone()
+        if current is None or current[1]!=digest or bytes(current[0])!=payload:
+            raise ValueError('Upload changed during screening')
+        receipt_id=str(uuid4())
+        connection.execute('''INSERT INTO quarantine_scan_receipts
+            (organization_id,workspace_id,upload_id,id,content_sha256,scanner_id,scanner_version,verdict)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,receipt_id,digest,scanner_id,result.scanner_version,result.verdict))
+    return {'receipt_id':receipt_id,'verdict':result.verdict}
