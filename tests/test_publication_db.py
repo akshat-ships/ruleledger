@@ -192,6 +192,38 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scan()
 
+    def test_binary_quarantine_requires_original_review_attestation(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_binary_upload
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,download_review_original,decide_upload_review
+        from ruleledger.persistence.quarantine_release import release_upload
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        payload=b'%PDF-1.7\nsynthetic header-only fixture (not a real PDF)'
+        body=dict(title='Synthetic PDF fixture',media_type='application/pdf',payload=payload,request_key='binary',authorized=True)
+        with self.assertRaises(ValueError):
+            submit_binary_upload(self.db,**scope,identity=owner,**(body|{'payload':b'not PDF'}))
+        upload=submit_binary_upload(self.db,**scope,identity=owner,**body)['upload_id']
+        params=dict(**scope,upload_id=upload)
+        self.assertEqual(submit_binary_upload(self.db,**scope,identity=owner,**body)['upload_id'],upload)
+        with self.assertRaises(PublicationRejected):
+            assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        receipt=screen_upload(self.db,**params,scanner_id='clamav-local',scanner=lambda data:ScreeningResult('clean','fixture-v1'))['receipt_id']
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        preview=preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)
+        self.assertTrue(preview['binary']); self.assertIsNone(preview['content'])
+        self.assertEqual(download_review_original(self.db,**params,identity=reviewer,receipt_id=receipt),('application/pdf',payload))
+        with self.assertRaises(PublicationRejected):
+            download_review_original(self.db,**params,identity=owner,receipt_id=receipt)
+        decision=dict(**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic attachment fixture')
+        with self.assertRaises(ValueError):
+            decide_upload_review(self.db,**decision)
+        decide_upload_review(self.db,**decision,reviewed_original=True)
+        released=release_upload(self.db,**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False)
+        self.assertEqual(bytes(self.db.execute('SELECT payload FROM revision_payloads WHERE source_id=%s',(released['source_id'],)).fetchone()[0]),payload)
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)
