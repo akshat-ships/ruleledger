@@ -36,7 +36,7 @@ def screen_upload(connection, *, organization_id, workspace_id, upload_id, scann
         connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))',(key,))
 
 
-def _screen_locked(connection,scope,scanner_id,scanner):
+def _screen_locked(connection,scope,scanner_id,scanner,finalize=None):
     with connection.transaction():
         row=connection.execute('''SELECT payload,content_sha256 FROM quarantined_uploads
             WHERE organization_id=%s AND workspace_id=%s AND id=%s AND status='quarantined' ''',scope).fetchone()
@@ -61,4 +61,6 @@ def _screen_locked(connection,scope,scanner_id,scanner):
         connection.execute('''INSERT INTO quarantine_scan_receipts
             (organization_id,workspace_id,upload_id,id,content_sha256,scanner_id,scanner_version,verdict)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,receipt_id,digest,scanner_id,result.scanner_version,result.verdict))
+        if finalize is not None:
+            finalize(connection,result.verdict)
     return {'receipt_id':receipt_id,'verdict':result.verdict}

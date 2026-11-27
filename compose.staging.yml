@@ -26,6 +26,7 @@ services:
     volumes:
       - api-runtime:/runtime/api
       - worker-runtime:/runtime/worker
+      - screening-runtime:/runtime/screening
     depends_on:
       db:
         condition: service_healthy
@@ -58,7 +59,19 @@ services:
     depends_on:
       bootstrap:
         condition: service_completed_successfully
+  screening:
+    image: ruleledger-synthetic:local
+    pull_policy: never
+    environment:
+      RULELEDGER_SYNTHETIC_STAGING: "1"
+    command: ["python", "-c", "from ruleledger.staging import run_synthetic_screening; raise SystemExit(run_synthetic_screening())"]
+    volumes:
+      - screening-runtime:/runtime/screening:ro
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
 volumes:
   staging-db:
   api-runtime:
   worker-runtime:
+  screening-runtime:
