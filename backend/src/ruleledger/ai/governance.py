@@ -51,6 +51,9 @@ class GovernedModel:
         try:
             result, inputs, outputs = operation()
             self._route.cost(inputs,outputs)
+        except BudgetDenied:
+            self._ledger.uncertain(ticket)
+            raise
         except Exception:
             self._ledger.uncertain(ticket)
             raise ProviderFailure('Inference failed') from None
@@ -94,4 +97,4 @@ def bedrock_client(session, *, region, enabled=False):
     from botocore.config import Config
     return session.client('bedrock-runtime',region_name=region,
                           config=Config(connect_timeout=5,read_timeout=45,
-                                        retries={'mode':'standard','total_max_attempts':1}))
+                                        retries={'mode':'standard','total_max_attempts':1},ignore_configured_endpoint_urls=True))
