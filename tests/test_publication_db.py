@@ -92,6 +92,29 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
         self.assertEqual(self.db.execute('SELECT count(*) FROM extraction_jobs').fetchone()[0],0)
 
+    def test_screening_receipts_are_digest_bound_and_do_not_release(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions')
+        identity=IdentityReference('https://identity.example','owner')
+        result=submit_upload(self.db,**scope,identity=identity,title='Draft',media_type='text/plain',content='Synthetic sample',request_key='screen',authorized=True)
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['screening_status'],'pending')
+        def scan(payload):
+            self.assertEqual(payload,b'Synthetic sample')
+            self.assertEqual(self.db.info.transaction_status.name,'IDLE')
+            return ScreeningResult('clean','fixture-v1')
+        params=dict(**scope,upload_id=result['upload_id'],scanner_id='fixture')
+        self.assertEqual(screen_upload(self.db,**params,scanner=scan)['verdict'],'clean')
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['screening_status'],'clean')
+        self.assertEqual(screen_upload(self.db,**params,scanner=lambda _:None)['verdict'],'unavailable')
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['screening_status'],'unavailable')
+        self.assertEqual(screen_upload(self.db,**params,scanner=lambda _:ScreeningResult('blocked','fixture-v2'))['verdict'],'blocked')
+        self.assertEqual(list_uploads(self.db,**scope,identity=identity)[0]['status'],'quarantined')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM quarantine_scan_receipts').fetchone()[0],3)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)
