@@ -6,6 +6,19 @@ on:
 permissions:
   contents: read
 jobs:
+  aws-terraform-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - run: terraform init -backend=false -input=false
+        working-directory: infrastructure/aws-staging
+      - run: terraform validate
+        working-directory: infrastructure/aws-staging
+      - run: terraform test
+        working-directory: infrastructure/aws-staging
   synthetic-staging:
     runs-on: ubuntu-latest
     timeout-minutes: 12
