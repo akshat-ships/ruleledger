@@ -156,6 +156,28 @@ class ApiTests(unittest.TestCase):
             self.assertNotIn('private',result.text)
             self.assertEqual(result.headers['Cache-Control'],'no-store')
 
+    def test_quarantine_upload_authentication_validation_and_body_limit(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        path='/v1/workspaces/admissions/governance/uploads'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        body={'title':'Draft','media_type':'text/plain','content':'Synthetic text','request_key':'upload1','authorized':True}
+        with patch('ruleledger.api.governance.submit_upload',return_value={'upload_id':'u1','status':'quarantined'}) as submit:
+            self.assertEqual(client.post(path,json=body).status_code,401)
+            self.assertEqual(client.post(path,json=body|{'authorized':'yes'},headers=headers).status_code,422)
+            self.assertEqual(client.post(path,content=b'x'*400001,headers=headers|{'Content-Type':'application/json'}).status_code,413)
+            self.assertEqual(client.post(path,content=b'hello',headers=headers|{'Content-Type':'text/plain'}).status_code,415)
+            submit.assert_not_called()
+            result=client.post(path,json=body,headers=headers)
+            self.assertEqual(result.status_code,202)
+            self.assertEqual(result.json(),{'upload_id':'u1','status':'quarantined'})
+            self.assertEqual(submit.call_args.kwargs['identity'].subject,'staff')
+
     def test_governance_decisions_require_explicit_boolean(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient
