@@ -45,6 +45,28 @@ class PublicationTests(unittest.TestCase):
         if evidence:
             self.db.execute("INSERT INTO candidate_evidence VALUES ('a','admissions',%s,'policy','v1','section 2')", (candidate_id,))
 
+    def test_source_inventory_filters_workspace_and_current_access(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.source_inventory import list_revisions
+        from ruleledger.ingestion.intake import register_revision
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        for revision in ('v2','v3','v4'):
+            register_revision(self.db,organization_id='a',workspace_id='admissions',source_id='policy',origin_uri='synthetic:policy',revision_id=revision,media_type='text/plain',payload=revision.encode())
+        self.db.execute("INSERT INTO revision_access_grants VALUES ('a','policy','v2','owner',now()+interval '1 day',NULL),('a','policy','v3','owner',now()-interval '1 day',NULL),('a','policy','v4','owner',now()+interval '1 day',now())")
+        def inventory(**kwargs):
+            return list_revisions(self.db,organization_id='a',workspace_id='admissions',identity=owner,**kwargs)
+        first=inventory(limit=1)
+        self.assertEqual(first['revisions'][0]['revision_id'],'v2')
+        self.assertEqual(first['revisions'][0]['parse_status'],'queued')
+        self.assertEqual(first['next_offset'],1)
+        second=inventory(limit=1,offset=1)
+        self.assertEqual(second['revisions'][0]['revision_id'],'v1')
+        self.assertIsNone(second['next_offset'])
+        self.assertEqual(list_revisions(self.db,organization_id='a',workspace_id='finance',identity=owner)['revisions'],[])
+        with self.assertRaises(PublicationRejected):
+            list_revisions(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

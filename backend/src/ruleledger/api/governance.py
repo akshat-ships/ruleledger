@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from psycopg import IntegrityError
 
@@ -15,6 +15,7 @@ from ruleledger.persistence.extraction_jobs import pending_proposals
 from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,list_pending,
     escalate_question,preview_question,close_question)
 from ruleledger.persistence.publication import PublicationRejected
+from ruleledger.persistence.source_inventory import list_revisions
 
 
 Id=Annotated[str,Field(min_length=1,max_length=512)]
@@ -148,6 +149,11 @@ def governance_router(settings,verified_identity,connection_factory):
     @router.get('/connector-health')
     def connector_health(workspace_id:str,identity=Depends(verified_identity)):
         return {'connections':invoke(health,workspace_id,identity)}
+
+    @router.get('/source-revisions')
+    def source_revisions(workspace_id:str,limit:Annotated[int,Query(ge=1,le=100)]=50,
+                         offset:Annotated[int,Query(ge=0,le=100000)]=0,identity=Depends(verified_identity)):
+        return invoke(list_revisions,workspace_id,identity,limit=limit,offset=offset)
 
     @router.post('/questions/{job_id}/escalation',status_code=201)
     def escalate(workspace_id:str,job_id:str,body:Escalation,identity=Depends(verified_identity)):
