@@ -34,7 +34,7 @@ def _authorize(cur,scope,identity,receipt_id,reviewer_access):
 
 
 def release_upload(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id,authorized,reviewer_access,
-                   object_store=None,require_object_storage=False):
+                   object_store=None,require_object_storage=False,quarantine_store=None):
     if authorized is not True or type(reviewer_access) is not bool or type(require_object_storage) is not bool:
         raise ValueError('Explicit processing and access authorization required')
     if require_object_storage and object_store is None:
@@ -42,27 +42,32 @@ def release_upload(connection, *, organization_id,workspace_id,identity,upload_i
     scope=(organization_id,workspace_id,upload_id)
     source_id='manual:'+upload_id
     object_ref=None
+    with connection.transaction(),connection.cursor() as cur:
+        prior,row,_=_authorize(cur,scope,identity,receipt_id,reviewer_access)
+        if prior:return prior
+    original=row[3]
+    if original.reference is not None and (object_store is None or quarantine_store is None or object_store.bucket==quarantine_store.bucket):
+        raise ObjectStorageError('Separate quarantine and approved evidence stores required')
+    if (object_store is not None or original.reference is not None) and (not connection.autocommit or connection.info.transaction_status.name!='IDLE'):
+        raise ObjectStorageError('Object release requires an idle connection')
+    payload=original.load(scope,quarantine_store)
     if object_store is not None:
-        if not connection.autocommit or connection.info.transaction_status.name!='IDLE':
-            raise ObjectStorageError('Object release requires an idle connection')
-        with connection.transaction(),connection.cursor() as cur:
-            prior,row,_=_authorize(cur,scope,identity,receipt_id,reviewer_access)
-            if prior:
-                return prior
         # Store only after authorization, outside the SQL transaction. Revalidate
         # every authority and receipt before linking the immutable object version.
-        object_ref=object_store.put(organization_id,source_id,row[4],bytes(row[3]))
-        if not isinstance(object_ref,ObjectRef) or not object_ref.matches(organization_id,source_id,row[4],row[4],len(row[3])):
+        object_ref=object_store.put(organization_id,source_id,row[4],payload)
+        if not isinstance(object_ref,ObjectRef) or not object_ref.matches(organization_id,source_id,row[4],row[4],original.size):
             raise ObjectStorageError('Evidence object identity mismatch')
     with connection.transaction(),connection.cursor() as cur:
         prior,row,reviewer=_authorize(cur,scope,identity,receipt_id,reviewer_access)
         if prior:
             return prior
+        if row[3]!=original:
+            raise PublicationRejected('Upload changed during release')
         owner=row[0]
         revision_id=row[4]
         # Inline bounded text is staging only; no implicit storage provider fallback.
         if not register_revision(connection,organization_id=organization_id,workspace_id=workspace_id,source_id=source_id,
-                origin_uri=source_id,revision_id=revision_id,media_type=row[2],payload=bytes(row[3]),object_ref=object_ref):
+                origin_uri=source_id,revision_id=revision_id,media_type=row[2],payload=payload,object_ref=object_ref):
             raise PublicationRejected('Unexpected existing source revision')
         for principal in (owner,reviewer) if reviewer_access else (owner,):
             cur.execute('''INSERT INTO revision_access_grants (organization_id,source_id,revision_id,principal_id,expires_at)

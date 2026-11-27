@@ -2,11 +2,14 @@
 
 from hashlib import sha256
 import re
-from uuid import uuid4
+from uuid import uuid4,uuid5,NAMESPACE_URL
+import json
 
 from ruleledger.persistence.human_review import _actor
 from ruleledger.ingestion.blocks import MAX_PAYLOAD
 from ruleledger.ingestion.documents import DOCX,XLSX,PPTX
+from ruleledger.ingestion.evidence_objects import ObjectRef,ObjectStorageError
+from ruleledger.ingestion.quarantine_objects import quarantine_source
 
 MAX_BYTES = 65536
 MAX_BINARY_BYTES = MAX_PAYLOAD
@@ -41,24 +44,22 @@ def validate_upload(*, title, media_type, content, request_key, authorized):
     return title.strip(),payload
 
 
-def submit_upload(connection, *, organization_id, workspace_id, identity, title, media_type, content, request_key, authorized):
+def submit_upload(connection, *, organization_id, workspace_id, identity, title, media_type, content, request_key, authorized,object_store=None,require_object_storage=False):
     title,payload=validate_upload(title=title,media_type=media_type,content=content,request_key=request_key,authorized=authorized)
-    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key)
+    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,require_object_storage=require_object_storage)
 
 
-def submit_binary_upload(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,authorized):
+def submit_binary_upload(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,authorized,object_store=None,require_object_storage=False):
     # Check only bounded identity/format hints; never decompress or parse here.
     title,_=validate_upload(title=title,media_type='text/plain',content='validation',request_key=request_key,authorized=authorized)
     if (not isinstance(media_type,str) or media_type not in BINARY_MEDIA or not isinstance(payload,bytes)
             or not 0<len(payload)<=MAX_BINARY_BYTES or not payload.startswith(BINARY_MEDIA[media_type])):
         raise ValueError('Invalid binary upload')
-    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key)
+    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,require_object_storage=require_object_storage)
 
 
-def _submit(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key):
-    digest=sha256(payload).hexdigest()
-    scope=(organization_id,workspace_id)
-    with connection.transaction(),connection.cursor() as cur:
+def _admit(cur,scope,identity,title,media_type,digest,size,request_key):
+        organization_id,workspace_id=scope
         actor=_actor(cur,scope,identity,('owner',))
         # Serialize quota admission across all uploaders/workspaces of this organization.
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",('ruleledger:quarantine:'+organization_id,))
@@ -68,17 +69,55 @@ def _submit(connection, *, organization_id,workspace_id,identity,title,media_typ
         if previous:
             if previous[1:4]!=(title,media_type,digest):
                 raise UploadConflict('Upload key conflict')
-            return {'upload_id':previous[0],'status':previous[4]}
+            return actor,{'upload_id':previous[0],'status':previous[4]}
         cur.execute('''SELECT count(*),count(*) FILTER (WHERE workspace_id=%s),
-            COALESCE(sum(octet_length(payload)),0),COALESCE(sum(octet_length(payload)) FILTER (WHERE workspace_id=%s),0)
+            COALESCE(sum(COALESCE(octet_length(payload),object_size)),0),COALESCE(sum(COALESCE(octet_length(payload),object_size)) FILTER (WHERE workspace_id=%s),0)
             FROM quarantined_uploads WHERE organization_id=%s''',(workspace_id,workspace_id,organization_id))
         org_count,workspace_count,org_bytes,workspace_bytes=cur.fetchone()
         if (org_count>=MAX_ORGANIZATION or workspace_count>=MAX_WORKSPACE or
-                org_bytes+len(payload)>MAX_ORGANIZATION_BYTES or workspace_bytes+len(payload)>MAX_WORKSPACE_BYTES):
+                org_bytes+size>MAX_ORGANIZATION_BYTES or workspace_bytes+size>MAX_WORKSPACE_BYTES):
             raise UploadLimit('Quarantine intake limit')
-        upload_id=str(uuid4())
-        cur.execute('''INSERT INTO quarantined_uploads (organization_id,workspace_id,id,submitted_by,request_key,title,media_type,payload,content_sha256)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,upload_id,actor,request_key,title,media_type,payload,digest))
+        return actor,None
+
+
+def _submit(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,object_store=None,require_object_storage=False):
+    if require_object_storage and object_store is None:
+        raise ObjectStorageError('Quarantine storage unavailable')
+    args=dict(organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store)
+    if object_store is None:
+        return _submit_locked(connection,**args)
+    if not connection.autocommit or connection.info.transaction_status.name!='IDLE':
+        raise ObjectStorageError('Object upload requires idle connection')
+    # Serialize quota reservation across the bounded write without holding a SQL transaction.
+    key='ruleledger:quarantine:'+organization_id
+    connection.execute('SELECT pg_advisory_lock(hashtextextended(%s,0))',(key,))
+    try:
+        return _submit_locked(connection,**args)
+    finally:
+        connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))',(key,))
+
+
+def _submit_locked(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,object_store):
+    digest=sha256(payload).hexdigest()
+    scope=(organization_id,workspace_id)
+    ref=None;expected_actor=None;upload_id=str(uuid4())
+    if object_store is not None:
+        with connection.transaction(),connection.cursor() as cur:
+            expected_actor,previous=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key)
+            if previous:return previous
+        upload_id=str(uuid5(NAMESPACE_URL,json.dumps(['ruleledger-quarantine',*scope,expected_actor,request_key],ensure_ascii=False)))
+        source=quarantine_source(workspace_id,upload_id)
+        ref=object_store.put(organization_id,source,digest,payload)
+        if not isinstance(ref,ObjectRef) or not ref.matches(organization_id,source,digest,digest,len(payload)):
+            raise ObjectStorageError('Quarantine object identity mismatch')
+    with connection.transaction(),connection.cursor() as cur:
+        actor,previous=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key)
+        if expected_actor is not None and actor!=expected_actor:
+            raise ObjectStorageError('Upload identity changed')
+        if previous:return previous
+        cur.execute('''INSERT INTO quarantined_uploads (organization_id,workspace_id,id,submitted_by,request_key,title,media_type,payload,content_sha256,object_bucket,object_key,object_version,object_size)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,upload_id,actor,request_key,title,media_type,None if ref else payload,digest,
+                *((ref.bucket,ref.key,ref.version,ref.size) if ref else (None,None,None,None))))
         cur.execute('INSERT INTO screening_jobs (organization_id,workspace_id,upload_id) VALUES (%s,%s,%s)',(*scope,upload_id))
         return {'upload_id':upload_id,'status':'quarantined'}
 
@@ -87,7 +126,7 @@ def list_uploads(connection, *, organization_id, workspace_id, identity):
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         actor=_actor(cur,scope,identity,('owner',))
-        cur.execute('''SELECT u.id,u.title,u.media_type,octet_length(u.payload),u.submitted_at,u.status,
+        cur.execute('''SELECT u.id,u.title,u.media_type,COALESCE(octet_length(u.payload),u.object_size),u.submitted_at,u.status,
             COALESCE(s.verdict,'pending'),CASE WHEN d.approved THEN 'approved_for_release' WHEN d.approved=false THEN 'rejected'
             WHEN a.reviewer_id IS NOT NULL THEN 'assigned' ELSE 'not_assigned' END,s.id,j.status,j.attempts FROM quarantined_uploads u LEFT JOIN LATERAL (
                 SELECT id,verdict FROM quarantine_scan_receipts r WHERE (r.organization_id,r.workspace_id,r.upload_id,r.content_sha256)=

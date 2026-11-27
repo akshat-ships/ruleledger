@@ -17,7 +17,7 @@ INSERT={
     'claim_versions':('organization_id','workspace_id','id','claim_id','publication_id','statement','valid_from','valid_to','recorded_at','predecessor_version_id'),
     'version_evidence':('organization_id','workspace_id','version_id','source_id','revision_id','locator'),
     'question_reviews':('organization_id','workspace_id','job_id','reviewer_id','assigned_by'),
-    'quarantined_uploads':('organization_id','workspace_id','id','submitted_by','request_key','title','media_type','payload','content_sha256'),
+    'quarantined_uploads':('organization_id','workspace_id','id','submitted_by','request_key','title','media_type','payload','content_sha256','object_bucket','object_key','object_version','object_size'),
     'quarantine_reviews':('organization_id','workspace_id','upload_id','receipt_id','assigned_by','reviewer_id'),
     'quarantine_review_decisions':('organization_id','workspace_id','upload_id','receipt_id','approved','rationale','reviewed_original'),
     'screening_jobs':('organization_id','workspace_id','upload_id'),

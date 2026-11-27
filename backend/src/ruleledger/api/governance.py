@@ -132,7 +132,7 @@ def _reviewers(conn,*,organization_id,workspace_id,identity):
         return [{'reviewer_id':r[0],'role':r[1]} for r in cur.fetchall()]
 
 
-def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None):
+def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None,quarantine_object_store=None):
     router=APIRouter(prefix='/v1/workspaces/{workspace_id}/governance')
 
     def invoke(fn,workspace_id,identity,**kwargs):
@@ -218,11 +218,11 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
                 payload=b64decode(body.pop('payload_base64'),validate=True)
             except (ValidationError,ValueError,Base64Error):
                 raise HTTPException(422,'Invalid binary upload') from None
-            return await run_in_threadpool(invoke,submit_binary_upload,workspace_id,identity,payload=payload,**body)
+            return await run_in_threadpool(invoke,submit_binary_upload,workspace_id,identity,payload=payload,object_store=quarantine_object_store,require_object_storage=settings.quarantine_requires_object_storage,**body)
 
         @router.get('/uploads/{upload_id}/reviews/{receipt_id}/original')
         def review_original(workspace_id:str,upload_id:str,receipt_id:str,identity=Depends(verified_identity)):
-            media,payload=invoke(download_review_original,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id)
+            media,payload=invoke(download_review_original,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id,object_store=quarantine_object_store)
             suffix={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx',
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx',
                 'application/vnd.openxmlformats-officedocument.presentationml.presentation':'pptx'}[media]
@@ -236,7 +236,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
                 with release_connection(settings) as conn:
                     return release_upload(conn,organization_id=settings.organization_id,workspace_id=workspace_id,
                                           identity=identity,upload_id=upload_id,object_store=release_object_store,
-                                          require_object_storage=settings.release_requires_object_storage,**body.model_dump())
+                                          require_object_storage=settings.release_requires_object_storage,quarantine_store=quarantine_object_store,**body.model_dump())
             except PublicationRejected:
                 raise HTTPException(404,'Upload release unavailable') from None
             except IntegrityError:
@@ -256,7 +256,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
 
     @router.get('/uploads/{upload_id}/reviews/{receipt_id}')
     def upload_preview(workspace_id:str,upload_id:str,receipt_id:str,identity=Depends(verified_identity)):
-        return invoke(preview_upload_review,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id)
+        return invoke(preview_upload_review,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id,object_store=quarantine_object_store)
 
     @router.post('/uploads/{upload_id}/reviews/{receipt_id}/decision')
     def upload_decision(workspace_id:str,upload_id:str,receipt_id:str,body:UploadReviewDecision,identity=Depends(verified_identity)):
@@ -278,7 +278,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             body=UploadRequest.model_validate_json(raw)
         except ValidationError:
             raise HTTPException(422,'Invalid upload request') from None
-        return await run_in_threadpool(invoke,submit_upload,workspace_id,identity,**body.model_dump())
+        return await run_in_threadpool(invoke,submit_upload,workspace_id,identity,object_store=quarantine_object_store,require_object_storage=settings.quarantine_requires_object_storage,**body.model_dump())
 
     @router.post('/questions/{job_id}/escalation',status_code=201)
     def escalate(workspace_id:str,job_id:str,body:Escalation,identity=Depends(verified_identity)):

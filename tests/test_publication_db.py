@@ -303,6 +303,43 @@ class PublicationTests(unittest.TestCase):
         self.assertTrue(process_one(self.db,'a',object_store=store))
         self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(released['source_id'],)).fetchone()[0],body['content'])
 
+    def test_object_backed_quarantine_to_approved_evidence(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review
+        from ruleledger.persistence.quarantine_release import release_upload
+        from ruleledger.ingestion.evidence_objects import S3EvidenceStore,ObjectStorageError
+        from ruleledger.ingestion.intake import process_one
+        from test_evidence_objects import FixtureS3
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        def store(bucket):
+            return S3EvidenceStore(FixtureS3(),organization_id='a',bucket=bucket,account_id='000000000000',region='ap-south-1',enabled=True)
+        quarantine=store('synthetic-quarantine'); evidence=store('synthetic-evidence')
+        body=dict(title='Object draft',media_type='text/plain',content='Synthetic quarantine object',request_key='q-object',authorized=True,require_object_storage=True)
+        with self.assertRaises(ObjectStorageError):submit_upload(self.db,**scope,identity=owner,**body)
+        result=submit_upload(self.db,**scope,identity=owner,**body,object_store=quarantine)
+        self.assertEqual(submit_upload(self.db,**scope,identity=owner,**body,object_store=quarantine),result)
+        self.assertEqual(quarantine._client.puts,1)
+        self.assertEqual(self.db.execute('SELECT payload,object_bucket,object_version FROM quarantined_uploads').fetchone(),(None,'synthetic-quarantine','v1'))
+        self.assertEqual(list_uploads(self.db,**scope,identity=owner)[0]['size_bytes'],len(body['content']))
+        params=dict(**scope,upload_id=result['upload_id'])
+        scan_args=dict(**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))
+        self.assertEqual(screen_upload(self.db,**scan_args)['verdict'],'unavailable')
+        receipt=screen_upload(self.db,**scan_args,object_store=quarantine)['receipt_id']
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        with self.assertRaises(ObjectStorageError):preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)
+        self.assertEqual(preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,object_store=quarantine)['content'],body['content'])
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic review')
+        release_args=dict(**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False,quarantine_store=quarantine)
+        with self.assertRaises(ObjectStorageError):release_upload(self.db,**release_args,object_store=quarantine)
+        result=release_upload(self.db,**release_args,object_store=evidence)
+        self.assertEqual(self.db.execute('SELECT payload,object_bucket FROM revision_payloads WHERE source_id=%s',(result['source_id'],)).fetchone(),(None,'synthetic-evidence'))
+        self.assertTrue(process_one(self.db,'a',object_store=evidence))
+        self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(result['source_id'],)).fetchone()[0],body['content'])
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

@@ -49,7 +49,7 @@ def _finish(connection,lease,verdict):
         raise StaleScanLease('Screening lease expired')
 
 
-def process_one(connection,organization_id,*,scanner_id,scanner):
+def process_one(connection,organization_id,*,scanner_id,scanner,object_store=None):
     if not _identifier(scanner_id) or not callable(scanner) or not connection.autocommit or connection.info.transaction_status.name!='IDLE':
         raise ValueError('Invalid screening worker configuration')
     lease=claim_job(connection,organization_id)
@@ -73,7 +73,7 @@ def process_one(connection,organization_id,*,scanner_id,scanner):
                 _finish(connection,lease,'cancelled');return True
             if row[2] or row[1] in ('clean','blocked'):
                 _finish(connection,lease,'blocked' if row[2] else row[1]);return True
-        _screen_locked(connection,lease.scope,scanner_id,scanner,finalize=lambda conn,verdict:_finish(conn,lease,verdict))
+        _screen_locked(connection,lease.scope,scanner_id,scanner,finalize=lambda conn,verdict:_finish(conn,lease,verdict),object_store=object_store)
         return True
     finally:
         connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))',(key,))

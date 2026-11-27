@@ -37,13 +37,13 @@ def check_screening_role(conn):
             raise RuntimeError('Screening role read scope does not match contract')
 
 
-def run_queue(factory,organization,scanner_id,scanner,*,once=False,stop=None):
+def run_queue(factory,organization,scanner_id,scanner,*,once=False,stop=None,object_store=None):
     stop=stop or Event()
     while not stop.is_set():
         try:
             with factory() as conn:
                 check_screening_role(conn)
-                worked=process_one(conn,organization,scanner_id=scanner_id,scanner=scanner)
+                worked=process_one(conn,organization,scanner_id=scanner_id,scanner=scanner,object_store=object_store)
             if once:
                 return 0
             if not worked:
