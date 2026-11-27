@@ -527,6 +527,32 @@ class PublicationTests(unittest.TestCase):
         self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
         self.assertEqual(get_result(self.db,**employee,job_id=job),{'status':'unavailable'})
 
+    def test_object_backed_connector_and_parser(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connectors import create_connection,sync_one
+        from ruleledger.ingestion.connector_contract import ChangePage,ResourceSnapshot
+        from ruleledger.ingestion.intake import process_one
+        from ruleledger.ingestion.evidence_objects import S3EvidenceStore
+        from test_evidence_objects import FixtureS3
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        connection_id=create_connection(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'),
+            provider='fixture',collection_id='library',identity_issuer='https://identity.example')
+        class Adapter:
+            provider='fixture'
+            collection_id='library'
+            def fetch_page(self,cursor):
+                return ChangePage('next',(ResourceSnapshot('doc','active','v1','text/plain',b'Rule',('owner',)),))
+        client=FixtureS3()
+        store=S3EvidenceStore(client,organization_id='a',bucket='synthetic-evidence',account_id='000000000000',region='ap-south-1',enabled=True)
+        args=dict(organization_id='a',connection_id=connection_id,adapter=Adapter(),object_store=store)
+        self.assertTrue(sync_one(self.db,**args))
+        self.assertTrue(sync_one(self.db,**args))
+        self.assertEqual(client.puts,1)
+        self.assertEqual(self.db.execute('SELECT payload,object_version,object_size FROM revision_payloads').fetchone(),(None,'v1',4))
+        self.assertTrue(process_one(self.db,'a',object_store=store))
+        self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks').fetchone()[0],'Rule')
+        self.assertEqual(self.db.execute('SELECT status FROM ingestion_jobs').fetchone()[0],'parsed')
+
     def test_catalog_and_authority_conflict_inspection(self):
         from ruleledger.persistence.catalog import register_catalog_claim,set_source_authority,inspect_candidate_conflicts
         from ruleledger.ingestion.extraction import ExtractionRejected

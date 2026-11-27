@@ -66,7 +66,7 @@ def finish(connection,lease,*,worked=False,error=None,retry_after=None):
         return True
 
 
-def tick(connection,organization_id,*,adapter_factory):
+def tick(connection,organization_id,*,adapter_factory,object_store=None):
     """Process one due task; trust factory to return the configured scope-bound adapter."""
     lease=claim(connection,organization_id)
     if lease is None:
@@ -75,7 +75,7 @@ def tick(connection,organization_id,*,adapter_factory):
         adapter=adapter_factory(lease.organization_id,lease.connection_id)
         operation=sync_one if lease.kind=='sync' else refresh_one
         worked=operation(connection,organization_id=lease.organization_id,connection_id=lease.connection_id,
-                         adapter=adapter,lease_valid=lambda:live(connection,lease))
+                         adapter=adapter,lease_valid=lambda:live(connection,lease),object_store=object_store)
     except ConnectorThrottled as exc:
         return finish(connection,lease,error='throttled',retry_after=exc.retry_after)
     except Exception:
