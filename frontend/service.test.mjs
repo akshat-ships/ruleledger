@@ -74,14 +74,26 @@ test('bulk upload preserves exact per-file identity across partial failure and r
   let sequence=0;
   const batch=new UploadBatch([textFile('first.txt','Fictional policy'),fixtureFile('second.pdf',[37,80,68,70,45,0,255]),textFile('unsupported.exe','fixture')],{binaryEnabled:true,keyFactory:()=>`batch-${++sequence}`});
   const calls=[];let fail=true;
-  const service={upload:async body=>{calls.push(body);return {upload_id:'u1',status:'quarantined'};},binaryUpload:async body=>{calls.push(body);if(fail)throw Error('connection lost');return {upload_id:'u2',status:'quarantined'};}};
+  const service={upload:async body=>{calls.push(body);return {upload_id:'u1',status:'quarantined'};},binaryUploadRaw:async (body,bytes)=>{calls.push({...body,bytes});if(fail)throw Error('connection lost');return {upload_id:'u2',status:'quarantined'};}};
   await assert.rejects(batch.submit(service));assert.equal(calls.length,0);
   await batch.submit(service,{authorized:true});
   assert.deepEqual(batch.rows.map(r=>r.status),['submitted','failed','invalid']);
   fail=false;await batch.submit(service,{authorized:true});
   assert.deepEqual(batch.rows.map(r=>r.status),['submitted','submitted','invalid']);
   assert.equal(calls.length,3);assert.equal(calls[1].request_key,calls[2].request_key);
-  assert.deepEqual(Buffer.from(calls[2].payload_base64,'base64'),Buffer.from([37,80,68,70,45,0,255]));
+  assert.deepEqual(Buffer.from(calls[2].bytes),Buffer.from([37,80,68,70,45,0,255]));
+});
+
+test('raw upload carries exact binary body and integrity metadata',async()=>{
+  const bytes=Uint8Array.from([37,80,68,70,45,0,255]);
+  const calls=[];
+  const api=new ApiService('people ops','synthetic-token',async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({upload_id:'u',status:'quarantined'})};});
+  await api.binaryUploadRaw({title:'Policy — नमस्ते',media_type:'application/pdf',request_key:'raw-1',authorized:true},bytes);
+  const {url,options}=calls[0];const meta=JSON.parse(decodeURIComponent(options.headers['X-Ruleledger-Upload-Metadata']));
+  assert.equal(url,'/v1/workspaces/people%20ops/governance/uploads/stream');
+  assert.deepEqual(options.body,bytes);assert.equal(options.headers['Content-Type'],'application/octet-stream');
+  assert.equal(meta.size_bytes,bytes.length);assert.equal(meta.title,'Policy — नमस्ते');
+  assert.match(meta.content_sha256,/^[a-f0-9]{64}$/);assert.equal(options.redirect,'error');
 });
 
 test('bulk limits, binary feature gate and pause between files',async()=>{
