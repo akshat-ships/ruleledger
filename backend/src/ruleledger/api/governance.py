@@ -18,6 +18,7 @@ from ruleledger.persistence.human_review import (_actor,assign_candidate,preview
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import list_revisions
 from ruleledger.persistence.quarantine import submit_upload,list_uploads,UploadConflict,UploadLimit
+from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews
 
 
 Id=Annotated[str,Field(min_length=1,max_length=512)]
@@ -69,6 +70,16 @@ class UploadRequest(Body):
     content: Annotated[str,Field(min_length=1,max_length=65536)]
     request_key: Annotated[str,Field(min_length=1,max_length=128)]
     authorized: StrictBool
+
+
+class UploadReviewAssignment(Body):
+    reviewer_id: Id
+    authorized: StrictBool
+
+
+class UploadReviewDecision(Body):
+    approved: StrictBool
+    rationale: Reason
 
 
 def _catalog(conn,*,organization_id,workspace_id,identity,**data):
@@ -172,6 +183,22 @@ def governance_router(settings,verified_identity,connection_factory):
     @router.get('/uploads')
     def uploads(workspace_id:str,identity=Depends(verified_identity)):
         return {'uploads':invoke(list_uploads,workspace_id,identity)}
+
+    @router.post('/uploads/{upload_id}/assignment')
+    def upload_assignment(workspace_id:str,upload_id:str,body:UploadReviewAssignment,identity=Depends(verified_identity)):
+        return invoke(assign_upload_review,workspace_id,identity,upload_id=upload_id,**body.model_dump())
+
+    @router.get('/upload-reviews')
+    def upload_reviews(workspace_id:str,identity=Depends(verified_identity)):
+        return {'reviews':invoke(list_upload_reviews,workspace_id,identity)}
+
+    @router.get('/uploads/{upload_id}/reviews/{receipt_id}')
+    def upload_preview(workspace_id:str,upload_id:str,receipt_id:str,identity=Depends(verified_identity)):
+        return invoke(preview_upload_review,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id)
+
+    @router.post('/uploads/{upload_id}/reviews/{receipt_id}/decision')
+    def upload_decision(workspace_id:str,upload_id:str,receipt_id:str,body:UploadReviewDecision,identity=Depends(verified_identity)):
+        return invoke(decide_upload_review,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id,**body.model_dump())
 
     @router.post('/uploads',status_code=202)
     async def upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
