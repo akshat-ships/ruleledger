@@ -1,0 +1,19 @@
+{
+  "organization_id": "synthetic-staging",
+  "account_id": "000000000000",
+  "region": "ap-south-1",
+  "task_role_name": "ruleledger-staging-worker",
+  "approved_models": [
+    "amazon.titan-embed-text-v2:0",
+    "amazon.nova-micro-v1:0",
+    "anthropic.claude-3-haiku-20240307-v1:0"
+  ],
+  "price_valid_until": "2000-01-01",
+  "routes": {
+    "embedding": {"model_id":"amazon.titan-embed-text-v2:0","max_input_tokens":8192,"max_output_tokens":0,"input_rate":1,"output_rate":0},
+    "rerank": {"model_id":"amazon.nova-micro-v1:0","max_input_tokens":10000,"max_output_tokens":256,"input_rate":1,"output_rate":1},
+    "generate": {"model_id":"amazon.nova-micro-v1:0","max_input_tokens":10000,"max_output_tokens":1024,"input_rate":1,"output_rate":1},
+    "verify": {"model_id":"anthropic.claude-3-haiku-20240307-v1:0","max_input_tokens":12000,"max_output_tokens":512,"input_rate":1,"output_rate":1},
+    "extract": {"model_id":"amazon.nova-micro-v1:0","max_input_tokens":20000,"max_output_tokens":2048,"input_rate":1,"output_rate":1}
+  }
+}

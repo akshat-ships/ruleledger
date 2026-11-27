@@ -31,10 +31,11 @@ class BedrockEmbeddingModel:
     """Titan V2 opt-in adapter; deployment approval and retention remain external."""
     model_id = 'amazon.titan-embed-text-v2:0'
 
-    def __init__(self,client, *, approved_models:frozenset[str],region:str,enabled=False):
+    def __init__(self,client, *, approved_models:frozenset[str],region:str,enabled=False,before_call=lambda:None):
         if not enabled or self.model_id not in approved_models or not region or client.meta.region_name!=region:
             raise ValueError('Embedding inference is not approved')
         self._client=client
+        self._before_call=before_call
 
     def embed(self,text):
         return self._embed(text)[0]
@@ -48,9 +49,14 @@ class BedrockEmbeddingModel:
     def _embed(self,text):
         if not isinstance(text,str) or not text.strip() or len(text)>8000:
             raise ValueError('Embedding input limit')
+        self._before_call()
         result=self._client.invoke_model(modelId=self.model_id,contentType='application/json',accept='application/json',
             body=json.dumps({'inputText':text,'dimensions':DIMENSIONS,'normalize':True}))
-        body=result['body'].read(100_001)
+        stream=result['body']
+        try:
+            body=stream.read(100_001)
+        finally:
+            stream.close()
         if len(body)>100_000:
             raise ValueError('Embedding response limit')
         data=json.loads(body)
