@@ -37,8 +37,10 @@ class AnswerQuery(ClaimQuery):
 
 
 def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection,
-               governance_connection_factory=governance_connection):
+               governance_connection_factory=governance_connection,release_object_store=None):
     settings = settings or Settings.from_environment()
+    if settings.release_database_url and settings.release_requires_object_storage and release_object_store is None:
+        raise ValueError('Approved release object storage required')
     verifier = TokenVerifier(settings)
     app = FastAPI(title='Ruleledger', version='0.1.0', docs_url=None, redoc_url=None, openapi_url=None)
     bearer = HTTPBearer(auto_error=False)
@@ -141,5 +143,5 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
             return result
 
     if settings.governance_database_url:
-        app.include_router(governance_router(settings,verified_identity,governance_connection_factory))
+        app.include_router(governance_router(settings,verified_identity,governance_connection_factory,release_object_store=release_object_store))
     return app

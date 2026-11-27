@@ -132,7 +132,7 @@ def _reviewers(conn,*,organization_id,workspace_id,identity):
         return [{'reviewer_id':r[0],'role':r[1]} for r in cur.fetchall()]
 
 
-def governance_router(settings,verified_identity,connection_factory):
+def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None):
     router=APIRouter(prefix='/v1/workspaces/{workspace_id}/governance')
 
     def invoke(fn,workspace_id,identity,**kwargs):
@@ -235,7 +235,8 @@ def governance_router(settings,verified_identity,connection_factory):
             try:
                 with release_connection(settings) as conn:
                     return release_upload(conn,organization_id=settings.organization_id,workspace_id=workspace_id,
-                                          identity=identity,upload_id=upload_id,**body.model_dump())
+                                          identity=identity,upload_id=upload_id,object_store=release_object_store,
+                                          require_object_storage=settings.release_requires_object_storage,**body.model_dump())
             except PublicationRejected:
                 raise HTTPException(404,'Upload release unavailable') from None
             except IntegrityError:

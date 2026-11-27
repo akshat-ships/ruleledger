@@ -254,6 +254,55 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(next(r for r in list_uploads(self.db,**scope) if r['upload_id']==second)['scan_job_status'],'clean')
         self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
 
+    def test_object_backed_release_rechecks_authority_and_preserves_version(self):
+        from unittest.mock import patch
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,UploadLimit
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,decide_upload_review
+        from ruleledger.persistence.quarantine_release import release_upload
+        from ruleledger.ingestion.evidence_objects import S3EvidenceStore,ObjectStorageError
+        from ruleledger.ingestion.intake import process_one
+        from test_evidence_objects import FixtureS3
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        body=dict(title='Draft',media_type='text/plain',content='Synthetic object policy',request_key='object',authorized=True)
+        upload=submit_upload(self.db,**scope,identity=owner,**body)['upload_id']
+        with patch('ruleledger.persistence.quarantine.MAX_WORKSPACE_BYTES',len(body['content'])):
+            self.assertEqual(submit_upload(self.db,**scope,identity=owner,**body)['upload_id'],upload)
+            with self.assertRaises(UploadLimit):
+                submit_upload(self.db,**scope,identity=owner,**(body|{'request_key':'new'}))
+        params=dict(**scope,upload_id=upload)
+        receipt=screen_upload(self.db,**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))['receipt_id']
+        args=dict(**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False,require_object_storage=True)
+        client=FixtureS3()
+        store=S3EvidenceStore(client,organization_id='a',bucket='synthetic-evidence',account_id='000000000000',region='ap-south-1',enabled=True)
+        with self.assertRaises(ObjectStorageError):
+            release_upload(self.db,**args)
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args,object_store=store)
+        self.assertEqual(client.puts,0)
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic rights confirmed')
+        original_put=store.put
+        def revoke_during_put(*a):
+            self.assertEqual(self.db.info.transaction_status.name,'IDLE')
+            ref=original_put(*a)
+            self.db.execute("UPDATE workspace_memberships SET active=false WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+            return ref
+        with patch.object(store,'put',side_effect=revoke_during_put):
+            with self.assertRaises(PublicationRejected):
+                release_upload(self.db,**args,object_store=store)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+        self.db.execute("UPDATE workspace_memberships SET active=true WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        released=release_upload(self.db,**args,object_store=store)
+        self.assertEqual(self.db.execute('SELECT payload,object_bucket,object_version FROM revision_payloads WHERE source_id=%s',(released['source_id'],)).fetchone(),(None,'synthetic-evidence','v1'))
+        self.assertEqual(release_upload(self.db,**args,object_store=store),released)
+        self.assertEqual(client.puts,2)
+        self.assertTrue(process_one(self.db,'a',object_store=store))
+        self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(released['source_id'],)).fetchone()[0],body['content'])
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

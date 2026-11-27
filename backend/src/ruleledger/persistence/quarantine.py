@@ -13,6 +13,8 @@ MAX_BINARY_BYTES = MAX_PAYLOAD
 BINARY_MEDIA = {'application/pdf':b'%PDF-',DOCX:b'PK\x03\x04',XLSX:b'PK\x03\x04',PPTX:b'PK\x03\x04'}
 MAX_WORKSPACE = 50
 MAX_ORGANIZATION = 200
+MAX_WORKSPACE_BYTES = 32*1024*1024
+MAX_ORGANIZATION_BYTES = 128*1024*1024
 
 
 class UploadConflict(ValueError):
@@ -67,10 +69,12 @@ def _submit(connection, *, organization_id,workspace_id,identity,title,media_typ
             if previous[1:4]!=(title,media_type,digest):
                 raise UploadConflict('Upload key conflict')
             return {'upload_id':previous[0],'status':previous[4]}
-        cur.execute('''SELECT count(*),count(*) FILTER (WHERE workspace_id=%s)
-            FROM quarantined_uploads WHERE organization_id=%s''',(workspace_id,organization_id))
-        org_count,workspace_count=cur.fetchone()
-        if org_count>=MAX_ORGANIZATION or workspace_count>=MAX_WORKSPACE:
+        cur.execute('''SELECT count(*),count(*) FILTER (WHERE workspace_id=%s),
+            COALESCE(sum(octet_length(payload)),0),COALESCE(sum(octet_length(payload)) FILTER (WHERE workspace_id=%s),0)
+            FROM quarantined_uploads WHERE organization_id=%s''',(workspace_id,workspace_id,organization_id))
+        org_count,workspace_count,org_bytes,workspace_bytes=cur.fetchone()
+        if (org_count>=MAX_ORGANIZATION or workspace_count>=MAX_WORKSPACE or
+                org_bytes+len(payload)>MAX_ORGANIZATION_BYTES or workspace_bytes+len(payload)>MAX_WORKSPACE_BYTES):
             raise UploadLimit('Quarantine intake limit')
         upload_id=str(uuid4())
         cur.execute('''INSERT INTO quarantined_uploads (organization_id,workspace_id,id,submitted_by,request_key,title,media_type,payload,content_sha256)
