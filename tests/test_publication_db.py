@@ -378,6 +378,37 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],1)
         self.assertEqual(self.db.execute('SELECT count(*) FROM upload_reservations').fetchone()[0],1)
 
+    def test_multipart_resumes_only_verified_parts_and_admits_once(self):
+        from hashlib import sha256
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.multipart import start_upload,put_part,complete_upload,upload_status,PART_SIZE
+        from ruleledger.persistence.quarantine import UploadConflict,list_upload_reservations
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        payload=b'%PDF-'+b'fixture'.ljust(PART_SIZE,b' ')+b'end'
+        meta=dict(title='Synthetic multipart header fixture',media_type='application/pdf',request_key='multipart',authorized=True,size_bytes=len(payload),content_sha256=sha256(payload).hexdigest())
+        started=start_upload(self.db,**scope,**meta);upload=started['upload_id']
+        self.assertEqual(start_upload(self.db,**scope,**meta),started)
+        self.assertEqual(list_upload_reservations(self.db,**scope)[0]['transport'],'multipart')
+        params=dict(**scope,upload_id=upload)
+        with self.assertRaises(UploadConflict):complete_upload(self.db,**params)
+        first,last=payload[:PART_SIZE],payload[PART_SIZE:]
+        def part(index,data):return put_part(self.db,**params,part_index=index,payload=data,content_sha256=sha256(data).hexdigest())
+        self.assertEqual(part(0,first)['received_parts'],[0])
+        self.assertEqual(part(0,first)['received_parts'],[0])
+        with self.assertRaises(UploadConflict):part(0,b'x'*PART_SIZE)
+        with self.assertRaises(PublicationRejected):upload_status(self.db,**(params|{'identity':IdentityReference('https://identity.example','staff')}))
+        self.assertEqual(start_upload(self.db,**scope,**meta)['received_parts'],[0])
+        self.assertEqual(part(1,last)['received_parts'],[0,1])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],0)
+        result=complete_upload(self.db,**params)
+        self.assertEqual(result,{'upload_id':upload,'status':'quarantined'})
+        self.assertEqual(complete_upload(self.db,**params),result)
+        self.assertEqual(bytes(self.db.execute('SELECT payload FROM quarantined_uploads').fetchone()[0]),payload)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],1)
+        self.assertEqual(list_upload_reservations(self.db,**scope),[])
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)
