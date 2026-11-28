@@ -3,7 +3,7 @@ CREATE TABLE connector_onboarding_requests (
     organization_id text NOT NULL,
     workspace_id text NOT NULL,
     id text NOT NULL,
-    collection_id text NOT NULL CHECK (collection_id ~ '^[A-Za-z0-9_!.-]{1,512}$'),
+    collection_id text NOT NULL CHECK (length(collection_id) BETWEEN 1 AND 512 AND collection_id ~ '^[A-Za-z0-9_!.-]+$' AND collection_id NOT IN ('.','..')),
     requested_by text NOT NULL,
     requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (organization_id,workspace_id,id),
