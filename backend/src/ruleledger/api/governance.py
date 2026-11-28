@@ -23,6 +23,7 @@ from ruleledger.persistence.quarantine import submit_upload,submit_binary_upload
 from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews,download_review_original
 from ruleledger.persistence.quarantine_release import release_upload
 from ruleledger.api.release_database import release_connection
+from ruleledger.api.upload_stream import parse_metadata,read_binary_stream
 
 
 Id=Annotated[str,Field(min_length=1,max_length=512)]
@@ -208,6 +209,14 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         return {'reservations':invoke(list_upload_reservations,workspace_id,identity),'storage_enabled':quarantine_object_store is not None}
 
     if settings.enable_binary_uploads:
+        @router.post('/uploads/stream',status_code=202)
+        async def binary_stream(workspace_id:str,request:Request,identity=Depends(verified_identity)):
+            meta=parse_metadata(request.headers.get('x-ruleledger-upload-metadata'))
+            payload=await read_binary_stream(request,meta)
+            body=meta.model_dump(exclude={'size_bytes','content_sha256'})
+            return await run_in_threadpool(invoke,submit_binary_upload,workspace_id,identity,payload=payload,
+                object_store=quarantine_object_store,require_object_storage=settings.quarantine_requires_object_storage,**body)
+
         @router.post('/uploads/binary',status_code=202)
         async def binary_upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
             if request.headers.get('content-type','').split(';')[0].lower()!='application/json' or request.headers.get('content-encoding','identity').lower()!='identity':

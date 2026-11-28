@@ -32,7 +32,7 @@ export class UploadBatch {
           if(!shouldContinue()){row.status='pending';row.detail='Paused before submission';break;}
           const body={title:row.name,media_type:row.type,request_key:row.key,authorized:true};
           let result;
-          if(row.binary){let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));result=await service.binaryUpload({...body,payload_base64:btoa(raw)});}
+          if(row.binary){result=await service.binaryUploadRaw(body,bytes);}
           else {const content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);result=await service.upload({...body,content});}
           if(!result?.upload_id||!['quarantined','released'].includes(result.status))throw new Error('Unexpected response');
           row.status='submitted';row.detail=result.status;row.uploadId=result.upload_id;

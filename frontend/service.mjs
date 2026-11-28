@@ -29,6 +29,16 @@ export class ApiService {
   uploadReservations() { return this.request('/governance/upload-reservations'); }
   upload(body) { return this.request('/governance/uploads','POST',body); }
   binaryUpload(body) { return this.request('/governance/uploads/binary','POST',body); }
+  async binaryUploadRaw(body,bytes) {
+    if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>1048576||body.authorized!==true)throw new Error('Invalid binary upload.');
+    const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    const content_sha256=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+    const metadata=encodeURIComponent(JSON.stringify({...body,size_bytes:bytes.length,content_sha256}));
+    const response=await this.fetcher(`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/stream`,{
+      method:'POST',headers:{Authorization:`Bearer ${this.token}`,'Content-Type':'application/octet-stream','X-Ruleledger-Upload-Metadata':metadata},body:bytes,credentials:'omit',cache:'no-store',redirect:'error'});
+    if(!response.ok)throw new Error(({401:'Session expired or invalid.',404:'Upload unavailable for your identity.',408:'Upload timed out.',409:'Upload key conflict.',413:'Upload too large.',415:'Unsupported upload encoding.',422:'Check file and metadata.',429:'Intake limit reached.'})[response.status]||'Upload unavailable. Try again.');
+    return response.json();
+  }
   async downloadReviewOriginal(id,receipt) {
     const path=`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}/original`;
     const response=await this.fetcher(path,{headers:{Authorization:`Bearer ${this.token}`},credentials:'omit',cache:'no-store',redirect:'error'});
