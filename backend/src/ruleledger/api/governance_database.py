@@ -6,6 +6,7 @@ import psycopg
 
 # Exact writable columns. Lock-only grants cannot change rows due to RLS WITH CHECK(false).
 INSERT={
+    'connector_onboarding_requests':('organization_id','workspace_id','id','collection_id','requested_by'),
     'claims':('organization_id','workspace_id','id','applicability'),
     'knowledge_topics':('organization_id','workspace_id','id','label','normalized_label','approved_by'),
     'claim_catalog':('organization_id','workspace_id','claim_id','topic_id','label','normalized_label','scope_key','approved_by'),

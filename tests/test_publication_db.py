@@ -67,6 +67,26 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             list_revisions(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
 
+    def test_microsoft_onboarding_is_owner_scoped_and_does_not_activate(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connector_onboarding import request_microsoft_drive,list_microsoft_requests
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        request=dict(collection_id='b!synthetic-drive',authorized=True)
+        result=request_microsoft_drive(self.db,**scope,**request)
+        self.assertEqual(result,request_microsoft_drive(self.db,**scope,**request))
+        self.assertEqual(result['status'],'awaiting_admin_validation')
+        self.assertEqual(len(list_microsoft_requests(self.db,**scope)),1)
+        self.assertEqual(list_microsoft_requests(self.db,**dict(scope,workspace_id='finance')),[])
+        with self.assertRaises(PublicationRejected):
+            request_microsoft_drive(self.db,**dict(scope,identity=IdentityReference('https://identity.example','staff')),**request)
+        with self.assertRaises(ValueError):
+            request_microsoft_drive(self.db,**scope,collection_id='https://example.com',authorized=True)
+        with self.assertRaises(ValueError):
+            request_microsoft_drive(self.db,**scope,collection_id='another',authorized=False)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_connections').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_schedules').fetchone()[0],0)
+
     def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
         from unittest.mock import patch
         from ruleledger.persistence.authorization import IdentityReference
