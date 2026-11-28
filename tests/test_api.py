@@ -156,6 +156,27 @@ class ApiTests(unittest.TestCase):
             self.assertNotIn('private',result.text)
             self.assertEqual(result.headers['Cache-Control'],'no-store')
 
+    def test_connector_admin_decisions_use_only_deployment_authority(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used',connector_admin_subjects=('staff',)),governance_connection_factory=connection))
+        path='/v1/workspaces/admissions/governance/microsoft-admin-reviews/r1'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        body=dict(approved=True,consent_verified=True,collection_verified=True,identity_mapping_verified=True)
+        with patch('ruleledger.api.governance.decide_admin_review',return_value={'status':'awaiting_broker_validation'}) as decision:
+            self.assertEqual(client.post(path,json=body).status_code,401)
+            self.assertEqual(client.post(path,json={**body,'admin_subjects':['spoof']},headers=headers).status_code,422)
+            self.assertEqual(client.post(path,json={**body,'approved':'true'},headers=headers).status_code,422)
+            decision.assert_not_called()
+            self.assertEqual(client.post(path,json=body,headers=headers).status_code,200)
+            self.assertEqual(decision.call_args.kwargs['admin_subjects'],('staff',))
+            self.assertEqual(decision.call_args.kwargs['admin_issuer'],self.settings.issuer)
+            self.assertEqual(decision.call_args.kwargs['identity'].subject,'staff')
+
     def test_quarantine_upload_authentication_validation_and_body_limit(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient
