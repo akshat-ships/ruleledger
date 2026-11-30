@@ -90,11 +90,15 @@ def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generat
     if resource.status!='active' or not resource.subjects:
         return
     cur.execute('''INSERT INTO revision_access_grants (organization_id,source_id,revision_id,principal_id,expires_at)
-        SELECT DISTINCT %s,%s,%s,i.principal_id,%s::timestamptz+interval '15 minutes' FROM identity_bindings i
+        SELECT %s,%s,%s,i.principal_id,MIN(LEAST(%s::timestamptz+interval '15 minutes',COALESCE(e.expires_at,'infinity'::timestamptz))) FROM identity_bindings i
         JOIN principals p ON (p.organization_id,p.id)=(i.organization_id,i.principal_id)
+        LEFT JOIN connector_activations a ON a.organization_id=i.organization_id AND a.connection_id=%s
+        LEFT JOIN microsoft_employee_consents e ON (e.organization_id,e.registration_id,e.subject)=(a.organization_id,a.broker_registration_id,i.subject)
         WHERE i.organization_id=%s AND i.issuer=%s AND i.subject=ANY(%s) AND i.active AND p.active
+        AND (a.connection_id IS NULL OR (e.revoked_at IS NULL AND e.expires_at>clock_timestamp()))
+        GROUP BY i.principal_id
         ON CONFLICT (organization_id,source_id,revision_id,principal_id) DO UPDATE SET expires_at=EXCLUDED.expires_at,revoked_at=NULL''',
-        (org,source,resource.revision_id,observed,org,issuer,list(resource.subjects)))
+        (org,source,resource.revision_id,observed,connection_id,org,issuer,list(resource.subjects)))
 
 
 def sync_one(connection, *, organization_id,connection_id,adapter,lease_valid=lambda: True,object_store=None):
