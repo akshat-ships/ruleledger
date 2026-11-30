@@ -88,6 +88,9 @@ def _roles(conn):
         'extraction_runs','extraction_proposals','extraction_jobs','connector_connections','connector_resources','connector_changes','connector_schedules',
         'revision_access_grants','inference_budgets','inference_usage','answer_jobs','claim_embeddings')
     grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies'})))
+    # Connector grant persistence needs consent metadata, never credential references.
+    grant(worker,'SELECT',('connector_activations',),('organization_id','connection_id','broker_registration_id'))
+    grant(worker,'SELECT',('microsoft_employee_consents',),('organization_id','registration_id','subject','revoked_at','expires_at'))
     grant(worker,'INSERT',tuple(t for t in worker_tables if t!='inference_budgets'))
     grant(worker,'UPDATE',tuple(t for t in worker_tables if t not in ('claim_embeddings','inference_budgets')))
     for table in ('identity_bindings','principals','workspace_memberships','extraction_policies','inference_budgets'):

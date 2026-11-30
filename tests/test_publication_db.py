@@ -121,6 +121,7 @@ class PublicationTests(unittest.TestCase):
         from ruleledger.persistence.connector_activation import ActivationProof, activate
         from ruleledger.persistence.connector_onboarding import request_microsoft_drive, decide_admin_review
         from ruleledger.persistence.connectors import disconnect
+        from ruleledger.persistence.microsoft_consent import Registration, ConsentReceipt, register, record_consent
 
         issuer='https://identity.example'
         self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
@@ -143,6 +144,13 @@ class PublicationTests(unittest.TestCase):
         decide_admin_review(self.db,**scope,identity=IdentityReference(issuer,'reviewer'),
             admin_subjects=('reviewer',),admin_issuer=issuer,request_id=request['request_id'],
             approved=True,consent_verified=True,collection_verified=True,identity_mapping_verified=True)
+        with self.assertRaises(ConnectorRejected):
+            activate(self.db,**args,verify=verify)
+        check_empty()
+        reg=Registration(**scope,request_id=proof.request_id,registration_id=proof.broker_registration_id,
+                         collection_id=collection,tenant_id=proof.tenant_id,identity_issuer=issuer)
+        register(self.db,reg,enabled=True)
+        record_consent(self.db,ConsentReceipt(reg,proof.employees[0],str(uuid4()),datetime.now(timezone.utc)+timedelta(minutes=5)),enabled=True)
         for bad in (None,replace(proof,collection_id='another'),replace(proof,organization_id='b'),
                     replace(proof,verified_at=proof.verified_at-timedelta(minutes=6)),
                     replace(proof,employees=(ApprovedEmployee('unknown',str(uuid4())),))):
@@ -177,12 +185,15 @@ class PublicationTests(unittest.TestCase):
         from ruleledger.persistence.connector_activation import ActivationProof, activate
         from ruleledger.persistence.connector_onboarding import request_microsoft_drive, decide_admin_review
         from ruleledger.persistence.microsoft_consent import Registration, ConsentReceipt, ConsentBroker, register, record_consent, revoke_consent
+        from ruleledger.ingestion.microsoft_runtime import MicrosoftAdapterFactory
+        from types import SimpleNamespace
 
-        issuer='https://identity.example'
-        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        tenant_id=str(uuid4())
+        issuer=f'https://login.microsoftonline.com/{tenant_id}/v2.0'
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a',%s,'owner','owner',true),('a',%s,'reviewer','submitter',true),('a',%s,'staff','employee',true)",(issuer,issuer,issuer))
         scope=dict(organization_id='a',workspace_id='admissions')
         request=request_microsoft_drive(self.db,**scope,identity=IdentityReference(issuer,'owner'),collection_id='consent-drive',authorized=True)
-        reg=Registration(**scope,request_id=request['request_id'],registration_id=str(uuid4()),collection_id='consent-drive',tenant_id=str(uuid4()),identity_issuer=issuer)
+        reg=Registration(**scope,request_id=request['request_id'],registration_id=str(uuid4()),collection_id='consent-drive',tenant_id=tenant_id,identity_issuer=issuer)
         employee=ApprovedEmployee('staff',str(uuid4()))
         receipt=ConsentReceipt(reg,employee,str(uuid4()),datetime.now(timezone.utc)+timedelta(minutes=5))
         with self.assertRaises(ConnectorRejected):
@@ -210,10 +221,26 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(calls[-1],rotated.credential_ref)
         proof=ActivationProof(**scope,request_id=reg.request_id,collection_id=reg.collection_id,tenant_id=reg.tenant_id,broker_registration_id=reg.registration_id,identity_issuer=issuer,employees=(employee,),verified_at=datetime.now(timezone.utc))
         cid=activate(self.db,**scope,request_id=reg.request_id,verify=lambda *a: proof,admin_subjects=('reviewer',),enabled=True)
+        factory=MicrosoftAdapterFactory(organization_id='a',connection_factory=lambda: nullcontext(self.db),
+            app_token_source=lambda r: SimpleNamespace(tenant_id=r.tenant_id),read_credential=read,
+            download_hosts=frozenset(),enabled=True,request=lambda *a,**kw: self.fail('Construction must not call Graph'))
+        self.assertEqual(factory('a',cid).collection_id,reg.collection_id)
+        with self.assertRaises(ConnectorRejected):
+            factory('b',cid)
+        from ruleledger.ingestion.connector_contract import ChangePage, ResourceSnapshot
+        from ruleledger.persistence.connectors import sync_one
+        fake=SimpleNamespace(provider='microsoft-drive',collection_id=reg.collection_id,identity_issuer=issuer,
+            fetch_page=lambda cursor: ChangePage('next',(ResourceSnapshot('doc','active','v1','text/plain',b'synthetic',('staff','owner')),)))
+        self.assertTrue(sync_one(self.db,organization_id='a',connection_id=cid,adapter=fake))
+        grants=self.db.execute('''SELECT g.principal_id,g.expires_at FROM revision_access_grants g JOIN connector_resources r
+            ON (g.organization_id,g.source_id)=(r.organization_id,r.source_id) WHERE r.connection_id=%s''',(cid,)).fetchall()
+        self.assertEqual(grants,[('employee',rotated.expires_at)])
         self.assertTrue(revoke_consent(self.db,reg,employee.subject,enabled=True))
-        self.assertEqual(self.db.execute('SELECT status,generation FROM connector_connections WHERE id=%s',(cid,)).fetchone(),('access_revoked',1))
+        self.assertEqual(self.db.execute('SELECT status,generation FROM connector_connections WHERE id=%s',(cid,)).fetchone(),('access_revoked',2))
         self.assertFalse(revoke_consent(self.db,reg,employee.subject,enabled=True))
         self.assertIsNone(broker.credential(employee))
+        with self.assertRaises(ConnectorRejected):
+            factory('a',cid)
         with self.assertRaises(ConnectorRejected):
             record_consent(self.db,receipt,enabled=True)
 

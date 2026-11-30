@@ -67,6 +67,24 @@ def _lock_registration(cur, reg):
         raise ConnectorRejected('Broker registration unavailable')
 
 
+def current_cohort(cur, reg):
+    """Call in a transaction; lock registration and consent rows against withdrawal."""
+    _lock_registration(cur, reg)
+    cur.execute('''SELECT e.subject,e.object_id::text,i.principal_id FROM microsoft_employee_consents e
+        JOIN identity_bindings i ON (i.organization_id,i.issuer,i.subject)=(e.organization_id,%s,e.subject)
+        JOIN principals p ON (p.organization_id,p.id)=(i.organization_id,i.principal_id)
+        JOIN workspace_memberships m ON (m.organization_id,m.workspace_id,m.principal_id)=(p.organization_id,%s,p.id)
+        WHERE e.organization_id=%s AND e.registration_id=%s AND e.revoked_at IS NULL
+        AND e.expires_at>clock_timestamp() AND i.active AND p.active AND m.active
+        ORDER BY e.subject FOR SHARE OF e,i,p,m''',
+        (reg.identity_issuer,reg.workspace_id,reg.organization_id,reg.registration_id))
+    rows = cur.fetchall()
+    employees = tuple(ApprovedEmployee(row[0],row[1]) for row in rows)
+    if not 1 <= len(employees) <= 5 or len({row[2] for row in rows}) != len(rows):
+        raise ConnectorRejected('Current approved consent cohort unavailable')
+    return employees
+
+
 def register(connection, registration, *, enabled=False):
     if enabled is not True or not isinstance(registration, Registration):
         raise ConnectorRejected('Broker registration disabled')

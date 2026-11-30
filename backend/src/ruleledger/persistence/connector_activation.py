@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from ruleledger.ingestion.connector_contract import ConnectorRejected, identifier
 from ruleledger.ingestion.microsoft_access import ApprovedEmployee
+from ruleledger.persistence.microsoft_consent import Registration, current_cohort
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +108,10 @@ def activate(connection, *, organization_id, workspace_id, request_id, verify, a
         mappings = cur.fetchall()
         if len(mappings) != len(proof.employees) or len({r[1] for r in mappings}) != len(mappings):
             raise ConnectorRejected('Approved employee mapping unavailable')
+        registration = Registration(*scope,proof.broker_registration_id,collection_id,
+                                    proof.tenant_id,proof.identity_issuer)
+        if set(current_cohort(cur,registration)) != set(proof.employees):
+            raise ConnectorRejected('Current consent proof mismatch')
         cur.execute('''SELECT a.connection_id,a.tenant_id::text,a.broker_registration_id::text,c.identity_issuer,c.status
             FROM connector_activations a JOIN connector_connections c
             ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
