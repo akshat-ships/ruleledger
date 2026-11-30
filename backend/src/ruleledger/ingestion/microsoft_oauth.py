@@ -1,0 +1,103 @@
+"""Explicit employee-consented MSAL flow, with no public callback or default vault.
+
+The server must bind the expected employee to a verified workspace principal before
+starting a flow. MSAL handles protocol validation and PKCE. The one-shot flow lives
+in the trusted process; a durable callback/session boundary is a later gate.
+"""
+
+from dataclasses import dataclass, field
+from threading import Lock
+from time import monotonic
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from ruleledger.ingestion.connector_contract import ConnectorRejected
+from ruleledger.ingestion.microsoft_access import ApprovedEmployee
+from ruleledger.persistence.microsoft_consent import Registration
+
+
+SCOPES = ('https://graph.microsoft.com/Sites.Selected', 'https://graph.microsoft.com/User.Read')
+
+
+def _sdk():
+    import msal
+    return msal.ConfidentialClientApplication, msal.SerializableTokenCache
+
+
+@dataclass(slots=True)
+class PendingConsent:
+    registration: Registration
+    employee: ApprovedEmployee
+    authorization_url: str = field(repr=False)
+    _flow: dict = field(repr=False)
+    _client: object = field(repr=False)
+    _cache: object = field(repr=False)
+    _deadline: float = field(repr=False)
+    _lock: Lock = field(default_factory=Lock, repr=False)
+    _used: bool = field(default=False, repr=False)
+
+
+class MicrosoftOAuth:
+    def __init__(self, *, registration, client_id, credential_provider, redirect_uri,
+                 store_cache, enabled=False, sdk_factory=_sdk, clock=monotonic):
+        if enabled is not True or not isinstance(registration, Registration) or not all(
+            callable(x) for x in (credential_provider,store_cache,sdk_factory,clock)
+        ):
+            raise ConnectorRejected('Microsoft OAuth disabled')
+        try:
+            self._client_id=str(UUID(client_id))
+            parsed=urlsplit(redirect_uri)
+            if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or not parsed.path:
+                raise ValueError()
+        except (ValueError,TypeError,AttributeError):
+            raise ConnectorRejected('Invalid OAuth configuration') from None
+        self._reg,self._provider,self._redirect,self._store=registration,credential_provider,redirect_uri,store_cache
+        self._sdk,self._clock=sdk_factory,clock
+        if registration.identity_issuer != f'https://login.microsoftonline.com/{registration.tenant_id}/v2.0':
+            raise ConnectorRejected('OAuth issuer mismatch')
+
+    def begin(self, employee):
+        if not isinstance(employee, ApprovedEmployee):
+            raise ConnectorRejected('Approved employee required')
+        try:
+            client_type,cache_type=self._sdk()
+            cache=cache_type()
+            credential=self._provider()
+            if not credential:
+                raise ValueError()
+            client=client_type(self._client_id,authority=f'https://login.microsoftonline.com/{self._reg.tenant_id}',
+                               client_credential=credential,token_cache=cache)
+            flow=client.initiate_auth_code_flow(list(SCOPES),redirect_uri=self._redirect)
+            url=urlsplit(flow['auth_uri'])
+            if (url.scheme,url.netloc,url.path)!=(
+                'https','login.microsoftonline.com',f'/{self._reg.tenant_id}/oauth2/v2.0/authorize'
+            ) or not isinstance(flow.get('state'),str) or not flow['state']:
+                raise ValueError()
+            return PendingConsent(self._reg,employee,flow['auth_uri'],flow,client,cache,self._clock()+600)
+        except Exception:
+            raise ConnectorRejected('Unable to start employee consent') from None
+
+    def complete(self, pending, response):
+        """Consume exactly once and store only after SDK-validated identity matches."""
+        if not isinstance(pending,PendingConsent) or pending.registration!=self._reg:
+            raise ConnectorRejected('Consent session unavailable')
+        with pending._lock:
+            if pending._used or self._clock()>=pending._deadline:
+                raise ConnectorRejected('Consent session unavailable')
+            pending._used=True
+        if not isinstance(response,dict) or response.get('state')!=pending._flow.get('state') or not response.get('code') or response.get('error'):
+            raise ConnectorRejected('Consent response unavailable')
+        try:
+            result=pending._client.acquire_token_by_auth_code_flow(pending._flow,response)
+            claims=result.get('id_token_claims') or {}
+            if (claims.get('tid'),claims.get('oid'),claims.get('iss'),claims.get('aud'))!=(
+                self._reg.tenant_id,pending.employee.object_id,self._reg.identity_issuer,self._client_id
+            ) or not result.get('access_token') or result.get('error'):
+                raise ValueError()
+            serialized=pending._cache.serialize()
+            if not isinstance(serialized,str) or not 0<len(serialized.encode())<=60_000:
+                raise ValueError()
+            # The return value is an opaque vault reference, never cache/token material.
+            return str(UUID(self._store(self._reg,pending.employee,serialized)))
+        except Exception:
+            raise ConnectorRejected('Employee consent verification unavailable') from None

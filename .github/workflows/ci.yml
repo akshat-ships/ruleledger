@@ -20,7 +20,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements-aws.txt
+      - run: python -m pip install -r backend/requirements-microsoft.txt
       - run: python -m unittest discover -s tests -p 'test_bedrock_runtime.py' -v
+        env:
+          PYTHONPATH: backend/src
+          AWS_EC2_METADATA_DISABLED: 'true'
+      - run: python -m unittest discover -s tests -p 'test_microsoft_oauth_vault.py' -v
         env:
           PYTHONPATH: backend/src
           AWS_EC2_METADATA_DISABLED: 'true'
