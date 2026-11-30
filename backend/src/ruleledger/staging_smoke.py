@@ -69,7 +69,7 @@ def run():
     else:
         raise RuntimeError('Cross-identity answer access was not denied')
     # The separately provisioned release role must accept only an approved fixture.
-    listing=call('/governance/uploads','owner')
+    listing=until(lambda:call('/governance/uploads','owner'),lambda r:any(x['title']=='Synthetic release fixture' and x['scan_job_status']=='clean' for x in r['uploads']))
     assert listing['release_enabled']
     fixture=next(r for r in listing['uploads'] if r['title']=='Synthetic release fixture')
     path=f"/governance/uploads/{fixture['upload_id']}"
@@ -93,7 +93,33 @@ def run():
     released=call(path+'/release','owner',release_body)
     assert released['status']=='released' and call(path+'/release','owner',release_body)==released
     until(lambda:call('/governance/source-revisions','owner'),lambda r:any(x['source_id']==released['source_id'] and x['parse_status']=='parsed' for x in r['revisions']))
-    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation, manual release')
+    # Exercise the same independent per-file requests used by the browser batch.
+    from base64 import b64encode
+    batch_text={'title':'Synthetic batch text','media_type':'text/plain','content':'Fictional batch document.','request_key':'batch-text','authorized':True}
+    batch_binary={'title':'Synthetic batch header fixture','media_type':'application/pdf','payload_base64':b64encode(b'%PDF-1.7\nsynthetic header fixture, not a real PDF').decode(),'request_key':'batch-binary','authorized':True}
+    text_result=call('/governance/uploads','owner',batch_text)
+    binary_result=call('/governance/uploads/binary','owner',batch_binary)
+    assert text_result['upload_id']!=binary_result['upload_id']
+    assert call('/governance/uploads/binary','owner',batch_binary)==binary_result
+    rows=call('/governance/uploads','owner')['uploads']
+    assert all(any(r['upload_id']==item['upload_id'] and r['status']=='quarantined' and r['scan_job_status']!='not_queued' for r in rows) for item in (text_result,binary_result))
+    from hashlib import sha256
+    from urllib.parse import quote
+    payload=b'%PDF-1.7\nfictional multipart header fixture'
+    meta={'title':'Synthetic multipart fixture','media_type':'application/pdf','request_key':'staging-multipart','authorized':True,'size_bytes':len(payload),'content_sha256':sha256(payload).hexdigest()}
+    path='/governance/uploads/multipart'
+    def raw_request(suffix,method,headers=None,data=None):
+        req=Request(base+path+suffix,method=method,headers={'Authorization':'Bearer '+tokens['owner'],**(headers or {})},data=data)
+        with urlopen(req,timeout=15) as res:return json.load(res)
+    started=raw_request('','POST',{'X-Ruleledger-Upload-Metadata':quote(json.dumps(meta),safe='')})
+    upload_path='/'+started['upload_id']
+    assert started['received_parts']==[]
+    received=raw_request(upload_path+'/parts/0','PUT',{'Content-Type':'application/octet-stream','X-Ruleledger-Part-Bytes':str(len(payload)),'X-Ruleledger-Part-SHA256':sha256(payload).hexdigest()},payload)
+    assert received['received_parts']==[0]
+    assert raw_request(upload_path,'GET')['received_parts']==[0]
+    result=raw_request(upload_path+'/complete','POST')
+    assert result['status']=='quarantined' and raw_request(upload_path+'/complete','POST')==result
+    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation, manual release, batch and multipart admission')
 
 
 if __name__=='__main__':

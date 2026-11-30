@@ -224,6 +224,191 @@ class PublicationTests(unittest.TestCase):
         released=release_upload(self.db,**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False)
         self.assertEqual(bytes(self.db.execute('SELECT payload FROM revision_payloads WHERE source_id=%s',(released['source_id'],)).fetchone()[0]),payload)
 
+    def test_screening_queue_recovers_and_retries_without_releasing(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import ScreeningResult
+        from ruleledger.ingestion.screening_jobs import claim_job,process_one,StaleScanLease
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        body=dict(title='Draft',media_type='text/plain',content='Synthetic queue fixture',request_key='queue',authorized=True)
+        upload=submit_upload(self.db,**scope,**body)['upload_id']
+        self.assertEqual(submit_upload(self.db,**scope,**body)['upload_id'],upload)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],1)
+        lease=claim_job(self.db,'a'); self.assertEqual(lease.upload_id,upload)
+        self.assertIsNone(claim_job(self.db,'a'))
+        self.db.execute("UPDATE screening_jobs SET lease_until=clock_timestamp()-interval '1 second'")
+        def expire_during_scan(_):
+            self.db.execute("UPDATE screening_jobs SET lease_until=clock_timestamp()-interval '1 second'")
+            return ScreeningResult('clean','fixture-v1')
+        with self.assertRaises(StaleScanLease):
+            process_one(self.db,'a',scanner_id='clamav-local',scanner=expire_during_scan)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM quarantine_scan_receipts').fetchone()[0],0)
+        self.assertTrue(process_one(self.db,'a',scanner_id='clamav-local',scanner=lambda _:ScreeningResult('unavailable','fixture-v1')))
+        row=list_uploads(self.db,**scope)[0]
+        self.assertEqual((row['scan_job_status'],row['scan_attempts'],row['status']),('failed',3,'quarantined'))
+        self.assertFalse(process_one(self.db,'a',scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1')))
+        second=submit_upload(self.db,**scope,**(body|{'request_key':'queue2'}))['upload_id']
+        self.assertTrue(process_one(self.db,'a',scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1')))
+        self.assertEqual(next(r for r in list_uploads(self.db,**scope) if r['upload_id']==second)['scan_job_status'],'clean')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+
+    def test_object_backed_release_rechecks_authority_and_preserves_version(self):
+        from unittest.mock import patch
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,UploadLimit
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,decide_upload_review
+        from ruleledger.persistence.quarantine_release import release_upload
+        from ruleledger.ingestion.evidence_objects import S3EvidenceStore,ObjectStorageError
+        from ruleledger.ingestion.intake import process_one
+        from test_evidence_objects import FixtureS3
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        body=dict(title='Draft',media_type='text/plain',content='Synthetic object policy',request_key='object',authorized=True)
+        upload=submit_upload(self.db,**scope,identity=owner,**body)['upload_id']
+        with patch('ruleledger.persistence.quarantine.MAX_WORKSPACE_BYTES',len(body['content'])):
+            self.assertEqual(submit_upload(self.db,**scope,identity=owner,**body)['upload_id'],upload)
+            with self.assertRaises(UploadLimit):
+                submit_upload(self.db,**scope,identity=owner,**(body|{'request_key':'new'}))
+        params=dict(**scope,upload_id=upload)
+        receipt=screen_upload(self.db,**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))['receipt_id']
+        args=dict(**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False,require_object_storage=True)
+        client=FixtureS3()
+        store=S3EvidenceStore(client,organization_id='a',bucket='synthetic-evidence',account_id='000000000000',region='ap-south-1',enabled=True)
+        with self.assertRaises(ObjectStorageError):
+            release_upload(self.db,**args)
+        with self.assertRaises(PublicationRejected):
+            release_upload(self.db,**args,object_store=store)
+        self.assertEqual(client.puts,0)
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic rights confirmed')
+        original_put=store.put
+        def revoke_during_put(*a):
+            self.assertEqual(self.db.info.transaction_status.name,'IDLE')
+            ref=original_put(*a)
+            self.db.execute("UPDATE workspace_memberships SET active=false WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+            return ref
+        with patch.object(store,'put',side_effect=revoke_during_put):
+            with self.assertRaises(PublicationRejected):
+                release_upload(self.db,**args,object_store=store)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM ingestion_jobs').fetchone()[0],0)
+        self.db.execute("UPDATE workspace_memberships SET active=true WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        released=release_upload(self.db,**args,object_store=store)
+        self.assertEqual(self.db.execute('SELECT payload,object_bucket,object_version FROM revision_payloads WHERE source_id=%s',(released['source_id'],)).fetchone(),(None,'synthetic-evidence','v1'))
+        self.assertEqual(release_upload(self.db,**args,object_store=store),released)
+        self.assertEqual(client.puts,2)
+        self.assertTrue(process_one(self.db,'a',object_store=store))
+        self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(released['source_id'],)).fetchone()[0],body['content'])
+
+    def test_object_backed_quarantine_to_approved_evidence(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion.screening import screen_upload,ScreeningResult
+        from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review
+        from ruleledger.persistence.quarantine_release import release_upload
+        from ruleledger.ingestion.evidence_objects import S3EvidenceStore,ObjectStorageError
+        from ruleledger.ingestion.intake import process_one
+        from test_evidence_objects import FixtureS3
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        owner=IdentityReference('https://identity.example','owner'); reviewer=IdentityReference('https://identity.example','reviewer')
+        scope=dict(organization_id='a',workspace_id='admissions')
+        def store(bucket):
+            return S3EvidenceStore(FixtureS3(),organization_id='a',bucket=bucket,account_id='000000000000',region='ap-south-1',enabled=True)
+        quarantine=store('synthetic-quarantine'); evidence=store('synthetic-evidence')
+        body=dict(title='Object draft',media_type='text/plain',content='Synthetic quarantine object',request_key='q-object',authorized=True,require_object_storage=True)
+        with self.assertRaises(ObjectStorageError):submit_upload(self.db,**scope,identity=owner,**body)
+        result=submit_upload(self.db,**scope,identity=owner,**body,object_store=quarantine)
+        self.assertEqual(submit_upload(self.db,**scope,identity=owner,**body,object_store=quarantine),result)
+        self.assertEqual(quarantine._client.puts,1)
+        self.assertEqual(self.db.execute('SELECT payload,object_bucket,object_version FROM quarantined_uploads').fetchone(),(None,'synthetic-quarantine','v1'))
+        self.assertEqual(list_uploads(self.db,**scope,identity=owner)[0]['size_bytes'],len(body['content']))
+        params=dict(**scope,upload_id=result['upload_id'])
+        scan_args=dict(**params,scanner_id='clamav-local',scanner=lambda _:ScreeningResult('clean','fixture-v1'))
+        self.assertEqual(screen_upload(self.db,**scan_args)['verdict'],'unavailable')
+        receipt=screen_upload(self.db,**scan_args,object_store=quarantine)['receipt_id']
+        assign_upload_review(self.db,**params,identity=owner,reviewer_id='submitter',authorized=True)
+        with self.assertRaises(ObjectStorageError):preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt)
+        self.assertEqual(preview_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,object_store=quarantine)['content'],body['content'])
+        decide_upload_review(self.db,**params,identity=reviewer,receipt_id=receipt,approved=True,rationale='Synthetic review')
+        release_args=dict(**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False,quarantine_store=quarantine)
+        with self.assertRaises(ObjectStorageError):release_upload(self.db,**release_args,object_store=quarantine)
+        result=release_upload(self.db,**release_args,object_store=evidence)
+        self.assertEqual(self.db.execute('SELECT payload,object_bucket FROM revision_payloads WHERE source_id=%s',(result['source_id'],)).fetchone(),(None,'synthetic-evidence'))
+        self.assertTrue(process_one(self.db,'a',object_store=evidence))
+        self.assertEqual(self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s',(result['source_id'],)).fetchone()[0],body['content'])
+
+    def test_durable_upload_reservation_recovers_interrupted_object_write(self):
+        from unittest.mock import patch
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_upload_reservations,UploadConflict,UploadLimit
+        from ruleledger.ingestion.evidence_objects import S3EvidenceStore,ObjectStorageError
+        from test_evidence_objects import FixtureS3
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        body=dict(title='Reserved draft',media_type='text/plain',content='Synthetic reserved bytes',request_key='reserve',authorized=True)
+        client=FixtureS3()
+        store=S3EvidenceStore(client,organization_id='a',bucket='synthetic-quarantine',account_id='000000000000',region='ap-south-1',enabled=True)
+        original=store.put
+        def interrupted(*args):
+            self.assertEqual(self.db.info.transaction_status.name,'IDLE')
+            self.assertEqual(len(list_upload_reservations(self.db,**scope)),1)
+            original(*args)
+            raise ObjectStorageError('Synthetic interrupted response')
+        with patch.object(store,'put',side_effect=interrupted):
+            with self.assertRaises(ObjectStorageError):submit_upload(self.db,**scope,**body,object_store=store)
+        pending=list_upload_reservations(self.db,**scope)
+        self.assertEqual(len(pending),1)
+        self.assertEqual(pending[0]['request_key'],'reserve')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM quarantined_uploads').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],0)
+        with self.assertRaises(UploadConflict):submit_upload(self.db,**scope,**(body|{'content':'Changed bytes'}),object_store=store)
+        with self.assertRaises(UploadConflict):submit_upload(self.db,**scope,**body)
+        with patch('ruleledger.persistence.quarantine.MAX_WORKSPACE_BYTES',len(body['content'])):
+            with self.assertRaises(UploadLimit):submit_upload(self.db,**scope,**(body|{'request_key':'other'}),object_store=store)
+            result=submit_upload(self.db,**scope,**body,object_store=store)
+        self.assertEqual(result['upload_id'],pending[0]['upload_id'])
+        self.assertEqual(list_upload_reservations(self.db,**scope),[])
+        self.assertEqual(submit_upload(self.db,**scope,**body,object_store=store),result)
+        self.assertEqual(client.puts,2)
+        self.assertEqual(len(client.objects),1)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],1)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM upload_reservations').fetchone()[0],1)
+
+    def test_multipart_resumes_only_verified_parts_and_admits_once(self):
+        from hashlib import sha256
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.multipart import start_upload,put_part,complete_upload,upload_status,PART_SIZE
+        from ruleledger.persistence.quarantine import UploadConflict,list_upload_reservations
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        owner=IdentityReference('https://identity.example','owner')
+        scope=dict(organization_id='a',workspace_id='admissions',identity=owner)
+        payload=b'%PDF-'+b'fixture'.ljust(PART_SIZE,b' ')+b'end'
+        meta=dict(title='Synthetic multipart header fixture',media_type='application/pdf',request_key='multipart',authorized=True,size_bytes=len(payload),content_sha256=sha256(payload).hexdigest())
+        started=start_upload(self.db,**scope,**meta);upload=started['upload_id']
+        self.assertEqual(start_upload(self.db,**scope,**meta),started)
+        self.assertEqual(list_upload_reservations(self.db,**scope)[0]['transport'],'multipart')
+        params=dict(**scope,upload_id=upload)
+        with self.assertRaises(UploadConflict):complete_upload(self.db,**params)
+        first,last=payload[:PART_SIZE],payload[PART_SIZE:]
+        def part(index,data):return put_part(self.db,**params,part_index=index,payload=data,content_sha256=sha256(data).hexdigest())
+        self.assertEqual(part(0,first)['received_parts'],[0])
+        self.assertEqual(part(0,first)['received_parts'],[0])
+        with self.assertRaises(UploadConflict):part(0,b'x'*PART_SIZE)
+        with self.assertRaises(PublicationRejected):upload_status(self.db,**(params|{'identity':IdentityReference('https://identity.example','staff')}))
+        self.assertEqual(start_upload(self.db,**scope,**meta)['received_parts'],[0])
+        self.assertEqual(part(1,last)['received_parts'],[0,1])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],0)
+        result=complete_upload(self.db,**params)
+        self.assertEqual(result,{'upload_id':upload,'status':'quarantined'})
+        self.assertEqual(complete_upload(self.db,**params),result)
+        self.assertEqual(bytes(self.db.execute('SELECT payload FROM quarantined_uploads').fetchone()[0]),payload)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM screening_jobs').fetchone()[0],1)
+        self.assertEqual(list_upload_reservations(self.db,**scope),[])
+
     def _publish(self, candidate_id='c1', reviewer_id='owner', workspace_id='admissions', organization_id='a', digest=None):
         args = dict(organization_id=organization_id, workspace_id=workspace_id,
                     candidate_id=candidate_id, reviewer_id=reviewer_id)

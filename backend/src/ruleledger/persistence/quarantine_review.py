@@ -1,6 +1,7 @@
 """Explicit independent admission review; no ingestion or publication authority."""
 
-from hashlib import sha256
+from ruleledger.ingestion.quarantine_objects import QuarantineContent
+from ruleledger.ingestion.evidence_objects import ObjectStorageError
 
 from ruleledger.persistence.human_review import _actor
 from ruleledger.persistence.publication import PublicationRejected
@@ -11,7 +12,7 @@ def _lock(cur,scope):
 
 
 def _eligible(cur,scope):
-    cur.execute('''SELECT u.submitted_by,u.title,u.media_type,u.payload,u.content_sha256,r.id
+    cur.execute('''SELECT u.submitted_by,u.title,u.media_type,u.payload,u.content_sha256,r.id,u.object_bucket,u.object_key,u.object_version,u.object_size
         FROM quarantined_uploads u JOIN LATERAL (
             SELECT id,verdict,scanner_id,completed_at,content_sha256 FROM quarantine_scan_receipts s
             WHERE (s.organization_id,s.workspace_id,s.upload_id)=(u.organization_id,u.workspace_id,u.id)
@@ -22,9 +23,13 @@ def _eligible(cur,scope):
         AND NOT EXISTS (SELECT 1 FROM quarantine_scan_receipts s WHERE
             (s.organization_id,s.workspace_id,s.upload_id)=(u.organization_id,u.workspace_id,u.id) AND s.verdict='blocked')''',scope)
     row=cur.fetchone()
-    if row is None or sha256(bytes(row[3])).hexdigest()!=row[4]:
+    if row is None:
         raise PublicationRejected('Upload review unavailable')
-    return row
+    try:
+        content=QuarantineContent.from_row(scope,row[3],row[4],*row[6:])
+    except ObjectStorageError:
+        raise PublicationRejected('Upload review unavailable') from None
+    return (*row[:3],content,*row[4:6])
 
 
 def _active(cur,scope,principal,roles):
@@ -71,21 +76,31 @@ def _review(cur,scope,identity,receipt_id):
     return row
 
 
-def preview_upload_review(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id):
+def _review_original(connection,scope,identity,receipt_id,object_store):
     with connection.transaction(),connection.cursor() as cur:
-        row=_review(cur,(organization_id,workspace_id,upload_id),identity,receipt_id)
-        binary=row[2] not in ('text/plain','text/markdown')
-        return {'upload_id':upload_id,'receipt_id':receipt_id,'title':row[1],'media_type':row[2],
-            'content':None if binary else bytes(row[3]).decode('utf-8'),'binary':binary,'size_bytes':len(row[3]),'content_sha256':row[4]}
+        row=_review(cur,scope,identity,receipt_id)
+    if row[3].reference is not None and (not connection.autocommit or connection.info.transaction_status.name!='IDLE'):
+        raise ObjectStorageError('Object review requires idle connection')
+    payload=row[3].load(scope,object_store)
+    with connection.transaction(),connection.cursor() as cur:
+        if _review(cur,scope,identity,receipt_id)!=row:
+            raise PublicationRejected('Upload review unavailable')
+    return row,payload
 
 
-def download_review_original(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id):
+def preview_upload_review(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id,object_store=None):
+    row,payload=_review_original(connection,(organization_id,workspace_id,upload_id),identity,receipt_id,object_store)
+    binary=row[2] not in ('text/plain','text/markdown')
+    return {'upload_id':upload_id,'receipt_id':receipt_id,'title':row[1],'media_type':row[2],
+        'content':None if binary else payload.decode('utf-8'),'binary':binary,'size_bytes':row[3].size,'content_sha256':row[4]}
+
+
+def download_review_original(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id,object_store=None):
     from ruleledger.persistence.quarantine import BINARY_MEDIA
-    with connection.transaction(),connection.cursor() as cur:
-        row=_review(cur,(organization_id,workspace_id,upload_id),identity,receipt_id)
-        if row[2] not in BINARY_MEDIA:
-            raise PublicationRejected('Original unavailable')
-        return row[2],bytes(row[3])
+    row,payload=_review_original(connection,(organization_id,workspace_id,upload_id),identity,receipt_id,object_store)
+    if row[2] not in BINARY_MEDIA:
+        raise PublicationRejected('Original unavailable')
+    return row[2],payload
 
 
 def decide_upload_review(connection, *, organization_id,workspace_id,identity,upload_id,receipt_id,approved,rationale,reviewed_original=False):

@@ -26,8 +26,36 @@ export class ApiService {
   health() { return this.request('/governance/connector-health'); }
   sources(offset=0) { return this.request(`/governance/source-revisions?offset=${offset}`); }
   uploads() { return this.request('/governance/uploads'); }
+  uploadReservations() { return this.request('/governance/upload-reservations'); }
   upload(body) { return this.request('/governance/uploads','POST',body); }
   binaryUpload(body) { return this.request('/governance/uploads/binary','POST',body); }
+  async binaryUploadRaw(body,bytes) {
+    if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>1048576||body.authorized!==true)throw new Error('Invalid binary upload.');
+    const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    const content_sha256=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+    const metadata=encodeURIComponent(JSON.stringify({...body,size_bytes:bytes.length,content_sha256}));
+    const response=await this.fetcher(`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/stream`,{
+      method:'POST',headers:{Authorization:`Bearer ${this.token}`,'Content-Type':'application/octet-stream','X-Ruleledger-Upload-Metadata':metadata},body:bytes,credentials:'omit',cache:'no-store',redirect:'error'});
+    if(!response.ok)throw new Error(({401:'Session expired or invalid.',404:'Upload unavailable for your identity.',408:'Upload timed out.',409:'Upload key conflict.',413:'Upload too large.',415:'Unsupported upload encoding.',422:'Check file and metadata.',429:'Intake limit reached.'})[response.status]||'Upload unavailable. Try again.');
+    return response.json();
+  }
+  async binaryUploadMultipart(body,bytes) {
+    if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>1048576||body.authorized!==true)throw new Error('Invalid binary upload.');
+    const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('');
+    const metadata=encodeURIComponent(JSON.stringify({...body,size_bytes:bytes.length,content_sha256:await hash(bytes)}));
+    const base=`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/multipart`;
+    const send=async(path,method,headers={},data)=>{const response=await this.fetcher(base+path,{method,headers:{Authorization:`Bearer ${this.token}`,...headers},body:data,credentials:'omit',cache:'no-store',redirect:'error'});if(!response.ok)throw new Error('Multipart upload unavailable; retry with the same file and key.');return response.json();};
+    const state=await send('','POST',{'X-Ruleledger-Upload-Metadata':metadata});
+    if(['quarantined','released'].includes(state.status))return state;
+    if(state.status!=='pending'||state.size_bytes!==bytes.length||state.part_size!==262144||!Array.isArray(state.received_parts)||!state.upload_id)throw new Error('Invalid upload state.');
+    const path=`/${encodeURIComponent(state.upload_id)}`;
+    for(let i=0;i<Math.ceil(bytes.length/state.part_size);i++){
+      if(state.received_parts.includes(i))continue;
+      const part=bytes.slice(i*state.part_size,(i+1)*state.part_size);
+      await send(`${path}/parts/${i}`,'PUT',{'Content-Type':'application/octet-stream','X-Ruleledger-Part-Bytes':String(part.length),'X-Ruleledger-Part-SHA256':await hash(part)},part);
+    }
+    return send(`${path}/complete`,'POST');
+  }
   async downloadReviewOriginal(id,receipt) {
     const path=`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}/original`;
     const response=await this.fetcher(path,{headers:{Authorization:`Bearer ${this.token}`},credentials:'omit',cache:'no-store',redirect:'error'});
@@ -87,6 +115,7 @@ export class DemoService {
   async health() { return {connections:[{connection_id:'S-01',provider:'microsoft-drive',status:'active',last_sync_at:'2026-11-26T11:24:00Z',due_resources:0,sync_failures:0,refresh_failures:0,last_error:null},{connection_id:'S-02',provider:'manual-upload',status:'active',last_sync_at:'2026-11-26T10:02:00Z',due_resources:0,sync_failures:0,refresh_failures:0,last_error:null}]}; }
   async sources(offset=0) { return {revisions:offset?[]:[{source_id:'Annual Leave Policy',revision_id:'2026.11',received_at:'2026-11-26T11:24:00Z',parse_status:'parsed',parse_attempts:1,error_code:null,extraction_status:'ready'},{source_id:'Expense Procedure',revision_id:'2026.11',received_at:'2026-11-26T10:02:00Z',parse_status:'needs_review',parse_attempts:1,error_code:'parse_review_required',extraction_status:'awaiting_parse'}],next_offset:null}; }
   async uploads() { return {uploads:[...this.uploadRows.values()].map(({request_key,signature,...row})=>row).reverse()}; }
+  async uploadReservations() { return {reservations:[],storage_enabled:false}; }
   async uploadReviews() { return {reviews:[]}; }
   async upload(body) { const size=new TextEncoder().encode(body.content).length;if(body.authorized!==true||!body.title.trim()||!body.content.trim()||!size||size>65536||!['text/plain','text/markdown'].includes(body.media_type))throw new Error('Invalid text submission.');const signature=JSON.stringify(body);const old=this.uploadRows.get(body.request_key);if(old){if(old.signature!==signature)throw new Error('Upload key conflict.');return {upload_id:old.upload_id,status:'quarantined'};}if(this.uploadRows.size>=50)throw new Error('Quarantine limit reached.');const row={upload_id:`UPLOAD-${++this.sequence}`,title:body.title,media_type:body.media_type,size_bytes:size,submitted_at:new Date().toISOString(),status:'quarantined',request_key:body.request_key,signature};this.uploadRows.set(body.request_key,row);return {upload_id:row.upload_id,status:row.status}; }
   async escalate(id,body) { const j=this.jobs.get(id);if(!body.consent||j?.status!=='needs_review')throw new Error('Explicit consent and unresolved question required.');this.questions.set(id,j);return {status:'assigned'}; }

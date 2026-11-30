@@ -201,6 +201,53 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(enabled.post(path,json=body,headers=headers).status_code,202)
             self.assertEqual(submit.call_args.kwargs['payload'],binary)
 
+    def test_raw_binary_upload_validates_length_digest_and_opt_in(self):
+        from dataclasses import replace
+        from hashlib import sha256
+        import json
+        from urllib.parse import quote
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        @contextmanager
+        def connection(settings):
+            yield object()
+        settings=replace(self.settings,governance_database_url='not-used')
+        disabled=TestClient(create_app(settings,governance_connection_factory=connection))
+        enabled=TestClient(create_app(replace(settings,enable_binary_uploads=True),governance_connection_factory=connection))
+        path='/v1/workspaces/admissions/governance/uploads/stream'
+        binary=b'%PDF-1.7\nsynthetic fixture'
+        meta=dict(title='Synthetic policy',media_type='application/pdf',request_key='raw',authorized=True,size_bytes=len(binary),content_sha256=sha256(binary).hexdigest())
+        def headers(data):
+            return {'Authorization':f'Bearer {self.token()}','Content-Type':'application/octet-stream','X-Ruleledger-Upload-Metadata':quote(json.dumps(data),safe='')}
+        with patch('ruleledger.api.governance.submit_binary_upload',return_value={'upload_id':'u1','status':'quarantined'}) as submit:
+            self.assertEqual(disabled.post(path,content=binary,headers=headers(meta)).status_code,404)
+            self.assertEqual(enabled.post(path,content=binary,headers=headers(meta|{'content_sha256':'0'*64})).status_code,422)
+            self.assertEqual(enabled.post(path,content=binary,headers=headers(meta|{'size_bytes':len(binary)+1})).status_code,422)
+            self.assertEqual(enabled.post(path,content=binary,headers=headers(meta|{'authorized':False})).status_code,422)
+            submit.assert_not_called()
+            self.assertEqual(enabled.post(path,content=binary,headers=headers(meta)).status_code,202)
+            self.assertEqual(submit.call_args.kwargs['payload'],binary)
+
+    def test_raw_reader_fragmented_body_limit_and_deadline(self):
+        import asyncio
+        from hashlib import sha256
+        from fastapi import HTTPException
+        from ruleledger.api.upload_stream import StreamMetadata,read_binary_stream
+        binary=b'%PDF-1.7\nfixture'
+        meta=StreamMetadata(title='Fixture',media_type='application/pdf',request_key='reader',authorized=True,size_bytes=len(binary),content_sha256=sha256(binary).hexdigest())
+        class Request:
+            headers={'content-type':'application/octet-stream'}
+            def __init__(self,chunks,delay=0):self.chunks=chunks;self.delay=delay
+            async def stream(self):
+                for chunk in self.chunks:
+                    if self.delay:await asyncio.sleep(self.delay)
+                    yield chunk
+        self.assertEqual(asyncio.run(read_binary_stream(Request([binary[:5],binary[5:]]),meta)),binary)
+        for chunks,delay,expected in (([binary,b'x'],0,413),([binary[:-1]],0,422),([binary],0.1,408)):
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(read_binary_stream(Request(chunks,delay),meta,deadline_seconds=0.01 if delay else 30))
+            self.assertEqual(error.exception.status_code,expected)
+
     def test_governance_decisions_require_explicit_boolean(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

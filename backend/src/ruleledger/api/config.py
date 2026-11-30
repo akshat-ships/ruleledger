@@ -17,6 +17,8 @@ class Settings:
     governance_database_url: str | None = field(default=None,repr=False)
     release_database_url: str | None = field(default=None,repr=False)
     enable_binary_uploads: bool = False
+    release_requires_object_storage: bool = False
+    quarantine_requires_object_storage: bool = False
 
     def __post_init__(self):
         if not all(v.strip() for v in (self.organization_id, self.issuer, self.audience,
