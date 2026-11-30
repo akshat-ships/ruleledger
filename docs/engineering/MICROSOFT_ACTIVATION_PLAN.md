@@ -46,6 +46,6 @@ Gate A is independent of the production OAuth SDK or AWS account. Gates B–C mu
 
 ## Decision and implementation status
 
-D4: user selected A, deployment-owned integrated broker. Gate A code and migration 0033 are implemented internally; database acceptance is pending. No live connector activation path or credential management exists. Actual resource scopes and SDK compatibility require provider acceptance in an approved tenant.
+D4: user selected A, deployment-owned integrated broker. Gate A code and migration 0033 were merged in PR #69 after all nine CI checks passed. Gate B introduces internal registration and consent metadata, vault reader contract and revocation fencing (migration 0034), with synthetic tests; database acceptance pending. Gate C must connect the broker to the actual verified activation and worker paths. No live connector activation, OAuth callback or vault integration exists. Actual resource scopes and SDK compatibility require provider acceptance in an approved tenant.
 
 References: [Graph delegated access](https://learn.microsoft.com/graph/auth-v2-user), [MSAL authentication flows](https://learn.microsoft.com/en-us/entra/identity-platform/msal-authentication-flows), [selected permissions](https://learn.microsoft.com/en-us/graph/permissions-selected-overview). Provider permissions and consent decisions must be independently validated before deployment.

@@ -167,6 +167,56 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ConnectorRejected):
             activate(self.db,**args,verify=verify)
 
+    def test_microsoft_consent_lifecycle_and_connection_fence(self):
+        from contextlib import nullcontext
+        from dataclasses import replace
+        from datetime import datetime, timedelta, timezone
+        from ruleledger.ingestion.connector_contract import ConnectorRejected
+        from ruleledger.ingestion.microsoft_access import ApprovedEmployee, DelegatedCredential
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connector_activation import ActivationProof, activate
+        from ruleledger.persistence.connector_onboarding import request_microsoft_drive, decide_admin_review
+        from ruleledger.persistence.microsoft_consent import Registration, ConsentReceipt, ConsentBroker, register, record_consent, revoke_consent
+
+        issuer='https://identity.example'
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        scope=dict(organization_id='a',workspace_id='admissions')
+        request=request_microsoft_drive(self.db,**scope,identity=IdentityReference(issuer,'owner'),collection_id='consent-drive',authorized=True)
+        reg=Registration(**scope,request_id=request['request_id'],registration_id=str(uuid4()),collection_id='consent-drive',tenant_id=str(uuid4()),identity_issuer=issuer)
+        employee=ApprovedEmployee('staff',str(uuid4()))
+        receipt=ConsentReceipt(reg,employee,str(uuid4()),datetime.now(timezone.utc)+timedelta(minutes=5))
+        with self.assertRaises(ConnectorRejected):
+            register(self.db,reg,enabled=True)
+        decide_admin_review(self.db,**scope,identity=IdentityReference(issuer,'reviewer'),admin_subjects=('reviewer',),admin_issuer=issuer,request_id=reg.request_id,approved=True,consent_verified=True,collection_verified=True,identity_mapping_verified=True)
+        register(self.db,reg,enabled=True)
+        register(self.db,reg,enabled=True)
+        with self.assertRaises(ConnectorRejected):
+            register(self.db,replace(reg,tenant_id=str(uuid4())),enabled=True)
+        with self.assertRaises(ConnectorRejected):
+            record_consent(self.db,replace(receipt,employee=ApprovedEmployee('unknown',str(uuid4()))),enabled=True)
+        credential=DelegatedCredential(reg.tenant_id,employee.object_id,employee.subject,'synthetic-token')
+        calls=[]
+        def read(r,e,ref):
+            calls.append(ref)
+            return credential
+        broker=ConsentBroker(registration=reg,connection_factory=lambda: nullcontext(self.db),read_credential=read,enabled=True)
+        self.assertIsNone(broker.credential(employee))
+        self.assertEqual(calls,[])
+        record_consent(self.db,receipt,enabled=True)
+        self.assertEqual(broker.credential(employee),credential)
+        rotated=replace(receipt,credential_ref=str(uuid4()))
+        record_consent(self.db,rotated,enabled=True)
+        self.assertEqual(broker.credential(employee),credential)
+        self.assertEqual(calls[-1],rotated.credential_ref)
+        proof=ActivationProof(**scope,request_id=reg.request_id,collection_id=reg.collection_id,tenant_id=reg.tenant_id,broker_registration_id=reg.registration_id,identity_issuer=issuer,employees=(employee,),verified_at=datetime.now(timezone.utc))
+        cid=activate(self.db,**scope,request_id=reg.request_id,verify=lambda *a: proof,admin_subjects=('reviewer',),enabled=True)
+        self.assertTrue(revoke_consent(self.db,reg,employee.subject,enabled=True))
+        self.assertEqual(self.db.execute('SELECT status,generation FROM connector_connections WHERE id=%s',(cid,)).fetchone(),('access_revoked',1))
+        self.assertFalse(revoke_consent(self.db,reg,employee.subject,enabled=True))
+        self.assertIsNone(broker.credential(employee))
+        with self.assertRaises(ConnectorRejected):
+            record_consent(self.db,receipt,enabled=True)
+
     def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
         from unittest.mock import patch
         from ruleledger.persistence.authorization import IdentityReference
