@@ -44,12 +44,13 @@ def database_url(config, name, role):
 
 def create_app():
     from fastapi.staticfiles import StaticFiles
-    from ruleledger.api.config import Settings
+    from ruleledger.api.config import Settings,parse_admin_subjects
     from ruleledger.api.main import create_app as create_api
     config = configuration('api')
     settings = Settings(config['organization_id'], config['issuer'], config['audience'], config['public_key'],
         database_url(config, 'read', 'rl_api_read'), database_url(config, 'answer', 'rl_api_answer'),
-        database_url(config, 'governance', 'rl_governance'))
+        database_url(config, 'governance', 'rl_governance'),
+        connector_admin_subjects=parse_admin_subjects(config.get('connector_admin_subjects',[])))
     app = create_api(settings)
     app.mount('/', StaticFiles(directory='/app/frontend', html=True), name='frontend')
     return app

@@ -53,6 +53,15 @@ test('source inventory uses paginated same-origin endpoint and synthetic rows',a
   assert.ok(demo.revisions.some(r=>r.extraction_status==='ready'));
 });
 
+test('connector admin review is same-origin and demo authority is disabled',async()=>{
+  const calls=[];const api=new ApiService('admissions','synthetic-token',async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({status:'awaiting_broker_validation'})};});
+  const body={approved:true,consent_verified:true,collection_verified:true,identity_mapping_verified:true};
+  await api.microsoftAdminReviews();await api.decideMicrosoftAdmin('r1',body);
+  assert.equal(calls[0].url,'/v1/workspaces/admissions/governance/microsoft-admin-reviews');
+  assert.equal(calls[1].url,calls[0].url+'/r1');assert.deepEqual(JSON.parse(calls[1].options.body),body);
+  assert.equal((await new DemoService().microsoftAdminReviews()).enabled,false);
+});
+
 test('quarantine submissions are idempotent and do not enter source inventory',async()=>{
   const demo=new DemoService();
   const body={title:'Draft',media_type:'text/plain',content:'Synthetic draft',request_key:'u1',authorized:true};
