@@ -1,0 +1,2 @@
+# Opt-in Microsoft broker runtime; never installed/enabled by default staging.
+msal==1.39.0
