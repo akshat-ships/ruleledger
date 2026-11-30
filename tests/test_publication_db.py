@@ -112,6 +112,61 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count(*) FROM connector_connections').fetchone()[0],0)
         self.assertEqual(self.db.execute('SELECT count(*) FROM connector_schedules').fetchone()[0],0)
 
+    def test_microsoft_activation_requires_bound_current_broker_proof(self):
+        from dataclasses import replace
+        from datetime import datetime, timedelta, timezone
+        from ruleledger.ingestion.connector_contract import ConnectorRejected
+        from ruleledger.ingestion.microsoft_access import ApprovedEmployee
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connector_activation import ActivationProof, activate
+        from ruleledger.persistence.connector_onboarding import request_microsoft_drive, decide_admin_review
+        from ruleledger.persistence.connectors import disconnect
+
+        issuer='https://identity.example'
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        scope=dict(organization_id='a',workspace_id='admissions')
+        owner=IdentityReference(issuer,'owner')
+        collection='b!activation-test'
+        request=request_microsoft_drive(self.db,**scope,identity=owner,collection_id=collection,authorized=True)
+        args=dict(scope,request_id=request['request_id'],admin_subjects=('reviewer',),enabled=True)
+        proof=ActivationProof(**scope,request_id=request['request_id'],collection_id=collection,
+            tenant_id=str(uuid4()),broker_registration_id=str(uuid4()),identity_issuer=issuer,
+            employees=(ApprovedEmployee('staff',str(uuid4())),),verified_at=datetime.now(timezone.utc))
+        def verify(*values):
+            self.assertEqual(values,('a','admissions',request['request_id'],collection))
+            return proof
+        def check_empty():
+            for table in ('connector_connections','connector_schedules','connector_activations'):
+                self.assertEqual(self.db.execute('SELECT count(*) FROM '+table).fetchone()[0],0)
+        with self.assertRaises(ConnectorRejected):
+            activate(self.db,**args,verify=lambda *a: self.fail('Unapproved request called broker'))
+        decide_admin_review(self.db,**scope,identity=IdentityReference(issuer,'reviewer'),
+            admin_subjects=('reviewer',),admin_issuer=issuer,request_id=request['request_id'],
+            approved=True,consent_verified=True,collection_verified=True,identity_mapping_verified=True)
+        for bad in (None,replace(proof,collection_id='another'),replace(proof,organization_id='b'),
+                    replace(proof,verified_at=proof.verified_at-timedelta(minutes=6)),
+                    replace(proof,employees=(ApprovedEmployee('unknown',str(uuid4())),))):
+            with self.assertRaises(ConnectorRejected):
+                activate(self.db,**args,verify=lambda *a: bad)
+            check_empty()
+        with self.assertRaises(ConnectorRejected):
+            activate(self.db,**dict(args,admin_subjects=('wrong-reviewer',)),verify=verify)
+        self.db.execute("UPDATE workspace_memberships SET active=false WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        with self.assertRaises(ConnectorRejected):
+            activate(self.db,**args,verify=verify)
+        self.db.execute("UPDATE workspace_memberships SET active=true WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
+        check_empty()
+        cid=activate(self.db,**args,verify=verify)
+        self.assertEqual(cid,activate(self.db,**args,verify=verify))
+        for table in ('connector_connections','connector_schedules','connector_activations'):
+            self.assertEqual(self.db.execute('SELECT count(*) FROM '+table).fetchone()[0],1)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM revision_access_grants').fetchone()[0],2)
+        with self.assertRaises(ConnectorRejected):
+            activate(self.db,**args,verify=lambda *a: replace(proof,tenant_id=str(uuid4())))
+        disconnect(self.db,**scope,identity=owner,connection_id=cid)
+        with self.assertRaises(ConnectorRejected):
+            activate(self.db,**args,verify=verify)
+
     def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
         from unittest.mock import patch
         from ruleledger.persistence.authorization import IdentityReference
