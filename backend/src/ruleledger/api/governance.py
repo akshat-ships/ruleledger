@@ -16,6 +16,7 @@ from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
+from ruleledger.persistence.connector_onboarding import request_microsoft_drive,list_microsoft_requests
 from ruleledger.persistence.extraction_jobs import pending_proposals
 from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,list_pending,
     escalate_question,preview_question,close_question)
@@ -46,6 +47,11 @@ class CatalogRequest(Body):
 class Assignment(Body):
     reviewer_id: Id
     rationale: Reason
+
+
+class MicrosoftConnectionRequest(Body):
+    collection_id: Annotated[str,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]
+    authorized: StrictBool
 
 
 class CandidateRequest(Assignment):
@@ -197,6 +203,14 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.get('/connector-health')
     def connector_health(workspace_id:str,identity=Depends(verified_identity)):
         return {'connections':invoke(health,workspace_id,identity)}
+
+    @router.get('/microsoft-onboarding')
+    def microsoft_requests(workspace_id:str,identity=Depends(verified_identity)):
+        return {'requests':invoke(list_microsoft_requests,workspace_id,identity)}
+
+    @router.post('/microsoft-onboarding',status_code=202)
+    def microsoft_request(workspace_id:str,body:MicrosoftConnectionRequest,identity=Depends(verified_identity)):
+        return invoke(request_microsoft_drive,workspace_id,identity,**body.model_dump())
 
     @router.get('/source-revisions')
     def source_revisions(workspace_id:str,limit:Annotated[int,Query(ge=1,le=100)]=50,
