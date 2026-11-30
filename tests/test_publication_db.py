@@ -67,6 +67,51 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PublicationRejected):
             list_revisions(self.db,organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','staff'))
 
+    def test_microsoft_onboarding_is_owner_scoped_and_does_not_activate(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connector_onboarding import request_microsoft_drive,list_microsoft_requests
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        request=dict(collection_id='b!synthetic-drive',authorized=True)
+        result=request_microsoft_drive(self.db,**scope,**request)
+        self.assertEqual(result,request_microsoft_drive(self.db,**scope,**request))
+        self.assertEqual(result['status'],'awaiting_admin_validation')
+        self.assertEqual(len(list_microsoft_requests(self.db,**scope)),1)
+        self.assertEqual(list_microsoft_requests(self.db,**dict(scope,workspace_id='finance')),[])
+        with self.assertRaises(PublicationRejected):
+            request_microsoft_drive(self.db,**dict(scope,identity=IdentityReference('https://identity.example','staff')),**request)
+        with self.assertRaises(ValueError):
+            request_microsoft_drive(self.db,**scope,collection_id='https://example.com',authorized=True)
+        with self.assertRaises(ValueError):
+            request_microsoft_drive(self.db,**scope,collection_id='another',authorized=False)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_connections').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_schedules').fetchone()[0],0)
+
+    def test_microsoft_admin_review_is_independent_and_never_activates(self):
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connector_onboarding import request_microsoft_drive,list_microsoft_requests,list_admin_reviews,decide_admin_review
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        request=request_microsoft_drive(self.db,**scope,collection_id='b!synthetic',authorized=True)
+        admin=dict(scope,identity=IdentityReference('https://identity.example','reviewer'),admin_subjects=('reviewer','owner'),admin_issuer='https://identity.example')
+        decision=dict(request_id=request['request_id'],approved=True,consent_verified=True,collection_verified=True,identity_mapping_verified=True)
+        self.assertEqual(len(list_admin_reviews(self.db,**admin)['requests']),1)
+        self.assertEqual(list_admin_reviews(self.db,**dict(admin,identity=scope['identity']))['requests'],[])
+        for overrides in ({'admin_subjects':()},{'admin_issuer':'https://other.example'},{'identity':scope['identity']},{'workspace_id':'finance'},{'organization_id':'b'}):
+            with self.assertRaises(PublicationRejected):
+                decide_admin_review(self.db,**dict(admin,**overrides),**decision)
+        with self.assertRaises(ValueError):
+            decide_admin_review(self.db,**admin,**dict(decision,consent_verified=False))
+        result=decide_admin_review(self.db,**admin,**decision)
+        self.assertEqual(result['status'],'awaiting_broker_validation')
+        self.assertEqual(result,decide_admin_review(self.db,**admin,**decision))
+        with self.assertRaises(PublicationRejected):
+            decide_admin_review(self.db,**admin,**dict(decision,approved=False))
+        self.assertEqual(list_microsoft_requests(self.db,**scope)[0]['status'],'awaiting_broker_validation')
+        self.assertEqual(list_admin_reviews(self.db,**admin)['requests'],[])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_connections').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM connector_schedules').fetchone()[0],0)
+
     def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
         from unittest.mock import patch
         from ruleledger.persistence.authorization import IdentityReference
@@ -1091,7 +1136,8 @@ class PublicationTests(unittest.TestCase):
         from ruleledger.persistence.authorization import IdentityReference
         from ruleledger.persistence.human_review import assign_candidate,preview_candidate,decide_candidate
         from ruleledger.persistence.catalog import register_catalog_claim
-        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        from ruleledger.persistence.connector_onboarding import request_microsoft_drive,decide_admin_review
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
         scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
         role=sql.Identifier('ruleledger_governance_'+uuid4().hex)
         self.db.execute(sql.SQL('CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS').format(role))
@@ -1104,6 +1150,11 @@ class PublicationTests(unittest.TestCase):
             self.db.execute(sql.SQL('SET ROLE {}').format(role))
             self.db.execute("SELECT set_config('ruleledger.organization_id','a',false)")
             check_governance_role(self.db)
+            req=request_microsoft_drive(self.db,**scope,collection_id='b!role-test',authorized=True)
+            decision=decide_admin_review(self.db,**dict(scope,identity=IdentityReference('https://identity.example','reviewer')),admin_subjects=('reviewer',),admin_issuer='https://identity.example',request_id=req['request_id'],approved=True,consent_verified=True,collection_verified=True,identity_mapping_verified=True)
+            self.assertEqual(decision['status'],'awaiting_broker_validation')
+            with self.assertRaises(Exception):
+                self.db.execute('UPDATE connector_admin_reviews SET approved=false')
             claim=register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',topic='Admissions',label='New rule',applicability={})
             self.assertTrue(claim)
             assign_candidate(self.db,**scope,candidate_id='c1',reviewer_id='owner',rationale='Review')

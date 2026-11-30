@@ -24,6 +24,10 @@ export class ApiService {
   catalog(body) { return this.request('/governance/catalog','POST',body); }
   decide(id,body) { return this.request(`/governance/candidates/${encodeURIComponent(id)}/decision`,'POST',body); }
   health() { return this.request('/governance/connector-health'); }
+  microsoftRequests() { return this.request('/governance/microsoft-onboarding'); }
+  requestMicrosoft(body) { return this.request('/governance/microsoft-onboarding','POST',body); }
+  microsoftAdminReviews() { return this.request('/governance/microsoft-admin-reviews'); }
+  decideMicrosoftAdmin(id,body) { return this.request(`/governance/microsoft-admin-reviews/${encodeURIComponent(id)}`,'POST',body); }
   sources(offset=0) { return this.request(`/governance/source-revisions?offset=${offset}`); }
   uploads() { return this.request('/governance/uploads'); }
   uploadReservations() { return this.request('/governance/upload-reservations'); }
@@ -73,6 +77,8 @@ export class ApiService {
 }
 
 export class DemoService {
+  async microsoftAdminReviews() { return {enabled:false,requests:[]}; }
+  async microsoftRequests() { return {requests:[]}; }
   constructor() {
     this.jobs = new Map(); this.proposalRows = [
       {proposal_id:'P-104',kind:'proposed_change',statement:'Employees may carry forward up to 8 days of annual leave.',source_id:'People policy update',revision_id:'2026.11',locator:'Section 4.2',quote:'Unused annual leave carry-forward is capped at 8 days.',effective_date_hint:'2027-01-01'},
