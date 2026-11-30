@@ -103,7 +103,23 @@ def run():
     assert call('/governance/uploads/binary','owner',batch_binary)==binary_result
     rows=call('/governance/uploads','owner')['uploads']
     assert all(any(r['upload_id']==item['upload_id'] and r['status']=='quarantined' and r['scan_job_status']!='not_queued' for r in rows) for item in (text_result,binary_result))
-    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation, manual release, batch admission')
+    from hashlib import sha256
+    from urllib.parse import quote
+    payload=b'%PDF-1.7\nfictional multipart header fixture'
+    meta={'title':'Synthetic multipart fixture','media_type':'application/pdf','request_key':'staging-multipart','authorized':True,'size_bytes':len(payload),'content_sha256':sha256(payload).hexdigest()}
+    path='/governance/uploads/multipart'
+    def raw_request(suffix,method,headers=None,data=None):
+        req=Request(base+path+suffix,method=method,headers={'Authorization':'Bearer '+tokens['owner'],**(headers or {})},data=data)
+        with urlopen(req,timeout=15) as res:return json.load(res)
+    started=raw_request('','POST',{'X-Ruleledger-Upload-Metadata':quote(json.dumps(meta),safe='')})
+    upload_path='/'+started['upload_id']
+    assert started['received_parts']==[]
+    received=raw_request(upload_path+'/parts/0','PUT',{'Content-Type':'application/octet-stream','X-Ruleledger-Part-Bytes':str(len(payload)),'X-Ruleledger-Part-SHA256':sha256(payload).hexdigest()},payload)
+    assert received['received_parts']==[0]
+    assert raw_request(upload_path,'GET')['received_parts']==[0]
+    result=raw_request(upload_path+'/complete','POST')
+    assert result['status']=='quarantined' and raw_request(upload_path+'/complete','POST')==result
+    print('Synthetic staging smoke passed: source, extraction, approval, answer, identity isolation, manual release, batch and multipart admission')
 
 
 if __name__=='__main__':

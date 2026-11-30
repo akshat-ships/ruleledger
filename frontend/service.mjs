@@ -39,6 +39,23 @@ export class ApiService {
     if(!response.ok)throw new Error(({401:'Session expired or invalid.',404:'Upload unavailable for your identity.',408:'Upload timed out.',409:'Upload key conflict.',413:'Upload too large.',415:'Unsupported upload encoding.',422:'Check file and metadata.',429:'Intake limit reached.'})[response.status]||'Upload unavailable. Try again.');
     return response.json();
   }
+  async binaryUploadMultipart(body,bytes) {
+    if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>1048576||body.authorized!==true)throw new Error('Invalid binary upload.');
+    const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('');
+    const metadata=encodeURIComponent(JSON.stringify({...body,size_bytes:bytes.length,content_sha256:await hash(bytes)}));
+    const base=`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/multipart`;
+    const send=async(path,method,headers={},data)=>{const response=await this.fetcher(base+path,{method,headers:{Authorization:`Bearer ${this.token}`,...headers},body:data,credentials:'omit',cache:'no-store',redirect:'error'});if(!response.ok)throw new Error('Multipart upload unavailable; retry with the same file and key.');return response.json();};
+    const state=await send('','POST',{'X-Ruleledger-Upload-Metadata':metadata});
+    if(['quarantined','released'].includes(state.status))return state;
+    if(state.status!=='pending'||state.size_bytes!==bytes.length||state.part_size!==262144||!Array.isArray(state.received_parts)||!state.upload_id)throw new Error('Invalid upload state.');
+    const path=`/${encodeURIComponent(state.upload_id)}`;
+    for(let i=0;i<Math.ceil(bytes.length/state.part_size);i++){
+      if(state.received_parts.includes(i))continue;
+      const part=bytes.slice(i*state.part_size,(i+1)*state.part_size);
+      await send(`${path}/parts/${i}`,'PUT',{'Content-Type':'application/octet-stream','X-Ruleledger-Part-Bytes':String(part.length),'X-Ruleledger-Part-SHA256':await hash(part)},part);
+    }
+    return send(`${path}/complete`,'POST');
+  }
   async downloadReviewOriginal(id,receipt) {
     const path=`/v1/workspaces/${encodeURIComponent(this.workspace)}/governance/uploads/${encodeURIComponent(id)}/reviews/${encodeURIComponent(receipt)}/original`;
     const response=await this.fetcher(path,{headers:{Authorization:`Bearer ${this.token}`},credentials:'omit',cache:'no-store',redirect:'error'});

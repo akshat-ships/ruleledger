@@ -4,6 +4,8 @@ from datetime import datetime
 from base64 import b64decode
 from binascii import Error as Base64Error
 from typing import Annotated
+from types import SimpleNamespace
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
@@ -24,6 +26,7 @@ from ruleledger.persistence.quarantine_review import assign_upload_review,previe
 from ruleledger.persistence.quarantine_release import release_upload
 from ruleledger.api.release_database import release_connection
 from ruleledger.api.upload_stream import parse_metadata,read_binary_stream
+from ruleledger.persistence.multipart import start_upload,upload_status,put_part,complete_upload,PART_SIZE
 
 
 Id=Annotated[str,Field(min_length=1,max_length=512)]
@@ -209,6 +212,29 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         return {'reservations':invoke(list_upload_reservations,workspace_id,identity),'storage_enabled':quarantine_object_store is not None}
 
     if settings.enable_binary_uploads:
+        @router.post('/uploads/multipart',status_code=202)
+        def multipart_start(workspace_id:str,request:Request,identity=Depends(verified_identity)):
+            meta=parse_metadata(request.headers.get('x-ruleledger-upload-metadata'))
+            return invoke(start_upload,workspace_id,identity,object_store=quarantine_object_store,
+                require_object_storage=settings.quarantine_requires_object_storage,**meta.model_dump())
+
+        @router.get('/uploads/multipart/{upload_id}')
+        def multipart_status(workspace_id:str,upload_id:str,identity=Depends(verified_identity)):
+            return invoke(upload_status,workspace_id,identity,upload_id=upload_id)
+
+        @router.put('/uploads/multipart/{upload_id}/parts/{part_index}')
+        async def multipart_part(workspace_id:str,upload_id:str,part_index:int,request:Request,identity=Depends(verified_identity)):
+            size=request.headers.get('x-ruleledger-part-bytes','');digest=request.headers.get('x-ruleledger-part-sha256','')
+            if not re.fullmatch(r'[0-9]{1,6}',size) or not 1<=int(size)<=PART_SIZE or not re.fullmatch('[a-f0-9]{64}',digest) or not 0<=part_index<=3:
+                raise HTTPException(422,'Invalid part metadata')
+            payload=await read_binary_stream(request,SimpleNamespace(size_bytes=int(size),content_sha256=digest))
+            return await run_in_threadpool(invoke,put_part,workspace_id,identity,upload_id=upload_id,part_index=part_index,payload=payload,content_sha256=digest)
+
+        @router.post('/uploads/multipart/{upload_id}/complete')
+        def multipart_complete(workspace_id:str,upload_id:str,identity=Depends(verified_identity)):
+            return invoke(complete_upload,workspace_id,identity,upload_id=upload_id,object_store=quarantine_object_store,
+                require_object_storage=settings.quarantine_requires_object_storage)
+
         @router.post('/uploads/stream',status_code=202)
         async def binary_stream(workspace_id:str,request:Request,identity=Depends(verified_identity)):
             meta=parse_metadata(request.headers.get('x-ruleledger-upload-metadata'))

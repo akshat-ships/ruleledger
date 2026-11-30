@@ -49,13 +49,13 @@ def submit_upload(connection, *, organization_id, workspace_id, identity, title,
     return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,require_object_storage=require_object_storage)
 
 
-def submit_binary_upload(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,authorized,object_store=None,require_object_storage=False):
+def submit_binary_upload(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,authorized,object_store=None,require_object_storage=False,expected_upload_id=None):
     # Check only bounded identity/format hints; never decompress or parse here.
     title,_=validate_upload(title=title,media_type='text/plain',content='validation',request_key=request_key,authorized=authorized)
     if (not isinstance(media_type,str) or media_type not in BINARY_MEDIA or not isinstance(payload,bytes)
             or not 0<len(payload)<=MAX_BINARY_BYTES or not payload.startswith(BINARY_MEDIA[media_type])):
         raise ValueError('Invalid binary upload')
-    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,require_object_storage=require_object_storage)
+    return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,require_object_storage=require_object_storage,expected_upload_id=expected_upload_id)
 
 
 def _admit(cur,scope,identity,title,media_type,digest,size,request_key,bucket=None):
@@ -93,10 +93,10 @@ def _admit(cur,scope,identity,title,media_type,digest,size,request_key,bucket=No
         return actor,None,None
 
 
-def _submit(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,object_store=None,require_object_storage=False):
+def _submit(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,object_store=None,require_object_storage=False,expected_upload_id=None):
     if require_object_storage and object_store is None:
         raise ObjectStorageError('Quarantine storage unavailable')
-    args=dict(organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store)
+    args=dict(organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,expected_upload_id=expected_upload_id)
     if object_store is None:
         return _submit_locked(connection,**args)
     if not connection.autocommit or connection.info.transaction_status.name!='IDLE':
@@ -110,13 +110,15 @@ def _submit(connection, *, organization_id,workspace_id,identity,title,media_typ
         connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))',(key,))
 
 
-def _submit_locked(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,object_store):
+def _submit_locked(connection, *, organization_id,workspace_id,identity,title,media_type,payload,request_key,object_store,expected_upload_id):
     digest=sha256(payload).hexdigest()
     scope=(organization_id,workspace_id)
     ref=None;expected_actor=None;upload_id=str(uuid4())
     if object_store is not None:
         with connection.transaction(),connection.cursor() as cur:
             expected_actor,previous,reserved=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key,object_store.bucket)
+            if expected_upload_id is not None and (previous['upload_id'] if previous else reserved)!=expected_upload_id:
+                raise UploadConflict('Upload reservation unavailable')
             if previous:return previous
             upload_id=reserved or str(uuid5(NAMESPACE_URL,json.dumps(['ruleledger-quarantine',*scope,expected_actor,request_key],ensure_ascii=False)))
             if reserved is None:
@@ -128,11 +130,15 @@ def _submit_locked(connection, *, organization_id,workspace_id,identity,title,me
             raise ObjectStorageError('Quarantine object identity mismatch')
     with connection.transaction(),connection.cursor() as cur:
         actor,previous,reserved=_admit(cur,scope,identity,title,media_type,digest,len(payload),request_key,object_store.bucket if object_store is not None else None)
+        if expected_upload_id is not None and (previous['upload_id'] if previous else reserved)!=expected_upload_id:
+            raise UploadConflict('Upload reservation unavailable')
         if expected_actor is not None and actor!=expected_actor:
             raise ObjectStorageError('Upload identity changed')
         if previous:return previous
         if object_store is not None and reserved!=upload_id:
             raise ObjectStorageError('Upload reservation unavailable')
+        if object_store is None and reserved is not None:
+            upload_id=reserved
         cur.execute('''INSERT INTO quarantined_uploads (organization_id,workspace_id,id,submitted_by,request_key,title,media_type,payload,content_sha256,object_bucket,object_key,object_version,object_size)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,upload_id,actor,request_key,title,media_type,None if ref else payload,digest,
                 *((ref.bucket,ref.key,ref.version,ref.size) if ref else (None,None,None,None))))
@@ -144,11 +150,11 @@ def list_upload_reservations(connection, *, organization_id,workspace_id,identit
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         actor=_actor(cur,scope,identity,('owner',))
-        cur.execute('''SELECT r.id,r.request_key,r.title,r.media_type,r.size_bytes,r.reserved_at
+        cur.execute('''SELECT r.id,r.request_key,r.title,r.media_type,r.size_bytes,r.reserved_at,r.transport,r.bucket IS NOT NULL
             FROM upload_reservations r WHERE r.organization_id=%s AND r.workspace_id=%s AND r.submitted_by=%s
             AND NOT EXISTS (SELECT 1 FROM quarantined_uploads u WHERE
             (u.organization_id,u.workspace_id,u.id)=(r.organization_id,r.workspace_id,r.id)) ORDER BY r.reserved_at DESC LIMIT 50''',(*scope,actor))
-        return [{'upload_id':r[0],'request_key':r[1],'title':r[2],'media_type':r[3],'size_bytes':r[4],'reserved_at':r[5]} for r in cur.fetchall()]
+        return [{'upload_id':r[0],'request_key':r[1],'title':r[2],'media_type':r[3],'size_bytes':r[4],'reserved_at':r[5],'transport':r[6],'object_required':r[7]} for r in cur.fetchall()]
 
 
 def list_uploads(connection, *, organization_id, workspace_id, identity):
