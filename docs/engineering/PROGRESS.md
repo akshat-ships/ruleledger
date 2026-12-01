@@ -52,3 +52,18 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Cards: rule text with [n] markers; citations with § label, title, scope, validity; older versions labelled as replaced (never cited as current); calculation working, exception code and next owner.
 - Verified: every CI job configuration (offline 265 tests, parsers, publication-db five files, api-contract, frontend 13/13) and the restricted staging worker role running a full routed calculation job ("AP Controller [1][2]").
 - Open: asking the user for missing calculator inputs; ERP/invoice context; expert escalation and reply capture (M6); answer-card UI (M7).
+
+## 2026-12-01 — M3a risk-based review policy (branch `m3/review-policy`, on top of `m4/answer-card`)
+
+- Topic risk and topic owners per scope; high-risk topics and non-owner submissions must be approved by a registered owner; AP enables high-risk defaults for bank, payment-term and tax topics; enforced at assignment, bound into the preview digest, re-checked on approval and corroboration (ADR-063, migration 0046).
+- Rollout choice: workspaces with no topic owners keep today's behaviour for normal-risk changes, so existing flows do not change until owners configure the policy.
+- Verified: every CI job configuration (offline 271 tests, parsers, publication-db six files, api-contract, frontend) and the restricted staging governance role (non-owner assignment refused; topic owner approves).
+- Open in M3: entities and aliases (vendors, clients, materials), schema suggestions as catalog proposals, review SLAs/reassignment/audit export.
+
+## 2026-12-01 — M3b entities and aliases (branch `m3/entities`, includes M3a)
+
+- Owner-managed clients, vendors, materials and cost centres with aliases, suffix-insensitive names, duplicate suggestions (never automatic merges), merge and alias removal with history (ADR-064, migration 0047).
+- Canonical client names in catalog scopes and rule lookup: aliases reach the client rule; with clients defined, an unknown client is reported instead of silently using the general rule.
+- Fixed during the work: similarity missed abbreviations ("Infra" vs "Infrastructure").
+- Verified: every CI job configuration (offline 274 tests, parsers, publication-db six files, api-contract, frontend) and restricted staging roles (alias resolution under the governance role; unknown client becomes not-covered under the worker role).
+- Open in M3: schema suggestions as catalog proposals; review SLAs, reassignment and audit export.

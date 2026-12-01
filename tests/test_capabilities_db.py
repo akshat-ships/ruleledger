@@ -214,5 +214,50 @@ class CapabilityDatabaseTests(unittest.TestCase):
         self.assertEqual(get_result(self.db, **self.scope, identity=self.clerk, job_id=calc_job), {'status': 'unavailable'})
 
 
+    def test_client_aliases_resolve_to_the_client_rule_and_unknown_clients_fail(self):
+        from ruleledger.persistence.catalog import register_catalog_claim
+        from ruleledger.persistence.entities import (
+            EntityUnavailable, add_alias, create_entity, list_entities, merge_entities, remove_alias,
+        )
+        from ruleledger.persistence.publication import PublicationRejected
+        self.publish('qty', 'No quantity excess over the GRN', {'type': 'percentage', 'number': 0, 'unit': '%'}, locator='line:9')
+        memo = dict(source='memo', locator='line:3')
+        self.publish('qty_nw', 'Northwind bulk materials may exceed GRN by 5%', {**PCT, 'number': 5}, **memo)
+        self.publish('qcap_nw', 'Northwind quantity excess capped at Rs 25,000', {**MONEY, 'number': 25_000}, **memo)
+        self.publish('mat_nw', 'Northwind bulk materials', {'type': 'list', 'items': ['cement', 'reinforcement steel', 'sand']}, **memo)
+        self.setup_ap()
+        owner = dict(**self.scope, identity=self.owner)
+        with self.assertRaises(PublicationRejected):
+            create_entity(self.db, **self.scope, identity=self.clerk, kind='client', canonical_name='Northwind')
+        nw, similar = create_entity(self.db, **owner, kind='client', canonical_name='Northwind', aliases=['Northwind Infra Pvt Ltd'])
+        self.assertEqual(similar, [])
+        add_alias(self.db, **owner, entity_id=nw, alias='NW')
+        base = dict(grn_quantity=1000, invoice_quantity=1040, unit_price=500, material='cement', invoice_date='2026-11-07')
+        for name in ('NW', 'northwind infra private limited', 'Northwind'):
+            with self.subTest(name=name):
+                self.assertTrue(self.calc('quantity', inputs={**base, 'client': name})['passed'])
+        unknown = self.calc('quantity', inputs={**base, 'client': 'Acme Retail'})
+        self.assertEqual(unknown['status'], 'rule_missing')
+        self.assertIn('Unknown client "Acme Retail"', unknown['detail'])
+        # A duplicate entity is suggested, never merged automatically; the owner merges it.
+        dup, similar = create_entity(self.db, **owner, kind='client', canonical_name='Northwind Infrastructure', aliases=['NWI'])
+        self.assertEqual([s['entity_id'] for s in similar], [nw])
+        self.assertFalse(self.calc('quantity', inputs={**base, 'client': 'NWI'})['passed'])  # known client, no rule of its own: general rule
+        merge_entities(self.db, **owner, keep_id=nw, merge_id=dup, rationale='Same client')
+        self.assertTrue(self.calc('quantity', inputs={**base, 'client': 'NWI'})['passed'])
+        self.assertEqual([e['canonical_name'] for e in list_entities(self.db, **self.scope, identity=self.clerk, kind='client')], ['Northwind'])
+        with self.assertRaises(EntityUnavailable):  # a name belongs to one entity
+            create_entity(self.db, **owner, kind='client', canonical_name='Other', aliases=['NW'])
+        remove_alias(self.db, **owner, entity_id=nw, alias='NW')
+        self.assertEqual(self.calc('quantity', inputs={**base, 'client': 'NW'})['status'], 'rule_missing')
+        # Scoped rules registered under an alias land on the canonical client.
+        claim = register_catalog_claim(self.db, **self.scope, owner_id='owner', topic='Payments', label='run days',
+                                       applicability={'client': 'Northwind Infra Pvt. Ltd.'})
+        self.assertEqual(self.db.execute('SELECT applicability FROM claims WHERE id=%s', (claim,)).fetchone()[0], {'client': 'Northwind'})
+        with self.assertRaises(ValueError):
+            register_catalog_claim(self.db, **self.scope, owner_id='owner', topic='Payments', label='run days',
+                                   applicability={'client': 'Unknown Co'})
+
+
 if __name__ == '__main__':
     unittest.main()

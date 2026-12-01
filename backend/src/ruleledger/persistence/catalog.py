@@ -8,17 +8,20 @@ from ruleledger.domain.knowledge import Applicability
 from ruleledger.ingestion.proposals import _membership
 from ruleledger.persistence.authority import SOURCE_STATUSES, ConflictUnavailable, assess_candidate
 from ruleledger.persistence.authorization import evidence_accessible
+from ruleledger.persistence.entities import resolve_client
 from ruleledger.persistence.publication import PublicationRejected, _review_snapshot
 
 
 def register_catalog_claim(connection, *, organization_id,workspace_id,owner_id,topic,label,applicability):
     """Create a new owner-confirmed stable identity, never a published statement."""
     topic_key,label_key = normalize_label(topic),normalize_label(label)
-    dimensions = Applicability(tuple(applicability.items()))
-    scope_key = json.dumps(dict(dimensions.dimensions),sort_keys=True,separators=(',',':'))
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         _membership(cur,scope,owner_id,owner=True)
+        if 'client' in applicability:  # one canonical client name per scope (aliases resolve to it)
+            applicability = {**applicability,'client':resolve_client(cur,scope,applicability['client'])}
+        dimensions = Applicability(tuple(applicability.items()))
+        scope_key = json.dumps(dict(dimensions.dimensions),sort_keys=True,separators=(',',':'))
         topic_id = str(uuid4())
         cur.execute("""INSERT INTO knowledge_topics (organization_id,workspace_id,id,label,normalized_label,approved_by)
             VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,normalized_label) DO NOTHING""",

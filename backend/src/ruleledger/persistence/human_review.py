@@ -8,6 +8,7 @@ from ruleledger.persistence.authority import record_conflicts
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.catalog import inspect_candidate_conflicts
 from ruleledger.persistence.publication import PublicationRejected, _publish_candidate, _review_snapshot
+from ruleledger.persistence.review_policy import evaluate as evaluate_policy
 
 
 def _actor(cur, scope, identity, roles):
@@ -42,6 +43,9 @@ def assign_candidate(connection, *, organization_id,workspace_id,identity,candid
         cur.execute('SELECT 1 FROM publications WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s',(*scope,candidate_id))
         if cur.fetchone():
             raise PublicationRejected('Already published')
+        verdict=evaluate_policy(cur,scope,candidate_id=candidate_id,reviewer_id=reviewer_id)
+        if not verdict['allowed']:  # route to someone who may approve it
+            raise PublicationRejected('Review policy requires a '+verdict['requires'].replace('_',' ')+': '+'; '.join(verdict['reasons']))
         cur.execute('''INSERT INTO candidate_reviews (organization_id,workspace_id,candidate_id,reviewer_id) VALUES (%s,%s,%s,%s)
             ON CONFLICT (organization_id,workspace_id,candidate_id) DO UPDATE SET reviewer_id=EXCLUDED.reviewer_id
             WHERE candidate_reviews.status='pending' RETURNING candidate_id''',(*scope,candidate_id,reviewer_id))
@@ -57,7 +61,8 @@ def _preview(connection,cur,scope,identity,candidate_id):
     if cur.fetchone()!=(actor,'pending'):
         raise PublicationRejected('Review unavailable')
     preview=inspect_candidate_conflicts(connection,organization_id=scope[0],workspace_id=scope[1],candidate_id=candidate_id,reviewer_id=actor)
-    preview.update(candidate=candidate,evidence=evidence,applicability=applicability)
+    preview.update(candidate=candidate,evidence=evidence,applicability=applicability,
+                   policy=evaluate_policy(cur,scope,candidate_id=candidate_id,reviewer_id=actor))
     digest=sha256(json.dumps(preview,sort_keys=True,default=str).encode()).hexdigest()
     return actor,preview,digest
 
@@ -78,6 +83,8 @@ def decide_candidate(connection, *, organization_id,workspace_id,identity,candid
         if digest!=decision_digest:
             raise PublicationRejected('Review changed; inspect again')
         publication=None
+        if approve and not preview['policy']['allowed']:
+            raise PublicationRejected('Review policy does not allow you to approve this change')
         if approve:
             publication=_publish_candidate(connection,organization_id=scope[0],workspace_id=scope[1],candidate_id=candidate_id,
                                            reviewer_id=actor,reviewed_digest=preview['review_digest'],governed=True)
@@ -104,6 +111,8 @@ def corroborate_candidate(connection, *, organization_id,workspace_id,identity,c
         actor,preview,digest=_preview(connection,cur,scope,identity,candidate_id)
         if digest!=decision_digest:
             raise PublicationRejected('Review changed; inspect again')
+        if not preview['policy']['allowed']:
+            raise PublicationRejected('Review policy does not allow you to approve this change')
         recommendation=preview['recommendation']
         current={a['version_id'] for a in recommendation['assessments'] if a['status']=='current'}
         if recommendation['action']!='corroborate' or version_id not in current or version_id not in {o['version_id'] for o in preview['overlaps']}:
