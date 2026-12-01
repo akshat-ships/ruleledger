@@ -166,6 +166,44 @@ class AuthorityDatabaseTests(unittest.TestCase):
             WHERE claim_id=%s AND retracted_at IS NULL ORDER BY valid_from""", (self.general,)).fetchall()
         self.assertEqual([(d, float(n)) for d, n in values], [('2026-04-01', 1.0), ('2026-06-01', 4.0), ('2026-07-01', 1.0)])
 
+    def test_same_rule_from_another_source_corroborates_instead_of_duplicating(self):
+        from ruleledger.persistence.human_review import assign_candidate, corroborate_candidate, preview_candidate
+        from ruleledger.persistence.publication import PublicationRejected
+        scope = dict(organization_id='a', workspace_id='ap')
+        version = self._publish(self._candidate('sop4', 1))
+        faq = self._candidate('faq', 1, statement='Price excess up to 1% of line value is allowed')
+        assign_candidate(self.db, **scope, identity=self.owner, candidate_id=faq, reviewer_id='reviewer', rationale='route')
+        preview = preview_candidate(self.db, **scope, identity=self.reviewer, candidate_id=faq)
+        self.assertEqual(preview['recommendation']['action'], 'corroborate')
+        with self.assertRaises(PublicationRejected):  # only a version the reviewer saw as current
+            corroborate_candidate(self.db, **scope, identity=self.reviewer, candidate_id=faq,
+                                  decision_digest=preview['decision_digest'], version_id='other', rationale='x')
+        with self.assertRaises(PublicationRejected):  # digest binds the decision to what was reviewed
+            corroborate_candidate(self.db, **scope, identity=self.reviewer, candidate_id=faq,
+                                  decision_digest='0' * 64, version_id=version, rationale='x')
+        corroborate_candidate(self.db, **scope, identity=self.reviewer, candidate_id=faq,
+                              decision_digest=preview['decision_digest'], version_id=version, rationale='FAQ restates SOP')
+        self.assertEqual(self.db.execute("SELECT source_id FROM version_evidence WHERE version_id=%s ORDER BY 1", (version,)).fetchall(),
+                         [('faq',), ('sop4',)])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM claim_versions WHERE claim_id=%s", (self.general,)).fetchone(), (1,))
+        self.assertEqual(self.db.execute("SELECT status,corroborated_version_id FROM candidate_reviews WHERE candidate_id=%s",
+                                         (faq,)).fetchone(), ('corroborated', version))
+        self.assertEqual(self.db.execute("SELECT action FROM candidate_review_events WHERE candidate_id=%s ORDER BY recorded_at",
+                                         (faq,)).fetchall(), [('assigned',), ('corroborated',)])
+
+    def test_corroboration_refused_when_values_differ(self):
+        from ruleledger.persistence.human_review import assign_candidate, corroborate_candidate, preview_candidate
+        from ruleledger.persistence.publication import PublicationRejected
+        scope = dict(organization_id='a', workspace_id='ap')
+        version = self._publish(self._candidate('sop4', 1))
+        faq = self._candidate('faq', 2)
+        assign_candidate(self.db, **scope, identity=self.owner, candidate_id=faq, reviewer_id='reviewer', rationale='route')
+        preview = preview_candidate(self.db, **scope, identity=self.reviewer, candidate_id=faq)
+        self.assertEqual(preview['recommendation']['action'], 'reject')
+        with self.assertRaises(PublicationRejected):
+            corroborate_candidate(self.db, **scope, identity=self.reviewer, candidate_id=faq,
+                                  decision_digest=preview['decision_digest'], version_id=version, rationale='x')
+
     def test_invalid_source_status_and_typed_value_are_rejected(self):
         from ruleledger.persistence.catalog import set_source_authority
         from ruleledger.domain.values import InvalidTypedValue, validate_typed_value

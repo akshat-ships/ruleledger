@@ -30,3 +30,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Parse-time metadata with the locator each field came from; supersession proposals between sources by reference code or title + version/date; owner acceptance marks the older source superseded and feeds authority resolution (ADR-058, migration 0040). Also fixed: the governance role could not write `source_authority`.
 - Evidence: 19 new tests; full suite 224 pass against PostgreSQL (2 skipped); dependency-free run and frontend (13/13) pass.
 - Open: PDFs remain one block per page until a layout-aware PDF tier; retiring facts removed between versions (M2).
+
+## 2026-12-01 — M2 typed extraction, knowledge scan and corroboration (branch `m2/corroboration`, includes M1c/M1d and M2a/M2b commits)
+
+- Extraction `proposal-v4`: typed value, explicit scope hint and parameter name per item; unsupported items are dropped and counted per run (`rejected_items`) instead of failing the batch; staging a candidate carries the model's typed value unless the owner overrides it (migration 0041).
+- Background scan (governance worker lane, every 15 min): rules in force whose every source is superseded, and nearest-neighbour rules with different typed values for the same scope; owner-reviewed, access-checked, idempotent with clearing (ADR-059, migration 0042).
+- Corroboration: a same-value candidate attaches its evidence to the current version instead of publishing a duplicate (ADR-060, migration 0043).
+- Evidence: full suite 234 pass against PostgreSQL (2 skipped); dependency-free run and frontend (13/13) pass.
+- Open: model-judged disagreement for differently worded statements; practice tips as linked claims; HTTP routes and UI for conflicts, findings, proposals and corroboration (M7); retiring facts removed between versions.
