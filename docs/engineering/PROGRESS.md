@@ -45,3 +45,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed: Markdown document titles kept their leading "#".
 - Verified: every CI job configuration (offline 259 tests, parsers, publication-db with all five database test files, api-contract, frontend) and the staging bootstrap with restricted roles, including a calculation under the governance role. Found and avoided a row-policy boundary on `source_resources` (service roles only see manual uploads) instead of widening it.
 - Open (M4c): question routing and calculator-input extraction, the answer card (rule text, citations with § labels, older versions, as-of, calculation, not-covered route), role routing for escalation.
+
+## 2026-12-01 — M4c answer cards (branch `m4/answer-card`)
+
+- Answer jobs route calculation questions to enabled capabilities (model-proposed, strictly validated), fall back to verified lookup, and store a not-covered card that names the owning role when nothing approved answers (ADR-062, migration 0045).
+- Cards: rule text with [n] markers; citations with § label, title, scope, validity; older versions labelled as replaced (never cited as current); calculation working, exception code and next owner.
+- Verified: every CI job configuration (offline 265 tests, parsers, publication-db five files, api-contract, frontend 13/13) and the restricted staging worker role running a full routed calculation job ("AP Controller [1][2]").
+- Open: asking the user for missing calculator inputs; ERP/invoice context; expert escalation and reply capture (M6); answer-card UI (M7).

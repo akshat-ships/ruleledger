@@ -787,7 +787,10 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(get_result(self.db,**lookup),{'status':'unavailable'})
         second = submit(self.db,**{**request,'request_key':'second'})
         self.assertTrue(process_one(self.db,'a',**models))
-        self.assertEqual(get_result(self.db,**{**lookup,'job_id':second}),{'status':'needs_review'})
+        not_covered = get_result(self.db,**{**lookup,'job_id':second})
+        self.assertEqual((not_covered['status'],not_covered['not_covered']['kind'],not_covered['not_covered']['route']),
+                         ('needs_review','not_covered',None))  # no capability roles in this workspace
+        self.assertNotIn('citations',not_covered['not_covered'])  # never rule content
         third = submit(self.db,**{**request,'request_key':'third'})
         class BrokenEmbedding:
             def embed(self,text):

@@ -87,8 +87,8 @@ def _roles(conn):
     worker_tables=('source_resources','source_revisions','workspace_sources','revision_payloads','ingestion_jobs','canonical_blocks',
         'extraction_runs','extraction_proposals','extraction_jobs','connector_connections','connector_resources','connector_changes','connector_schedules',
         'revision_access_grants','inference_budgets','inference_usage','answer_jobs','claim_embeddings',
-        'revision_metadata','source_version_proposals','knowledge_findings')
-    grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies','source_authority'})))
+        'revision_metadata','source_version_proposals','knowledge_findings','capability_calculations')
+    grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies','source_authority','claim_catalog','workspace_capabilities','capability_bindings'})))
     # Connector grant persistence needs consent metadata, never credential references.
     grant(worker,'SELECT',('connector_activations',),('organization_id','connection_id','broker_registration_id'))
     grant(worker,'SELECT',('microsoft_employee_consents',),('organization_id','registration_id','subject','revoked_at','expires_at'))

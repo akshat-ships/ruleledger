@@ -172,5 +172,47 @@ class CapabilityDatabaseTests(unittest.TestCase):
         self.assertEqual(self.calc('price', inputs={'po_line_value': 100})['status'], 'invalid_input')
 
 
+    def test_answer_job_calculates_and_builds_the_card(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_hybrid import FixtureEmbedding
+        from test_verified_answers import Stage
+        from ruleledger.persistence.answer_jobs import get_result, process_one, submit
+        old = self.publish('pct', 'Price excess up to 2% of line value', {**PCT, 'number': 2}, start='2023-07-01T00:00:00Z')
+        self.publish('cap', 'Price excess capped at Rs 500', {**MONEY, 'number': 500}, start='2023-07-01T00:00:00Z')
+        new = self.publish('pct', 'Price excess up to 1% of line value', {**PCT, 'number': 1}, replaces=old)
+        self.setup_ap()
+        now = self.db.execute('SELECT clock_timestamp()').fetchone()[0]
+        ask = dict(**self.scope, identity=self.clerk, valid_at=now, known_at=now, context={})
+
+        def rank(payload):
+            if 'calculators' in payload:  # routing call
+                q = payload['question']
+                if 'PO line' in q:
+                    return {'capability': 'ap', 'calculator': 'price', 'inputs': {'po_line_value': 12000, 'excess': 340}}
+                return {'capability': None, 'calculator': None, 'inputs': {}}
+            return []
+        models = dict(embedding=FixtureEmbedding(), reranker=Stage('rank', rank),
+                      generator=Stage('gen', []), verifier=Stage('verify', {'sentences': [], 'complete': False}))
+        calc_job = submit(self.db, **ask, request_key='calc', question='PO line 12,000 and the invoice is 340 more. OK?')
+        self.assertTrue(process_one(self.db, 'a', **models))
+        answer = get_result(self.db, **self.scope, identity=self.clerk, job_id=calc_job)
+        card = answer['answer']['card']
+        self.assertEqual((answer['status'], card['kind'], card['calculation']['exception_code']), ('answered', 'calculation', 'PRICE_VAR'))
+        self.assertEqual(card['rule_text'], 'Hold the line — price variance above tolerance [1][2]')
+        self.assertEqual(card['citations'][0]['citation'], '§5.2 Price tolerance')
+        self.assertEqual([(o['version_id'], o['superseded_by']) for o in card['older_sources']],
+                         [(self.db.execute("SELECT id FROM claim_versions WHERE claim_id=%s AND valid_to='2026-04-01'",
+                                           (self.claims['pct'],)).fetchone()[0], new)])
+        self.assertEqual(card['route']['role'], 'PO buyer (amend the PO or obtain a credit note)')
+
+        tds_job = submit(self.db, **ask, request_key='tds', question='Which TDS section applies to a CCTV AMC?')
+        self.assertTrue(process_one(self.db, 'a', **models))
+        self.assertEqual(get_result(self.db, **self.scope, identity=self.clerk, job_id=tds_job)['not_covered']['route']['role'], 'Tax Desk')
+
+        self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='clerk' AND source_id='sop'")
+        self.assertEqual(get_result(self.db, **self.scope, identity=self.clerk, job_id=calc_job), {'status': 'unavailable'})
+
+
 if __name__ == '__main__':
     unittest.main()
