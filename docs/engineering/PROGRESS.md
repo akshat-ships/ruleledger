@@ -76,3 +76,8 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Verified: every CI job configuration (offline 280 tests, parsers, publication-db eight files, api-contract, frontend 13/13) and restricted staging roles (export under the governance role covers all three streams; that role cannot delete audit rows).
 - Open: holidays and per-workspace time zones; reminders and reassignment on overdue (M6).
 
+## 2026-12-01 — M3d catalog suggestions (branch `m3/schema-suggestions`, on top of `m3/review-operations`)
+
+- Unmapped extraction proposals grouped by parameter into owner-only topic/label suggestions with support counts, common scope and existing matches; nothing created automatically (ADR-066).
+- Verified: same configurations as M3c, including suggestions under the restricted governance role.
+- M3 complete apart from model-assisted naming. Next: M1 layout-aware PDF tier, then M5 intake (triage, Teams, meetings, Outlook).
