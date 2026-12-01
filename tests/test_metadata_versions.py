@@ -3,6 +3,7 @@
 Synthetic AP fixtures. The database tests are opt-in (RULELEDGER_TEST_DATABASE_URL).
 """
 
+import importlib.util
 import io
 import os
 from datetime import date
@@ -43,6 +44,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(out['title'], ('# AP Standard Operating Procedure', 'line:1'))
         self.assertEqual(out['doc_type'][0], 'sop')
 
+    @unittest.skipUnless(importlib.util.find_spec('docx'), 'docx dependency not installed')
     def test_docx_header_table(self):
         from docx import Document
         doc = Document()

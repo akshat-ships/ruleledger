@@ -133,4 +133,7 @@ jobs:
       - name: Run native document parser tests
         env:
           PYTHONPATH: backend/src
-        run: python -m unittest discover -s tests -p 'test_ingestion.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_ingestion.py' -v
+          python -m unittest discover -s tests -p 'test_structure.py' -v
+          python -m unittest discover -s tests -p 'test_metadata_versions.py' -v

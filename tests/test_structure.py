@@ -1,5 +1,6 @@
 """Section structure of canonical blocks across formats (synthetic AP SOP fixtures)."""
 
+import importlib.util
 import io
 import json
 import unittest
@@ -47,6 +48,7 @@ class StructureTests(unittest.TestCase):
         out = sections(parse_document(b'# TDS\n\n## 194C contractors\n\nRate is 1% for individuals.', 'text/markdown'))
         self.assertEqual(out[-1], ('paragraph', None, ('TDS', '194C contractors'), 'Rate is 1% for individuals.'))
 
+    @unittest.skipUnless(importlib.util.find_spec('docx'), 'docx dependency not installed')
     def test_docx_heading_styles(self):
         from docx import Document
         doc = Document()
@@ -63,6 +65,7 @@ class StructureTests(unittest.TestCase):
                        'Budget owner approval is required for every non-PO invoice.'), out)
         self.assertIn(('paragraph', None, ('Payments',), 'MSME vendors are paid within 45 days.'), out)
 
+    @unittest.skipUnless(importlib.util.find_spec('pptx'), 'pptx dependency not installed')
     def test_pptx_slide_titles(self):
         from pptx import Presentation
         deck = Presentation()
@@ -75,6 +78,7 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(out[0][:2], ('heading', 1))
         self.assertEqual(out[1][2], ('Duplicate check',))
 
+    @unittest.skipUnless(importlib.util.find_spec('openpyxl'), 'xlsx dependency not installed')
     def test_spreadsheet_rows_carry_sheet_name(self):
         from openpyxl import Workbook
         book = Workbook()
