@@ -41,11 +41,26 @@ def _review_snapshot(cur, scope, candidate_id, reviewer_id):
     if not evidence_accessible(cur, scope[0], reviewer_id, evidence):
         raise PublicationRejected("Review evidence unavailable")
     claim_id, statement, start, end, submitter, target = candidate
+    kind, typed_value = _typed(cur, scope, candidate_id)
     payload = [*scope, candidate_id, reviewer_id, claim_id, statement,
                utc_instant(start).isoformat(), utc_instant(end).isoformat() if end else None,
-               submitter, target, applicability, evidence]
+               submitter, target, applicability, evidence, kind, typed_value]
     digest = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return candidate, evidence, digest, applicability
+
+
+def _jsonb(value):
+    if value is None:
+        return None
+    from psycopg.types.json import Jsonb
+    return Jsonb(value)
+
+
+def _typed(cur, scope, candidate_id):
+    """Kind and typed value are part of what a reviewer approves (bound into the digest)."""
+    cur.execute("SELECT kind,typed_value FROM candidates WHERE organization_id=%s AND workspace_id=%s AND id=%s",
+                (*scope, candidate_id))
+    return cur.fetchone()
 
 
 def review_candidate(connection, *, organization_id: str, workspace_id: str,
@@ -56,12 +71,13 @@ def review_candidate(connection, *, organization_id: str, workspace_id: str,
 
 
 def _insert_version(cur, scope, claim_id, publication_id, statement, start, end,
-                    recorded_at, evidence, predecessor=None):
+                    recorded_at, evidence, predecessor=None, kind='rule', typed_value=None):
     version_id = str(uuid4())
     cur.execute("""INSERT INTO claim_versions (organization_id,workspace_id,id,claim_id,publication_id,
-        statement,valid_from,valid_to,recorded_at,predecessor_version_id)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-        (*scope,version_id,claim_id,publication_id,statement,start,end,recorded_at,predecessor))
+        statement,valid_from,valid_to,recorded_at,predecessor_version_id,kind,typed_value)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (*scope,version_id,claim_id,publication_id,statement,start,end,recorded_at,predecessor,kind,
+         _jsonb(typed_value)))
     cur.executemany("""INSERT INTO version_evidence (organization_id,workspace_id,version_id,source_id,revision_id,locator)
         VALUES (%s,%s,%s,%s,%s,%s)""", [(*scope,version_id,*item) for item in evidence])
 
@@ -102,13 +118,13 @@ def _publish_candidate(connection, *, organization_id, workspace_id, candidate_i
         old = None
         old_evidence = []
         if target is not None:
-            cur.execute("""SELECT publication_id,statement,valid_from,valid_to,recorded_at
+            cur.execute("""SELECT publication_id,statement,valid_from,valid_to,recorded_at,kind,typed_value
                 FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND id=%s
                 AND claim_id=%s AND retracted_at IS NULL FOR UPDATE""", (*scope,target,claim_id))
             old = cur.fetchone()
             if old is None:
                 raise PublicationRejected("Replacement target is no longer current")
-            _, _, old_start, old_end, _ = old
+            _, _, old_start, old_end, _, _, _ = old
             if valid_from < old_start or (old_end is not None and (valid_to is None or valid_to > old_end)):
                 raise PublicationRejected("Replacement must be contained in one target interval")
             cur.execute("""SELECT source_id,revision_id,locator FROM version_evidence
@@ -127,12 +143,13 @@ def _publish_candidate(connection, *, organization_id, workspace_id, candidate_i
             (*scope, publication_id, candidate_id, reviewer_id, recorded_at, reviewed_digest),
         )
         if old is not None:
-            old_publication, old_statement, old_start, old_end, _ = old
+            old_publication, old_statement, old_start, old_end, _, old_kind, old_value = old
             cur.execute("""UPDATE claim_versions SET retracted_at=%s WHERE organization_id=%s
                 AND workspace_id=%s AND id=%s AND retracted_at IS NULL""", (recorded_at,*scope,target))
             if old_start < valid_from:
-                _insert_version(cur,scope,claim_id,old_publication,old_statement,old_start,valid_from,recorded_at,old_evidence,target)
+                _insert_version(cur,scope,claim_id,old_publication,old_statement,old_start,valid_from,recorded_at,old_evidence,target,old_kind,old_value)
             if valid_to is not None and (old_end is None or valid_to < old_end):
-                _insert_version(cur,scope,claim_id,old_publication,old_statement,valid_to,old_end,recorded_at,old_evidence,target)
-        _insert_version(cur,scope,claim_id,publication_id,statement,valid_from,valid_to,recorded_at,evidence,target)
+                _insert_version(cur,scope,claim_id,old_publication,old_statement,valid_to,old_end,recorded_at,old_evidence,target,old_kind,old_value)
+        kind, typed_value = _typed(cur, scope, candidate_id)
+        _insert_version(cur,scope,claim_id,publication_id,statement,valid_from,valid_to,recorded_at,evidence,target,kind,typed_value)
         return publication_id

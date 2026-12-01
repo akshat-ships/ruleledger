@@ -11,12 +11,12 @@ INSERT={
     'claims':('organization_id','workspace_id','id','applicability'),
     'knowledge_topics':('organization_id','workspace_id','id','label','normalized_label','approved_by'),
     'claim_catalog':('organization_id','workspace_id','claim_id','topic_id','label','normalized_label','scope_key','approved_by'),
-    'candidates':('organization_id','workspace_id','id','claim_id','statement','valid_from','valid_to','submitted_by','submitted_at','replaces_version_id'),
+    'candidates':('organization_id','workspace_id','id','claim_id','statement','valid_from','valid_to','submitted_by','submitted_at','replaces_version_id','kind','typed_value'),
     'candidate_evidence':('organization_id','workspace_id','candidate_id','source_id','revision_id','locator'),
     'candidate_reviews':('organization_id','workspace_id','candidate_id','reviewer_id'),
     'candidate_review_events':('organization_id','workspace_id','candidate_id','id','actor_id','reviewer_id','action','rationale','review_digest'),
     'publications':('organization_id','workspace_id','id','candidate_id','approved_by','recorded_at','review_digest'),
-    'claim_versions':('organization_id','workspace_id','id','claim_id','publication_id','statement','valid_from','valid_to','recorded_at','predecessor_version_id'),
+    'claim_versions':('organization_id','workspace_id','id','claim_id','publication_id','statement','valid_from','valid_to','recorded_at','predecessor_version_id','kind','typed_value'),
     'version_evidence':('organization_id','workspace_id','version_id','source_id','revision_id','locator'),
     'question_reviews':('organization_id','workspace_id','job_id','reviewer_id','assigned_by'),
     'quarantined_uploads':('organization_id','workspace_id','id','submitted_by','request_key','title','media_type','payload','content_sha256','object_bucket','object_key','object_version','object_size'),
@@ -25,11 +25,12 @@ INSERT={
     'quarantine_reviews':('organization_id','workspace_id','upload_id','receipt_id','assigned_by','reviewer_id'),
     'quarantine_review_decisions':('organization_id','workspace_id','upload_id','receipt_id','approved','rationale','reviewed_original'),
     'screening_jobs':('organization_id','workspace_id','upload_id'),
+    'knowledge_conflicts':('organization_id','workspace_id','id','claim_id','candidate_id','version_id','kind','authoritative','reason','opened_by'),
 }
 UPDATE={name:('organization_id',) for name in ('identity_bindings','principals','workspace_memberships','revision_access_grants',
     'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}
 UPDATE.update(extraction_proposals=('candidate_id',),candidate_reviews=('reviewer_id','status','publication_id'),
-              claim_versions=('retracted_at',),question_reviews=('status','resolution','resolved_at'))
+              claim_versions=('retracted_at',),knowledge_conflicts=('status','decided_by','decided_at','rationale'),question_reviews=('status','resolution','resolved_at'))
 TABLES=tuple(sorted(set(INSERT)|set(UPDATE)|{'extraction_proposals','source_authority','answer_jobs','connector_connections','connector_schedules','connector_resources',
     'workspace_sources','source_revisions','ingestion_jobs','extraction_policies','extraction_jobs','quarantine_scan_receipts','quarantine_releases'}))
 

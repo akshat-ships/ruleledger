@@ -6,6 +6,7 @@ from uuid import uuid4
 from ruleledger.domain.intelligence import normalize_label, rank_labels
 from ruleledger.domain.knowledge import Applicability
 from ruleledger.ingestion.proposals import _membership
+from ruleledger.persistence.authority import SOURCE_STATUSES, ConflictUnavailable, assess_candidate
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.publication import PublicationRejected, _review_snapshot
 
@@ -54,29 +55,31 @@ def mapping_hints(connection, *, organization_id,workspace_id,owner_id,proposal_
         return rank_labels(proposal[0],cur.fetchall())
 
 
-def set_source_authority(connection, *, organization_id,workspace_id,owner_id,source_id,revision_id,rank,rationale):
-    if type(rank) is not int or not 0<=rank<=100 or not isinstance(rationale,str) or not rationale.strip():
+def set_source_authority(connection, *, organization_id,workspace_id,owner_id,source_id,revision_id,rank,rationale,status='current'):
+    """Owner-approved rank (lower = more authoritative) and lifecycle; only current sources win."""
+    if type(rank) is not int or not 0<=rank<=100 or not isinstance(rationale,str) or not rationale.strip() or status not in SOURCE_STATUSES:
         raise ValueError('Invalid authority policy')
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         _membership(cur,scope,owner_id,owner=True)
         if not evidence_accessible(cur,scope[0],owner_id,[(source_id,revision_id,'')]):
             raise PublicationRejected('Source evidence unavailable')
-        cur.execute("""INSERT INTO source_authority (organization_id,workspace_id,source_id,rank,rationale,approved_by)
-            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,source_id)
-            DO UPDATE SET rank=EXCLUDED.rank,rationale=EXCLUDED.rationale,approved_by=EXCLUDED.approved_by,approved_at=now()""",
-            (*scope,source_id,rank,rationale,owner_id))
+        cur.execute("""INSERT INTO source_authority (organization_id,workspace_id,source_id,rank,rationale,approved_by,status)
+            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,source_id)
+            DO UPDATE SET rank=EXCLUDED.rank,rationale=EXCLUDED.rationale,approved_by=EXCLUDED.approved_by,approved_at=now(),status=EXCLUDED.status""",
+            (*scope,source_id,rank,rationale,owner_id,status))
 
 
 def inspect_candidate_conflicts(connection, *, organization_id,workspace_id,candidate_id,reviewer_id):
-    """Return authorized overlapping versions for owner/reviewer adjudication.
+    """Return authorized overlapping versions and a deterministic authority recommendation.
 
-    No winner is selected. Lower configured rank suggests greater authority;
-    missing rank stays unknown. Inaccessible evidence prevents comparison.
+    The recommendation (ported MVP resolution: authority beats recency, practice never
+    overrides a rule, unranked sources never win) is advice bound into the decision
+    digest; the reviewer still decides. Inaccessible evidence prevents comparison.
     """
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
-        candidate,evidence,digest,_ = _review_snapshot(cur,scope,candidate_id,reviewer_id)
+        candidate,evidence,digest,applicability = _review_snapshot(cur,scope,candidate_id,reviewer_id)
         claim_id,statement,start,end,_,_ = candidate
         cur.execute("""SELECT id,statement,valid_from,valid_to FROM claim_versions WHERE organization_id=%s AND workspace_id=%s
             AND claim_id=%s AND retracted_at IS NULL AND tstzrange(valid_from,valid_to,'[)') && tstzrange(%s,%s,'[)')
@@ -99,4 +102,10 @@ def inspect_candidate_conflicts(connection, *, organization_id,workspace_id,cand
                 raise PublicationRejected('Comparison unavailable')
             reviewed.append(dict(version_id=version_id,statement=prior,valid_from=prior_start,valid_to=prior_end,
                                  source_ranks=ranks(prior_evidence),relation='equivalent' if statement.strip()==prior.strip() else 'unclear'))
-        return dict(review_digest=digest,proposed_statement=statement,source_ranks=ranks(evidence),overlaps=reviewed)
+        try:
+            recommendation = assess_candidate(cur,scope,candidate=candidate,evidence=evidence,applicability=applicability,
+                                              reviewer_id=reviewer_id,candidate_id=candidate_id)
+        except ConflictUnavailable as exc:
+            raise PublicationRejected('Comparison unavailable') from exc
+        return dict(review_digest=digest,proposed_statement=statement,source_ranks=ranks(evidence),overlaps=reviewed,
+                    recommendation=recommendation)

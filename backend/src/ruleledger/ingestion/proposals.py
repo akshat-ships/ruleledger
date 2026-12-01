@@ -4,9 +4,13 @@ from hashlib import sha256
 from uuid import uuid4
 
 from ruleledger.domain.temporal import Interval
+from ruleledger.domain.values import InvalidTypedValue, validate_typed_value
 from ruleledger.ingestion.blocks import Block
 from ruleledger.ingestion.extraction import PROMPT_VERSION, ExtractionRejected, extract_proposals, model_input
 from ruleledger.persistence.authorization import evidence_accessible
+from ruleledger.persistence.publication import _jsonb
+
+CANDIDATE_KINDS = frozenset({'rule','procedure','definition','practice'})
 
 
 def _membership(cur,scope,actor,owner=False):
@@ -67,28 +71,40 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
 
 
 def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owner_id,claim_id,
-                    confirmed_statement,valid_from,valid_to=None,replaces_version_id=None):
-    """Owner explicitly maps a proposal to a stable claim and dates; independent review follows."""
+                    confirmed_statement,valid_from,valid_to=None,replaces_version_id=None,
+                    kind=None,typed_value=None):
+    """Owner explicitly maps a proposal to a stable claim and dates; independent review follows.
+
+    `kind` defaults to the proposal's extracted kind (a proposed change is staged as a rule);
+    `typed_value` is an optional owner-confirmed value used for authority resolution.
+    """
     validity = Interval(valid_from,valid_to)
+    try:
+        typed_value = validate_typed_value(typed_value)
+    except InvalidTypedValue as exc:
+        raise ExtractionRejected('Invalid typed value') from exc
+    if kind is not None and kind not in CANDIDATE_KINDS:
+        raise ExtractionRejected('Invalid knowledge kind')
     if not isinstance(confirmed_statement,str) or not confirmed_statement.strip():
         raise ExtractionRejected('Confirmed statement required')
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         _membership(cur,scope,owner_id,owner=True)
-        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id FROM extraction_proposals
+        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id,kind FROM extraction_proposals
             WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR UPDATE""",(*scope,proposal_id))
         row = cur.fetchone()
         if row is None or row[4] is not None or not evidence_accessible(cur,scope[0],owner_id,[row[:3]]):
             raise ExtractionRejected('Proposal unavailable')
-        source_id,revision_id,locator,quote,_ = row
+        source_id,revision_id,locator,quote,_,proposed_kind = row
+        kind = kind or (proposed_kind if proposed_kind in CANDIDATE_KINDS else 'rule')
         cur.execute("""SELECT content FROM canonical_blocks WHERE organization_id=%s AND source_id=%s AND revision_id=%s AND locator=%s FOR SHARE""",(scope[0],source_id,revision_id,locator))
         content = cur.fetchone()
         if content is None or quote not in content[0]:
             raise ExtractionRejected('Evidence changed')
         candidate_id = str(uuid4())
-        cur.execute("""INSERT INTO candidates (organization_id,workspace_id,id,claim_id,statement,valid_from,valid_to,submitted_by,submitted_at,replaces_version_id)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s)""",(*scope,candidate_id,claim_id,confirmed_statement,
-            validity.start,validity.end,owner_id,replaces_version_id))
+        cur.execute("""INSERT INTO candidates (organization_id,workspace_id,id,claim_id,statement,valid_from,valid_to,submitted_by,submitted_at,replaces_version_id,kind,typed_value)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s,%s,%s)""",(*scope,candidate_id,claim_id,confirmed_statement,
+            validity.start,validity.end,owner_id,replaces_version_id,kind,_jsonb(typed_value)))
         cur.execute('INSERT INTO candidate_evidence VALUES (%s,%s,%s,%s,%s,%s)',(*scope,candidate_id,source_id,revision_id,locator))
         cur.execute('UPDATE extraction_proposals SET candidate_id=%s WHERE organization_id=%s AND workspace_id=%s AND id=%s',(candidate_id,*scope,proposal_id))
         return candidate_id

@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
+from ruleledger.persistence.authority import record_conflicts
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.catalog import inspect_candidate_conflicts
 from ruleledger.persistence.publication import PublicationRejected, _publish_candidate, _review_snapshot
@@ -84,6 +85,9 @@ def decide_candidate(connection, *, organization_id,workspace_id,identity,candid
         cur.execute('UPDATE candidate_reviews SET status=%s,publication_id=%s WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s',
                     (action,publication,*scope,candidate_id))
         _event(cur,scope,candidate_id,actor,actor,action,rationale,digest)
+        # Conflicts the reviewer saw are closed by this decision, keeping an audit trail.
+        record_conflicts(cur,scope,claim_id=preview['candidate'][0],candidate_id=candidate_id,actor=actor,
+                         recommendation=preview['recommendation'],decided_rationale=f'{action}: {rationale}')
         return publication
 
 
