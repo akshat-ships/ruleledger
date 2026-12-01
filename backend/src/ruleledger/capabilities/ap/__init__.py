@@ -74,6 +74,42 @@ DESCRIPTIONS = {
 }
 
 
+# What a router may extract for each calculator (names, meaning). Validation is the calculator's.
+INPUTS: dict[str, dict[str, str]] = {
+    'price': dict(po_unit_price='PO unit price', invoice_unit_price='invoice unit price', quantity='quantity on the line',
+                  po_line_value='PO line value (when unit prices are not given)', excess='price excess on the line',
+                  client='client name if stated'),
+    'quantity': dict(grn_quantity='goods receipt (GRN) quantity', invoice_quantity='invoiced quantity', unit_price='unit price',
+                     material='material or item', client='client name if stated', invoice_date='invoice date, ISO YYYY-MM-DD'),
+    'approvals': dict(total_incl_gst='invoice total including GST, in rupees', po_backed='true if backed by a PO, false if not',
+                      client='client name if stated'),
+    'einvoice': dict(aato='supplier aggregate annual turnover, in rupees', has_irn='true if the invoice has an IRN',
+                     client='client name if stated'),
+    'msme': dict(category='micro, small, medium or not_msme', acceptance_date='invoice acceptance date, ISO YYYY-MM-DD',
+                 agreed_term_days='agreed payment term in days if stated', written_agreement='true if a written agreement exists',
+                 client='client name if stated'),
+    'tds': dict(nature='one of contract_individual_huf, contract_other, contract_unknown_payee, professional, technical_service, '
+                       'rent_plant_machinery, rent_land_building, goods_purchase, amc_manpower, amc_technical, amc_unclear',
+                taxable_value='value excluding GST, in rupees', pan_available='false if the supplier has no valid PAN',
+                purchases_before_inr='goods only: purchases from this supplier earlier in the year',
+                reverse_charge_service='true for a reverse-charge service', client='client name if stated'),
+    'duplicate': dict(invoice_number='first invoice number', other_invoice_number='second invoice number',
+                      client='client name if stated'),
+}
+
+# Who owns what (ported from the MVP role map); used to route questions nothing approved answers.
+ROLES: dict[str, dict] = {
+    'senior_processor': dict(name='Senior Processor', topics=('duplicate', 'exception', 'dup_suspect')),
+    'team_lead': dict(name='Team Lead', topics=('msme', 'month end', 'queue', 'write-off', 'write off', 'policy', 'process'),
+                      default=True),
+    'ap_controller': dict(name='AP Controller', topics=('approval', 'approve', 'payment run', 'payment proposal', 'bank change')),
+    'tax_desk': dict(name='Tax Desk', topics=('tds', 'gst', 'reverse charge', 'rcm', 'gstin', 'e-invoice', 'einvoice', 'irn',
+                                              'itc', 'tax', '194')),
+    'vendor_master_team': dict(name='Vendor Master team', topics=('vendor master', 'supplier record', 'bank detail',
+                                                                   'bank account', 'new supplier', 'new vendor')),
+}
+
+
 def rule(rules: Rules, family: str, key: str, client: str | None = None, as_of=None):
     from ruleledger.capabilities.base import RuleNotFound
     parameter = CONFIG[family]['rules'].get(key)

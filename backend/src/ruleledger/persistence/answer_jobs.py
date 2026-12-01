@@ -118,13 +118,36 @@ def _digest(hit):
     return sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
-def _finish(connection, lease, status, result=None, manifest=None):
+def _finish(connection, lease, status, result=None, manifest=None, not_covered=None):
     _idle(connection)
     return connection.execute("""UPDATE answer_jobs SET status=CASE WHEN %s='queued' AND attempts>=3 THEN 'failed' ELSE %s END,
-        result=%s::jsonb,manifest=%s::jsonb,lease_token=NULL,lease_until=NULL,available_at=clock_timestamp()+interval '10 seconds'
+        result=%s::jsonb,manifest=%s::jsonb,not_covered=CASE WHEN %s='needs_review' THEN %s::jsonb END,
+        lease_token=NULL,lease_until=NULL,available_at=clock_timestamp()+interval '10 seconds'
         WHERE organization_id=%s AND id=%s AND status='running' AND lease_token=%s AND lease_until>clock_timestamp()""",
-        (status,status,json.dumps(result) if result is not None else None,json.dumps(manifest) if manifest is not None else None,
+        (status,status,json.dumps(result,default=str) if result is not None else None,
+         json.dumps(manifest) if manifest is not None else None,status,
+         json.dumps(not_covered,default=str) if not_covered is not None else None,
          lease.organization_id,lease.job_id,lease.token)).rowcount == 1
+
+
+def _catalog(connection, organization_id, workspace_id):
+    """Calculators of the capabilities an owner enabled in this workspace."""
+    from ruleledger.capabilities import REGISTRY, load
+    names = [r[0] for r in connection.execute('SELECT capability FROM workspace_capabilities WHERE organization_id=%s AND workspace_id=%s',
+                                              (organization_id, workspace_id)).fetchall() if r[0] in REGISTRY]
+    modules = {name: load(name) for name in names}
+    catalog = {name: {calc: {'description': m.DESCRIPTIONS[calc], 'inputs': m.INPUTS[calc]} for calc in m.DESCRIPTIONS}
+               for name, m in modules.items()}
+    roles = {key: role for m in modules.values() for key, role in getattr(m, 'ROLES', {}).items()}
+    return catalog, roles
+
+
+def _calculation_readable(connection, organization_id, workspace_id, principal, version_id):
+    from ruleledger.persistence.authorization import evidence_accessible
+    with connection.transaction(), connection.cursor() as cur:
+        cur.execute('SELECT source_id,revision_id,locator FROM version_evidence WHERE organization_id=%s AND workspace_id=%s AND version_id=%s',
+                    (organization_id, workspace_id, version_id))
+        return evidence_accessible(cur, organization_id, principal, cur.fetchall())
 
 
 def process_one(connection, organization_id, **models):
@@ -137,11 +160,34 @@ def process_one(connection, organization_id, **models):
     scope = _scope(organization_id,row)
     def active():
         return _live(connection,lease) is not None and _principal(connection,organization_id,row[0],scope['identity']) == row[1]
+    from ruleledger.domain.answer_card import answered_card, calculation_card, not_covered_card
+    from ruleledger.domain.routing import route_question, route_role
+    from ruleledger.persistence.answer_card import enrich
+    question, principal = row[4], row[1]
+    card_scope = dict(organization_id=organization_id, workspace_id=row[0], principal_id=principal,
+                      as_of=scope['valid_at'], known_at=scope['known_at'])
     try:
-        result,hits = answer_with_manifest(connection,question=row[4],request_active=active,**scope,**models)
+        catalog, roles = _catalog(connection, organization_id, row[0])
+        route = route_question(models['reranker'], question, catalog) if catalog and active() else None
+        if route is not None:
+            from ruleledger.persistence.capabilities import calculate
+            calc = calculate(connection, organization_id=organization_id, workspace_id=row[0], identity=scope['identity'],
+                             capability=route['capability'], calculator=route['calculator'], inputs=route['inputs'],
+                             valid_at=scope['valid_at'], known_at=scope['known_at'])
+            if calc['status'] == 'calculated' and active():
+                versions = [c['version_id'] for c in calc['citations']]
+                card = calculation_card(question=question, as_of=scope['valid_at'], known_at=scope['known_at'],
+                                        calculation=calc, enrichment=enrich(connection, version_ids=versions, **card_scope))
+                return _finish(connection,lease,'answered',{'status':'calculated','card':card},
+                               [{'version_id': v, 'kind': 'calculation'} for v in versions])
+        result,hits = answer_with_manifest(connection,question=question,request_active=active,**scope,**models)
         if result['status'] != 'model_verified' or not active():
-            return _finish(connection,lease,'needs_review')
+            card = not_covered_card(question=question, as_of=scope['valid_at'], route=route_role(roles, question))
+            return _finish(connection,lease,'needs_review',not_covered=card)
         manifest = [{'claim_id': h['claim_id'], 'digest': _digest(h)} for h in hits]
+        cited = [c['version_id'] for s in result['sentences'] for c in s['citations']]
+        result = {**result, 'card': answered_card(question=question, as_of=scope['valid_at'], known_at=scope['known_at'],
+                                                   composition=result, enrichment=enrich(connection, version_ids=cited, **card_scope))}
     except BudgetDenied:
         return _finish(connection,lease,'failed')
     except Exception:
@@ -163,17 +209,23 @@ def get_result(connection, *, organization_id, workspace_id, identity, job_id):
     principal = _principal(connection,organization_id,workspace_id,identity)
     if principal is None:
         return None
-    row = connection.execute('''SELECT workspace_id,principal_id,issuer,subject,question,valid_at,known_at,context,status,result,manifest
+    row = connection.execute('''SELECT workspace_id,principal_id,issuer,subject,question,valid_at,known_at,context,status,result,manifest,not_covered
         FROM answer_jobs WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s AND issuer=%s AND subject=%s AND id=%s''',
         (organization_id,workspace_id,principal,identity.issuer,identity.subject,job_id)).fetchone()
     if row is None:
         return None
+    if row[8] == 'needs_review' and row[11] is not None:
+        return {'status': 'needs_review', 'not_covered': row[11]}  # who to ask; never rule content
     if row[8] != 'answered':
         return {'status': row[8]}
     scope = _scope(organization_id,row)
     if not row[10]:
         return {'status': 'unavailable'}
     for item in row[10]:
+        if item.get('kind') == 'calculation':  # parameters read at a fixed known_at; recheck access only
+            if not _calculation_readable(connection,organization_id,workspace_id,principal,item['version_id']):
+                return {'status': 'unavailable'}
+            continue
         current = read_claim(connection,claim_id=item['claim_id'],**scope)
         if current is None or _digest(current) != item['digest']:
             return {'status': 'unavailable'}
