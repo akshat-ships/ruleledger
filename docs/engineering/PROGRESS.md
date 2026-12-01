@@ -38,3 +38,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Corroboration: a same-value candidate attaches its evidence to the current version instead of publishing a duplicate (ADR-060, migration 0043).
 - Evidence: full suite 234 pass against PostgreSQL (2 skipped); dependency-free run and frontend (13/13) pass.
 - Open: model-judged disagreement for differently worded statements; practice tips as linked claims; HTTP routes and UI for conflicts, findings, proposals and corroboration (M7); retiring facts removed between versions.
+
+## 2026-12-01 — M4a/M4b AP capability and rule lookup (branch `m4/ap-capability`)
+
+- Capability framework and the AP capability: seven calculators ported from the MVP with its boundary tests (18 test groups, no thresholds in code, guard test); per-workspace enablement, owner bindings from parameters to catalog rules, scope- and date-aware rule lookup with access checks and no fallback, calculation log with exact rule versions (ADR-061, migration 0044).
+- Fixed: Markdown document titles kept their leading "#".
+- Verified: every CI job configuration (offline 259 tests, parsers, publication-db with all five database test files, api-contract, frontend) and the staging bootstrap with restricted roles, including a calculation under the governance role. Found and avoided a row-policy boundary on `source_resources` (service roles only see manual uploads) instead of widening it.
+- Open (M4c): question routing and calculator-input extraction, the answer card (rule text, citations with § labels, older versions, as-of, calculation, not-covered route), role routing for escalation.

@@ -41,7 +41,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(out['effective'], ('2023-07-01', 'line:4'))
         self.assertEqual(out['owner'], ('AP Lead', 'line:5'))
         self.assertEqual(out['ref'], ('AP-SOP-04', 'line:6'))
-        self.assertEqual(out['title'], ('# AP Standard Operating Procedure', 'line:1'))
+        self.assertEqual(out['title'], ('AP Standard Operating Procedure', 'line:1'))  # Markdown hashes removed
         self.assertEqual(out['doc_type'][0], 'sop')
 
     @unittest.skipUnless(importlib.util.find_spec('docx'), 'docx dependency not installed')

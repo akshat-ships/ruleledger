@@ -177,7 +177,7 @@ def infer(blocks: tuple[Block, ...], *, media_type: str, origin_uri: str) -> dic
     heading = next((b for b in top if b.kind == 'heading' and not b.locator.startswith('header:')), None)
     title_block = heading or next((b for b in top if b.kind == 'paragraph' and len(b.content) <= 120), None)
     if title_block is not None:
-        meta.put('title', title_block.content, title_block.locator, 0.8 if heading else 0.6)
+        meta.put('title', re.sub(r'^#{1,6}\s+', '', title_block.content), title_block.locator, 0.8 if heading else 0.6)
     title = meta.fields.get('title')
     for text, locator, confidence in ((title.value, title.locator, 0.85) if title else ('', '', 0),
                                       (_file_name(origin_uri), 'origin', 0.6)):
