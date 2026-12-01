@@ -9,3 +9,17 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Evidence: 190 tests pass against PostgreSQL 16 with pgvector (2 skipped); dependency-free run passes.
 - Open: model-assisted comparison, background scan, corroboration attachment, practice tips as linked claims, HTTP routes for conflicts (all M2).
 - Note: local `main` on the founder's laptop was at the bootstrap commit; branches are cut from `origin/main` (82f147f).
+
+## 2026-12-01 — M1a redaction (branch `m1/redaction`)
+
+- Ported MVP redaction with Aadhaar (Verhoeff) and card (Luhn) detection (ADR-055). Enforced at the Bedrock text and embedding adapters; extraction redacts its input and maps quotes back to the exact source, so evidence checks are unchanged. Prompt version `proposal-v2`.
+- Evidence: 7 new tests; full suite 169 pass against PostgreSQL (2 skipped).
+- Open: names/addresses are not detected (pattern redaction is not full DLP); vision inputs need a separate policy.
+
+## 2026-12-01 — M1b communication formats (branch `m1/communication-formats`, stacked on `m1/redaction`)
+
+- HTML, e-mail, WebVTT/SRT transcripts and Teams `chatMessage` exports parse into canonical blocks with citation-grade locators (ADR-056). Admitted through the reviewed binary quarantine with per-format content signatures; migration 0038.
+- Fixed during porting: WebVTT header was counted as cue 1, shifting every transcript citation by one.
+- Evidence: 8 new parser tests, 1 new frontend test (11/11); full suite 179 pass against PostgreSQL (2 skipped).
+- Open: triage of chat/meeting content (M5), live Graph and mailbox connectors (M5), attachment extraction as separate revisions.
+- Merge order: `m1/redaction` → `m1/communication-formats`; `migrate/authority-resolution` is independent (migrations 0037 and 0038 do not overlap).
