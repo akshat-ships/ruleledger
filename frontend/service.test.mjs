@@ -155,3 +155,11 @@ test('bulk limits, binary feature gate and pause between files',async()=>{
   active=true;await batch.submit(service,{authorized:true,shouldContinue:()=>active});
   assert.deepEqual(batch.rows.map(r=>r.status),['submitted','submitted']);
 });
+
+test('communication formats use the reviewed binary path',()=>{
+  const files=['mail.eml','call.vtt','call.srt','chat.json','policy.html'].map(name=>textFile(name,'fixture'));
+  const batch=new UploadBatch(files,{binaryEnabled:true,keyFactory:()=> 'key'});
+  assert.deepEqual(batch.rows.map(r=>[r.type,r.binary,r.status]),[['message/rfc822',true,'pending'],['text/vtt',true,'pending'],
+    ['application/x-subrip',true,'pending'],['application/json',true,'pending'],['text/html',true,'pending']]);
+  assert.equal(new UploadBatch([textFile('mail.eml','x')],{keyFactory:()=> 'key'}).rows[0].status,'invalid');
+});
