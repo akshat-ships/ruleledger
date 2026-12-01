@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 from ruleledger.ai.governance import BudgetDenied
+from ruleledger.ai.redaction import redact
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,8 @@ class BedrockModel:
         if not isinstance(system,str) or not isinstance(document,str) or len(system)>10_000 or len(document) > 50_000:
             raise InferenceRejected('Inference input limit')
         self._before_call()
+        # Provider egress: no caller can send identifiers, even if it skipped its own redaction.
+        system,document=redact(system),redact(document)
         message=dict(system=[{'text':system}],messages=[{'role':'user','content':[{'text':document}]}])
         if self._max_input is not None:
             count=self._client.count_tokens(modelId=self.model_id,input={'converse':message}).get('inputTokens')
