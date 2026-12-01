@@ -46,6 +46,6 @@ Gate A is independent of the production OAuth SDK or AWS account. Gates B–C mu
 
 ## Decision and implementation status
 
-D4: user selected A, deployment-owned integrated broker. Gate A through C.3.2 merged in PRs #69–74 after all CI checks passed. Gate C.4 adds opt-in authenticated consent POST routes, bounded starts, and a selected-collection probe plus activation verifier factory; CI acceptance pending. Public frontend callback, vault lifecycle cleanup, actual policy attestation and deployment wiring remain pending. Actual resource scopes and SDK compatibility require provider acceptance in an approved tenant.
+D4: user selected A, deployment-owned integrated broker. Gates A through C.4 merged in PRs #69–75 after all CI checks passed. Gate D.1 adds the employee consent view and same-origin callback page, exact activation-linked owner request status and expanded connector health; CI acceptance pending. Dedicated owner disconnect/reauthorization actions, vault lifecycle cleanup, actual policy attestation, SSO and deployment wiring remain pending. Actual resource scopes and SDK compatibility require provider acceptance in an approved tenant.
 
 References: [Graph delegated access](https://learn.microsoft.com/graph/auth-v2-user), [MSAL authentication flows](https://learn.microsoft.com/en-us/entra/identity-platform/msal-authentication-flows), [selected permissions](https://learn.microsoft.com/en-us/graph/permissions-selected-overview). Provider permissions and consent decisions must be independently validated before deployment.

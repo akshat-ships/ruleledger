@@ -18,22 +18,27 @@ def request_microsoft_drive(connection, *, organization_id, workspace_id, identi
         cur.execute('''INSERT INTO connector_onboarding_requests (organization_id,workspace_id,id,collection_id,requested_by)
             VALUES (%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,collection_id) DO NOTHING''',
             (organization_id,workspace_id,str(uuid4()),collection_id,owner))
-        cur.execute('''SELECT r.id,d.approved FROM connector_onboarding_requests r LEFT JOIN connector_admin_reviews d
+        cur.execute('''SELECT r.id,d.approved,c.status FROM connector_onboarding_requests r LEFT JOIN connector_admin_reviews d
             ON (d.organization_id,d.workspace_id,d.request_id)=(r.organization_id,r.workspace_id,r.id)
+            LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)
+            LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s AND r.collection_id=%s''',
                     (organization_id,workspace_id,collection_id))
         row=cur.fetchone()
-        return {'request_id':row[0],'status':_status(row[1])}
+        return {'request_id':row[0],'status':row[2] or _status(row[1])}
 
 
 def list_microsoft_requests(connection, *, organization_id, workspace_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _actor(cur, (organization_id,workspace_id), identity, ('owner',))
-        cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,d.reviewed_at,d.approved
+        cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,d.reviewed_at,d.approved,c.id,c.status
             FROM connector_onboarding_requests r LEFT JOIN connector_admin_reviews d
             ON (d.organization_id,d.workspace_id,d.request_id)=(r.organization_id,r.workspace_id,r.id)
+            LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)
+            LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s ORDER BY r.requested_at DESC,r.id LIMIT 100''', (organization_id,workspace_id))
-        return [dict(zip(('request_id','collection_id','requested_by','requested_at','reviewed_at'),row[:-1]),status=_status(row[-1])) for row in cur.fetchall()]
+        return [dict(zip(('request_id','collection_id','requested_by','requested_at','reviewed_at'),row[:5]),
+                     connection_id=row[6],status=row[7] or _status(row[5])) for row in cur.fetchall()]
 
 
 def list_admin_reviews(connection, *, organization_id,workspace_id,identity,admin_subjects,admin_issuer):
