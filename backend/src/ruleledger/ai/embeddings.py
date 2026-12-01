@@ -3,6 +3,7 @@
 import json
 import math
 from typing import Protocol
+from ruleledger.ai.redaction import redact
 
 DIMENSIONS = 1024
 
@@ -51,7 +52,7 @@ class BedrockEmbeddingModel:
             raise ValueError('Embedding input limit')
         self._before_call()
         result=self._client.invoke_model(modelId=self.model_id,contentType='application/json',accept='application/json',
-            body=json.dumps({'inputText':text,'dimensions':DIMENSIONS,'normalize':True}))
+            body=json.dumps({'inputText':redact(text),'dimensions':DIMENSIONS,'normalize':True}))
         stream=result['body']
         try:
             body=stream.read(100_001)
