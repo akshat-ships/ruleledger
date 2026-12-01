@@ -1,11 +1,12 @@
 """Explicit employee-consented MSAL flow, with no public callback or default vault.
 
 The server must bind the expected employee to a verified workspace principal before
-starting a flow. MSAL handles protocol validation and PKCE. The one-shot flow lives
-in the trusted process; a durable callback/session boundary is a later gate.
+starting a flow. MSAL handles protocol validation and PKCE. The one-shot flow can
+be exported to protected storage and resumed by the internal durable coordinator.
 """
 
 from dataclasses import dataclass, field
+import json
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
@@ -36,6 +37,10 @@ class PendingConsent:
     _lock: Lock = field(default_factory=Lock, repr=False)
     _used: bool = field(default=False, repr=False)
 
+    @property
+    def state(self):
+        return self._flow['state']
+
 
 class MicrosoftOAuth:
     def __init__(self, *, registration, client_id, credential_provider, redirect_uri,
@@ -56,17 +61,25 @@ class MicrosoftOAuth:
         if registration.identity_issuer != f'https://login.microsoftonline.com/{registration.tenant_id}/v2.0':
             raise ConnectorRejected('OAuth issuer mismatch')
 
+    @property
+    def registration(self):
+        return self._reg
+
+    def _client_cache(self):
+        client_type,cache_type=self._sdk()
+        cache=cache_type()
+        credential=self._provider()
+        if not credential:
+            raise ValueError()
+        client=client_type(self._client_id,authority=f'https://login.microsoftonline.com/{self._reg.tenant_id}',
+                           client_credential=credential,token_cache=cache)
+        return client,cache
+
     def begin(self, employee):
         if not isinstance(employee, ApprovedEmployee):
             raise ConnectorRejected('Approved employee required')
         try:
-            client_type,cache_type=self._sdk()
-            cache=cache_type()
-            credential=self._provider()
-            if not credential:
-                raise ValueError()
-            client=client_type(self._client_id,authority=f'https://login.microsoftonline.com/{self._reg.tenant_id}',
-                               client_credential=credential,token_cache=cache)
+            client,cache=self._client_cache()
             flow=client.initiate_auth_code_flow(list(SCOPES),redirect_uri=self._redirect)
             url=urlsplit(flow['auth_uri'])
             if (url.scheme,url.netloc,url.path)!=(
@@ -76,6 +89,31 @@ class MicrosoftOAuth:
             return PendingConsent(self._reg,employee,flow['auth_uri'],flow,client,cache,self._clock()+600)
         except Exception:
             raise ConnectorRejected('Unable to start employee consent') from None
+
+    def export_flow(self,pending):
+        """Trusted caller must persist only via protected flow storage."""
+        if not isinstance(pending,PendingConsent) or pending.registration!=self._reg:
+            raise ConnectorRejected('Consent session unavailable')
+        with pending._lock:
+            if pending._used or self._clock()>=pending._deadline:
+                raise ConnectorRejected('Consent session unavailable')
+            pending._used=True
+        return json.dumps({'client':self._client_id,'redirect':self._redirect,'flow':pending._flow})
+
+    def resume(self,employee,serialized,response):
+        """Only call after a durable session was atomically consumed by its owner."""
+        try:
+            data=json.loads(serialized)
+            if data['client']!=self._client_id or data['redirect']!=self._redirect or not isinstance(employee,ApprovedEmployee):
+                raise ValueError()
+            flow=data['flow']
+            if not isinstance(response,dict) or flow.get('state')!=response.get('state'):
+                raise ValueError()
+            client,cache=self._client_cache()
+            pending=PendingConsent(self._reg,employee,flow['auth_uri'],flow,client,cache,self._clock()+60)
+        except Exception:
+            raise ConnectorRejected('Consent session unavailable') from None
+        return self.complete(pending,response)
 
     def complete(self, pending, response):
         """Consume exactly once and store only after SDK-validated identity matches."""

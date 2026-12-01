@@ -47,6 +47,15 @@ class OAuthVaultTests(unittest.TestCase):
             self.oauth.complete(self.oauth.begin(self.employee),{'state':'synthetic-state','code':'synthetic-code'})
         self.store.assert_not_called()
 
+    def test_export_disarms_original_and_resume_rebuilds_sdk_client(self):
+        pending=self.oauth.begin(self.employee)
+        exported=self.oauth.export_flow(pending)
+        response={'state':'synthetic-state','code':'synthetic-code'}
+        with self.assertRaises(ConnectorRejected):
+            self.oauth.complete(pending,response)
+        self.assertEqual(self.oauth.resume(self.employee,exported,response),self.store.return_value)
+        self.store.assert_called_once_with(self.reg,self.employee,'synthetic-cache')
+
     def test_vault_roundtrip_requires_exact_identity_and_version(self):
         client=Mock()
         def create(**kwargs):
@@ -57,6 +66,8 @@ class OAuthVaultTests(unittest.TestCase):
                                   organization_id='org',enabled=True)
         ref=vault.store(self.reg,self.employee,'synthetic-cache')
         self.assertEqual(vault.load(self.reg,self.employee,ref),'synthetic-cache')
+        with self.assertRaises(ConnectorRejected):
+            vault.load_flow(self.reg,self.employee,ref)
         with self.assertRaises(ConnectorRejected):
             vault.load(self.reg,ApprovedEmployee('other',str(uuid4())),ref)
         client.get_secret_value.return_value['VersionId']=str(uuid4())

@@ -244,6 +244,50 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ConnectorRejected):
             record_consent(self.db,receipt,enabled=True)
 
+    def test_durable_microsoft_consent_session_is_identity_bound_and_single_use(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ruleledger.ingestion.connector_contract import ConnectorRejected
+        from ruleledger.ingestion.microsoft_access import ApprovedEmployee
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.connector_onboarding import request_microsoft_drive,decide_admin_review
+        from ruleledger.persistence.microsoft_consent import Registration,register
+        from ruleledger.persistence.microsoft_sessions import ConsentSessions,state_digest
+
+        issuer='https://identity.example'
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true),('a','https://identity.example','reviewer','submitter',true)")
+        scope=dict(organization_id='a',workspace_id='admissions')
+        request=request_microsoft_drive(self.db,**scope,identity=IdentityReference(issuer,'owner'),collection_id='session-drive',authorized=True)
+        reg=Registration(**scope,request_id=request['request_id'],registration_id=str(uuid4()),collection_id='session-drive',tenant_id=str(uuid4()),identity_issuer=issuer)
+        decide_admin_review(self.db,**scope,identity=IdentityReference(issuer,'reviewer'),admin_subjects=('reviewer',),admin_issuer=issuer,request_id=reg.request_id,approved=True,consent_verified=True,collection_verified=True,identity_mapping_verified=True)
+        register(self.db,reg,enabled=True)
+        employee=ApprovedEmployee('staff',str(uuid4()))
+        principal=IdentityReference(issuer,'staff')
+        oauth=Mock(registration=reg)
+        oauth.begin.return_value=SimpleNamespace(state='synthetic-state',authorization_url='https://example.test/authorize')
+        oauth.export_flow.return_value='synthetic-protected-flow'
+        oauth.resume.return_value=str(uuid4())
+        vault=Mock()
+        vault.store_flow.return_value=str(uuid4())
+        vault.load_flow.return_value='synthetic-protected-flow'
+        sessions=ConsentSessions(registration=reg,oauth=oauth,vault=vault,consent_seconds=600,enabled=True)
+        result=sessions.begin(self.db,employee=employee,identity=principal)
+        row=self.db.execute('SELECT state_digest,flow_ref::text,consumed_at FROM microsoft_consent_sessions').fetchone()
+        self.assertEqual(row,(state_digest('synthetic-state'),vault.store_flow.return_value,None))
+        response={'state':'synthetic-state','code':'synthetic-code'}
+        with self.assertRaises(ConnectorRejected):
+            sessions.complete(self.db,session_id=result['session_id'],identity=IdentityReference(issuer,'owner'),response=response)
+        with self.assertRaises(ConnectorRejected):
+            sessions.complete(self.db,session_id=result['session_id'],identity=principal,response=dict(response,state='wrong'))
+        oauth.resume.assert_not_called()
+        # Simulate new process instance using the persisted state reference.
+        resumed=ConsentSessions(registration=reg,oauth=oauth,vault=vault,consent_seconds=600,enabled=True)
+        self.assertEqual(resumed.complete(self.db,session_id=result['session_id'],identity=principal,response=response),{'status':'consent_recorded'})
+        self.assertEqual(self.db.execute('SELECT credential_ref::text FROM microsoft_employee_consents').fetchone(),(oauth.resume.return_value,))
+        with self.assertRaises(ConnectorRejected):
+            resumed.complete(self.db,session_id=result['session_id'],identity=principal,response=response)
+        oauth.resume.assert_called_once_with(employee,'synthetic-protected-flow',response)
+
     def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
         from unittest.mock import patch
         from ruleledger.persistence.authorization import IdentityReference
