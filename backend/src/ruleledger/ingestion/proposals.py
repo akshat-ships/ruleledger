@@ -6,7 +6,7 @@ from uuid import uuid4
 from ruleledger.domain.temporal import Interval
 from ruleledger.domain.values import InvalidTypedValue, validate_typed_value
 from ruleledger.ingestion.blocks import Block
-from ruleledger.ingestion.extraction import PROMPT_VERSION, ExtractionRejected, extract_proposals, model_input
+from ruleledger.ingestion.extraction import PROMPT_VERSION, ExtractionRejected, extract_with_report, model_input
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.publication import _jsonb
 
@@ -50,23 +50,25 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
         existing = cur.fetchone()
         if existing:
             return existing[0]
-    proposals = extract_proposals(model,blocks)
+    extracted = extract_with_report(model,blocks)
+    proposals = extracted.proposals
     with connection.transaction(),connection.cursor() as cur:
         if not request_active(cur):
             raise ExtractionRejected('Extraction request unavailable')
         if _blocks(cur,scope,source_id,revision_id,actor_id)!=blocks:
             raise ExtractionRejected('Evidence changed; retry extraction')
         run_id = str(uuid4())
-        cur.execute("""INSERT INTO extraction_runs (organization_id,workspace_id,source_id,revision_id,model_id,prompt_version,input_digest,id)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",(*key,run_id))
+        cur.execute("""INSERT INTO extraction_runs (organization_id,workspace_id,source_id,revision_id,model_id,prompt_version,input_digest,id,rejected_items)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",(*key,run_id,extracted.rejected))
         if cur.fetchone() is None:
             cur.execute("""SELECT id FROM extraction_runs WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
                 AND model_id=%s AND prompt_version=%s AND input_digest=%s""",key)
             return cur.fetchone()[0]
         for proposal in proposals:
-            cur.execute("""INSERT INTO extraction_proposals (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,quote,effective_date_hint)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,str(uuid4()),run_id,source_id,revision_id,
-                proposal.locator,proposal.kind,proposal.statement,proposal.quote,proposal.effective_date_hint))
+            cur.execute("""INSERT INTO extraction_proposals (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,quote,
+                effective_date_hint,typed_value,scope_hint,parameter) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,str(uuid4()),run_id,source_id,revision_id,
+                proposal.locator,proposal.kind,proposal.statement,proposal.quote,proposal.effective_date_hint,
+                _jsonb(proposal.typed_value),_jsonb(dict(proposal.scope)),proposal.parameter))
         return run_id
 
 
@@ -90,12 +92,14 @@ def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owne
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         _membership(cur,scope,owner_id,owner=True)
-        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id,kind FROM extraction_proposals
+        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id,kind,typed_value FROM extraction_proposals
             WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR UPDATE""",(*scope,proposal_id))
         row = cur.fetchone()
         if row is None or row[4] is not None or not evidence_accessible(cur,scope[0],owner_id,[row[:3]]):
             raise ExtractionRejected('Proposal unavailable')
-        source_id,revision_id,locator,quote,_,proposed_kind = row
+        source_id,revision_id,locator,quote,_,proposed_kind,proposed_value = row
+        if typed_value is None and proposed_value is not None:  # the owner may confirm or override the model's value
+            typed_value = validate_typed_value(proposed_value)
         kind = kind or (proposed_kind if proposed_kind in CANDIDATE_KINDS else 'rule')
         cur.execute("""SELECT content FROM canonical_blocks WHERE organization_id=%s AND source_id=%s AND revision_id=%s AND locator=%s FOR SHARE""",(scope[0],source_id,revision_id,locator))
         content = cur.fetchone()

@@ -91,6 +91,35 @@ def decide_candidate(connection, *, organization_id,workspace_id,identity,candid
         return publication
 
 
+def corroborate_candidate(connection, *, organization_id,workspace_id,identity,candidate_id,decision_digest,version_id,rationale):
+    """Attach the candidate's evidence to a current version that states the same rule.
+
+    Allowed only when the reviewed recommendation is `corroborate` and `version_id` is one of
+    the overlapping versions of the same claim the reviewer saw. The version's statement,
+    validity and approval do not change; the decision and its digest are recorded.
+    """
+    _reason(rationale)
+    scope=(organization_id,workspace_id)
+    with connection.transaction(),connection.cursor() as cur:
+        actor,preview,digest=_preview(connection,cur,scope,identity,candidate_id)
+        if digest!=decision_digest:
+            raise PublicationRejected('Review changed; inspect again')
+        recommendation=preview['recommendation']
+        current={a['version_id'] for a in recommendation['assessments'] if a['status']=='current'}
+        if recommendation['action']!='corroborate' or version_id not in current or version_id not in {o['version_id'] for o in preview['overlaps']}:
+            raise PublicationRejected('Corroboration not supported by the review')
+        cur.execute("""SELECT 1 FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND id=%s AND claim_id=%s
+            AND retracted_at IS NULL FOR SHARE""",(*scope,version_id,preview['candidate'][0]))
+        if cur.fetchone() is None:
+            raise PublicationRejected('Version is no longer current')
+        cur.executemany("""INSERT INTO version_evidence (organization_id,workspace_id,version_id,source_id,revision_id,locator)
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",[(*scope,version_id,*item) for item in preview['evidence']])
+        cur.execute("""UPDATE candidate_reviews SET status='corroborated',corroborated_version_id=%s
+            WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s""",(version_id,*scope,candidate_id))
+        _event(cur,scope,candidate_id,actor,actor,'corroborated',rationale,digest)
+        return version_id
+
+
 def list_pending(connection, *, organization_id,workspace_id,identity):
     """Only assigned task IDs; statements and questions require separate previews."""
     scope=(organization_id,workspace_id)

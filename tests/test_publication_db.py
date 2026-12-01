@@ -1239,7 +1239,9 @@ class PublicationTests(unittest.TestCase):
         self._register_ingestion()
         process_one(self.db,'a')
         model = FixtureModel([dict(kind='rule',statement='Deadline is November 30.',locator='line:3',
-                                  quote='Deadline is November 30.',effective_date_hint=None)])
+                                  quote='Deadline is November 30.',effective_date_hint=None,parameter='application deadline',
+                                  typed_value={'type':'date','text':'November 30'},scope={'Programme':'MBA'}),
+                              dict(kind='rule',statement='Invented',locator='line:3',quote='Not in the source',effective_date_hint=None)])
         args = dict(organization_id='a',workspace_id='admissions',source_id='new-policy',revision_id='rev-1',actor_id='owner',model=model)
         with self.assertRaises(ExtractionRejected):
             extract_revision(self.db,**args)
@@ -1250,11 +1252,16 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(model.calls,1)
         proposal = self.db.execute('SELECT id,effective_date_hint FROM extraction_proposals').fetchone()
         self.assertIsNone(proposal[1])
+        self.assertEqual(self.db.execute('SELECT typed_value,scope_hint,parameter FROM extraction_proposals').fetchone(),
+                         ({'type':'date','text':'November 30'},{'programme':'MBA'},'application deadline'))
+        self.assertEqual(self.db.execute('SELECT rejected_items FROM extraction_runs').fetchone(),(1,))  # invented quote dropped
         self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
         claim_id = register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',
             topic='Admissions',label='Deadline',applicability={})
         candidate = stage_candidate(self.db,organization_id='a',workspace_id='admissions',proposal_id=proposal[0],
             owner_id='owner',claim_id=claim_id,confirmed_statement='Deadline is November 30.',valid_from=datetime(2026,11,1,tzinfo=UTC))
+        self.assertEqual(self.db.execute('SELECT typed_value FROM candidates WHERE id=%s',(candidate,)).fetchone(),
+                         ({'type':'date','text':'November 30'},))  # model value carried, owner may override
         with self.assertRaises(PublicationRejected):
             self._publish(candidate,reviewer_id='owner')
         publication = self._publish(candidate,reviewer_id='submitter')
