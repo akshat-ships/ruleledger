@@ -86,7 +86,8 @@ def _roles(conn):
     # Synthetic worker only. Provision its org fence for tables previously used only by trusted tests.
     worker_tables=('source_resources','source_revisions','workspace_sources','revision_payloads','ingestion_jobs','canonical_blocks',
         'extraction_runs','extraction_proposals','extraction_jobs','connector_connections','connector_resources','connector_changes','connector_schedules',
-        'revision_access_grants','inference_budgets','inference_usage','answer_jobs','claim_embeddings')
+        'revision_access_grants','inference_budgets','inference_usage','answer_jobs','claim_embeddings',
+        'revision_metadata','source_version_proposals')
     grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies'})))
     # Connector grant persistence needs consent metadata, never credential references.
     grant(worker,'SELECT',('connector_activations',),('organization_id','connection_id','broker_registration_id'))
