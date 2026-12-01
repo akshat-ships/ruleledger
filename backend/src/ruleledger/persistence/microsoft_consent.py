@@ -134,7 +134,7 @@ def record_consent(connection, receipt, *, enabled=False):
             (organization_id,registration_id,subject,object_id,credential_ref,expires_at)
             VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,registration_id,subject)
             DO UPDATE SET credential_ref=EXCLUDED.credential_ref,expires_at=EXCLUDED.expires_at,
-            generation=microsoft_employee_consents.generation+1''',
+            generation=microsoft_employee_consents.generation+1,renewal_token=NULL,renewal_until=NULL''',
             (reg.organization_id,reg.registration_id,employee.subject,employee.object_id,
              receipt.credential_ref,receipt.expires_at))
 
@@ -145,7 +145,8 @@ def revoke_consent(connection, registration, subject, *, enabled=False):
     reg = registration
     with connection.transaction(), connection.cursor() as cur:
         _lock_registration(cur, reg)
-        cur.execute('''UPDATE microsoft_employee_consents SET revoked_at=clock_timestamp(),generation=generation+1
+        cur.execute('''UPDATE microsoft_employee_consents SET revoked_at=clock_timestamp(),generation=generation+1,
+            renewal_token=NULL,renewal_until=NULL
             WHERE organization_id=%s AND registration_id=%s AND subject=%s AND revoked_at IS NULL
             RETURNING subject''', (reg.organization_id,reg.registration_id,subject))
         if not cur.fetchone():
@@ -162,18 +163,8 @@ def revoke_consent(connection, registration, subject, *, enabled=False):
         return True
 
 
-class ConsentBroker:
-    """DelegatedBroker adapter over current consent and an injected trusted vault reader."""
-    def __init__(self, *, registration, connection_factory, read_credential, enabled=False):
-        if enabled is not True or not isinstance(registration, Registration) or not callable(connection_factory) or not callable(read_credential):
-            raise ConnectorRejected('Consent broker disabled')
-        self._registration, self._connect, self._read = registration, connection_factory, read_credential
-
-    def _current(self, employee):
-        reg = self._registration
-        with self._connect() as connection:
-            _idle(connection)
-            return connection.execute('''SELECT e.credential_ref::text,e.generation FROM microsoft_employee_consents e
+def current_consent(connection,reg,employee):
+    return connection.execute('''SELECT e.credential_ref::text,e.generation FROM microsoft_employee_consents e
                 JOIN microsoft_broker_registrations b ON (b.organization_id,b.registration_id)=(e.organization_id,e.registration_id)
                 JOIN identity_bindings i ON (i.organization_id,i.issuer,i.subject)=(b.organization_id,b.identity_issuer,e.subject)
                 JOIN principals p ON (p.organization_id,p.id)=(i.organization_id,i.principal_id)
@@ -188,6 +179,19 @@ class ConsentBroker:
                     AND (a.broker_registration_id<>b.registration_id OR c.status NOT IN ('active','degraded')))''',
                 (*_scope(reg),reg.registration_id,reg.collection_id,reg.tenant_id,reg.identity_issuer,
                  employee.subject,employee.object_id)).fetchone()
+
+
+class ConsentBroker:
+    """DelegatedBroker adapter over current consent and an injected trusted vault reader."""
+    def __init__(self, *, registration, connection_factory, read_credential, enabled=False):
+        if enabled is not True or not isinstance(registration, Registration) or not callable(connection_factory) or not callable(read_credential):
+            raise ConnectorRejected('Consent broker disabled')
+        self._registration, self._connect, self._read = registration, connection_factory, read_credential
+
+    def _current(self, employee):
+        with self._connect() as connection:
+            _idle(connection)
+            return current_consent(connection,self._registration,employee)
 
     def credential(self, employee):
         if not isinstance(employee, ApprovedEmployee):

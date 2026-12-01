@@ -56,6 +56,20 @@ class OAuthVaultTests(unittest.TestCase):
         self.assertEqual(self.oauth.resume(self.employee,exported,response),self.store.return_value)
         self.store.assert_called_once_with(self.reg,self.employee,'synthetic-cache')
 
+    def test_renewal_uses_only_exact_account_and_reports_cache_change(self):
+        account={'realm':self.reg.tenant_id,'local_account_id':self.employee.object_id}
+        self.client.get_accounts.return_value=[account]
+        self.client.acquire_token_silent_with_error.return_value={'access_token':'synthetic-token'}
+        self.cache.has_state_changed=True
+        result=self.oauth.renew(self.employee,'prior-synthetic-cache')
+        self.assertEqual(result.credential.subject,self.employee.subject)
+        self.assertEqual(result.changed_cache,'synthetic-cache')
+        self.client.acquire_token_silent_with_error.assert_called_once_with(list(SCOPES),account=account)
+        self.client.get_accounts.return_value=[dict(account,realm=str(uuid4()))]
+        with self.assertRaises(ConnectorRejected):
+            self.oauth.renew(self.employee,'prior-synthetic-cache')
+        self.client.acquire_token_silent_with_error.assert_called_once()
+
     def test_vault_roundtrip_requires_exact_identity_and_version(self):
         client=Mock()
         def create(**kwargs):
@@ -80,4 +94,7 @@ class OAuthVaultTests(unittest.TestCase):
         app,cache=_sdk()
         self.assertTrue(callable(app.initiate_auth_code_flow))
         self.assertTrue(callable(app.acquire_token_by_auth_code_flow))
+        self.assertTrue(callable(app.acquire_token_silent_with_error))
+        self.assertTrue(callable(app.get_accounts))
         self.assertTrue(callable(cache().serialize))
+        self.assertTrue(callable(cache().deserialize))

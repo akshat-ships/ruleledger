@@ -14,6 +14,7 @@ from uuid import UUID
 
 from ruleledger.ingestion.connector_contract import ConnectorRejected
 from ruleledger.ingestion.microsoft_access import ApprovedEmployee
+from ruleledger.ingestion.microsoft_access import DelegatedCredential
 from ruleledger.persistence.microsoft_consent import Registration
 
 
@@ -40,6 +41,12 @@ class PendingConsent:
     @property
     def state(self):
         return self._flow['state']
+
+
+@dataclass(frozen=True,slots=True)
+class RenewedCache:
+    credential: DelegatedCredential = field(repr=False)
+    changed_cache: str | None = field(default=None,repr=False)
 
 
 class MicrosoftOAuth:
@@ -139,3 +146,24 @@ class MicrosoftOAuth:
             return str(UUID(self._store(self._reg,pending.employee,serialized)))
         except Exception:
             raise ConnectorRejected('Employee consent verification unavailable') from None
+
+    def renew(self,employee,serialized_cache):
+        """Use MSAL's account-bound cache API; never parse or expose refresh material."""
+        if not isinstance(employee,ApprovedEmployee) or not isinstance(serialized_cache,str) or not 0<len(serialized_cache.encode())<=60_000:
+            raise ConnectorRejected('Credential renewal unavailable')
+        try:
+            client,cache=self._client_cache()
+            cache.deserialize(serialized_cache)
+            accounts=client.get_accounts()
+            if len(accounts)!=1 or (accounts[0].get('realm'),accounts[0].get('local_account_id'))!=(self._reg.tenant_id,employee.object_id):
+                raise ValueError()
+            result=client.acquire_token_silent_with_error(list(SCOPES),account=accounts[0])
+            token=result.get('access_token') if isinstance(result,dict) and not result.get('error') else None
+            if not isinstance(token,str) or not token or len(token)>16384:
+                raise ValueError()
+            changed=cache.serialize() if cache.has_state_changed else None
+            if changed is not None and (not isinstance(changed,str) or not 0<len(changed.encode())<=60_000):
+                raise ValueError()
+            return RenewedCache(DelegatedCredential(self._reg.tenant_id,employee.object_id,employee.subject,token),changed)
+        except Exception:
+            raise ConnectorRejected('Credential renewal unavailable; interactive consent may be required') from None

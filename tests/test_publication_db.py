@@ -288,6 +288,29 @@ class PublicationTests(unittest.TestCase):
             resumed.complete(self.db,session_id=result['session_id'],identity=principal,response=response)
         oauth.resume.assert_called_once_with(employee,'synthetic-protected-flow',response)
 
+        from contextlib import nullcontext
+        from ruleledger.ingestion.microsoft_access import DelegatedCredential
+        from ruleledger.ingestion.microsoft_oauth import RenewedCache
+        from ruleledger.persistence.microsoft_consent import revoke_consent
+        from ruleledger.persistence.microsoft_renewal import RenewingConsentBroker
+        before=self.db.execute('SELECT expires_at FROM microsoft_employee_consents').fetchone()[0]
+        token=DelegatedCredential(reg.tenant_id,employee.object_id,employee.subject,'synthetic-token')
+        vault.load.return_value='synthetic-cache'
+        vault.store.return_value=str(uuid4())
+        oauth.renew.return_value=RenewedCache(token,'rotated-cache')
+        broker=RenewingConsentBroker(registration=reg,connection_factory=lambda:nullcontext(self.db),oauth=oauth,vault=vault,enabled=True)
+        self.assertEqual(broker.credential(employee),token)
+        self.assertEqual(self.db.execute('SELECT credential_ref::text,generation,expires_at,renewal_token FROM microsoft_employee_consents').fetchone(),
+                         (vault.store.return_value,1,before,None))
+        # A concurrent withdrawal must beat refresh even after the SDK returns.
+        def revoke_during_refresh(*args):
+            revoke_consent(self.db,reg,employee.subject,enabled=True)
+            return RenewedCache(token,'new-cache')
+        oauth.renew.side_effect=revoke_during_refresh
+        vault.store.return_value=str(uuid4())
+        self.assertIsNone(broker.credential(employee))
+        self.assertNotEqual(self.db.execute('SELECT credential_ref::text FROM microsoft_employee_consents').fetchone()[0],vault.store.return_value)
+
     def test_quarantine_submission_is_idempotent_bounded_and_not_ingested(self):
         from unittest.mock import patch
         from ruleledger.persistence.authorization import IdentityReference
