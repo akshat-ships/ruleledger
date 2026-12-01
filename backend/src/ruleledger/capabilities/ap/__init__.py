@@ -97,6 +97,10 @@ INPUTS: dict[str, dict[str, str]] = {
                       client='client name if stated'),
 }
 
+# Topics whose changes default to high risk (an owner's explicit risk setting overrides this).
+HIGH_RISK_TERMS = ('bank', 'payment term', 'payment terms', 'tds', 'gst', 'tax', 'vendor master', 'supplier master',
+                   'write-off', 'write off')
+
 # Who owns what (ported from the MVP role map); used to route questions nothing approved answers.
 ROLES: dict[str, dict] = {
     'senior_processor': dict(name='Senior Processor', topics=('duplicate', 'exception', 'dup_suspect')),
