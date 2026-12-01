@@ -59,3 +59,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Rollout choice: workspaces with no topic owners keep today's behaviour for normal-risk changes, so existing flows do not change until owners configure the policy.
 - Verified: every CI job configuration (offline 271 tests, parsers, publication-db six files, api-contract, frontend) and the restricted staging governance role (non-owner assignment refused; topic owner approves).
 - Open in M3: entities and aliases (vendors, clients, materials), schema suggestions as catalog proposals, review SLAs/reassignment/audit export.
+
+## 2026-12-01 — M3b entities and aliases (branch `m3/entities`, includes M3a)
+
+- Owner-managed clients, vendors, materials and cost centres with aliases, suffix-insensitive names, duplicate suggestions (never automatic merges), merge and alias removal with history (ADR-064, migration 0047).
+- Canonical client names in catalog scopes and rule lookup: aliases reach the client rule; with clients defined, an unknown client is reported instead of silently using the general rule.
+- Fixed during the work: similarity missed abbreviations ("Infra" vs "Infrastructure").
+- Verified: every CI job configuration (offline 274 tests, parsers, publication-db six files, api-contract, frontend) and restricted staging roles (alias resolution under the governance role; unknown client becomes not-covered under the worker role).
+- Open in M3: schema suggestions as catalog proposals; review SLAs, reassignment and audit export.

@@ -26,6 +26,7 @@ from ruleledger.domain.intelligence import normalize_label
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.ingestion.structure import citation_label
 from ruleledger.persistence.authorization import evidence_accessible
+from ruleledger.persistence.entities import UnknownClient, resolve_client
 
 NUMERIC = frozenset({'percentage', 'money', 'days', 'number'})
 
@@ -126,6 +127,10 @@ class DatabaseRules:
         if binding is None:
             raise RuleNotFound(f'{parameter} is not bound to a rule in this workspace')
         instant = _instant(as_of) if as_of is not None else self.valid_at
+        try:
+            client = resolve_client(cur, self.scope, client)  # "NW" or "Northwind Pvt Ltd" -> the canonical client
+        except UnknownClient as exc:
+            raise RuleNotFound(str(exc)) from exc
         scopes = ([json.dumps({'client': client}, separators=(',', ':'))] if client else []) + ['{}']
         for scope_key in scopes:
             cur.execute("""SELECT v.id,v.claim_id,v.statement,v.typed_value,v.valid_from,v.valid_to,c.applicability
