@@ -10,6 +10,7 @@ import json
 from zipfile import ZipFile, BadZipFile
 
 from ruleledger.ingestion.blocks import Block, MAX_BLOCKS, MAX_PAYLOAD, ParseReviewRequired, parse_text
+from ruleledger.ingestion.communications import PARSERS as COMMUNICATION_PARSERS
 
 DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -132,7 +133,7 @@ def parse_document(payload: bytes, media_type: str) -> tuple[Block,...]:
         raise ParseReviewRequired('payload_size')
     if media_type in ('text/plain','text/markdown'):
         return parse_text(payload,media_type)
-    parsers = {DOCX:_docx,XLSX:_xlsx,PPTX:_pptx,'application/pdf':_pdf,'text/csv':_csv}
+    parsers = {DOCX:_docx,XLSX:_xlsx,PPTX:_pptx,'application/pdf':_pdf,'text/csv':_csv,**COMMUNICATION_PARSERS}
     parser = parsers.get(media_type)
     if parser is None:
         raise ParseReviewRequired('unsupported_format')

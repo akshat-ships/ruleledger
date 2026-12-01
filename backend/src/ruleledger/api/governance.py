@@ -294,7 +294,8 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             media,payload=invoke(download_review_original,workspace_id,identity,upload_id=upload_id,receipt_id=receipt_id,object_store=quarantine_object_store)
             suffix={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx',
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx',
-                'application/vnd.openxmlformats-officedocument.presentationml.presentation':'pptx'}[media]
+                'application/vnd.openxmlformats-officedocument.presentationml.presentation':'pptx','text/html':'html',
+                'message/rfc822':'eml','text/vtt':'vtt','application/x-subrip':'srt','application/json':'json'}[media]
             return Response(payload,media_type='application/octet-stream',headers={'Content-Disposition':f'attachment; filename="review-original.{suffix}"',
                 'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Content-Security-Policy':'sandbox'})
 
