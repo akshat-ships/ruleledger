@@ -1,0 +1,11 @@
+# ADR-054 — Authority resolution ported from the MVP
+
+Ports the legacy MVP's evaluated authority resolution (`app/graph/resolve.py`, `app/graph/compare.py` and their tests) into Ruleledger as `domain/authority.py` and `domain/values.py`, adapted to timezone-aware half-open validity and applicability scope keys. The MVP's (subject, attribute, client) group maps onto Ruleledger's catalog identity (topic, label, scope → claim).
+
+Migration 0037 is additive: candidates and claim versions gain a knowledge `kind` (rule, procedure, definition, practice; default rule) and an optional owner-confirmed `typed_value`; `source_authority` gains an owner-approved `status` (current, superseded, draft; default current); `knowledge_conflicts` records conflicts with a decision trail under the same organization row-security fence as 0018.
+
+Rules, unchanged from the MVP: lower rank wins among current sources (authority beats recency); a scoped exception overrides the general rule only for its scope; practice never overrides a rule and a contradiction opens a `practice_vs_rule` conflict; with no current source a statement is pending. Added: a source without an owner-approved rank is never current, so chat, meeting or unknown sources cannot win automatically.
+
+The reviewer preview (`inspect_candidate_conflicts`) now includes a deterministic recommendation (publish, replace, corroborate, reject, practice_tip, owner_decision) bound into the decision digest. It is advice: publication still requires the independent reviewer's decision, and the decision closes the conflicts it saw. Kind and typed value are part of the approval digest, and split intervals of a replaced version keep their original kind and value. Only the candidate's claim and the general claim for the same label are compared (never the whole knowledge base), and inaccessible evidence prevents comparison.
+
+Not yet included: model-assisted comparison for differently worded values (deterministic `unknown` is treated as corroboration from a current source, as in the MVP), a background scan across all published claims (MVP `conflicts.scan`), attaching corroborating evidence to an existing version, publishing practice tips as linked claims, and an HTTP surface for conflicts. These are listed in the complete product plan.
