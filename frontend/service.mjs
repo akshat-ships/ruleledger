@@ -28,6 +28,9 @@ export class ApiService {
   requestMicrosoft(body) { return this.request('/governance/microsoft-onboarding','POST',body); }
   microsoftAdminReviews() { return this.request('/governance/microsoft-admin-reviews'); }
   decideMicrosoftAdmin(id,body) { return this.request(`/governance/microsoft-admin-reviews/${encodeURIComponent(id)}`,'POST',body); }
+  beginMicrosoftConsent(id) { return this.request(`/microsoft-consent/${encodeURIComponent(id)}/sessions`,'POST'); }
+  microsoftConsentAvailability(id) { return this.request(`/microsoft-consent/${encodeURIComponent(id)}/availability`); }
+  completeMicrosoftConsent(id,session,body) { return this.request(`/microsoft-consent/${encodeURIComponent(id)}/sessions/${encodeURIComponent(session)}/complete`,'POST',body); }
   sources(offset=0) { return this.request(`/governance/source-revisions?offset=${offset}`); }
   uploads() { return this.request('/governance/uploads'); }
   uploadReservations() { return this.request('/governance/upload-reservations'); }

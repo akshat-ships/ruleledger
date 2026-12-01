@@ -41,6 +41,16 @@ def consent_router(settings,verified_identity,resolve_binding):
             raise ConnectorRejected('Consent unavailable')
         return result
 
+    @router.get('/availability')
+    def availability(workspace_id:str,request_id:UUID,identity=Depends(verified_identity)):
+        try:
+            binding(workspace_id,request_id,identity)
+            return {'available':True}
+        except (ConnectorRejected,PublicationRejected):
+            raise HTTPException(404,'Consent unavailable') from None
+        except Exception:
+            raise HTTPException(503,'Consent service unavailable') from None
+
     @router.post('/sessions',status_code=201)
     def begin(workspace_id:str,request_id:UUID,identity=Depends(verified_identity)):
         try:

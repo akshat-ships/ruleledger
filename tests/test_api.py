@@ -71,6 +71,7 @@ class ApiTests(unittest.TestCase):
         client=TestClient(create_app(self.settings,microsoft_consent_binding=resolver))
         self.assertEqual(client.post(path).status_code,401)
         resolver.assert_not_called()
+        self.assertEqual(client.get(path.replace('/sessions','/availability'),headers=headers).json(),{'available':True})
         self.assertEqual(client.post(path.replace('admissions','finance'),headers=headers).status_code,404)
         coordinator.begin.assert_not_called()
         begin=client.post(path,headers=headers)

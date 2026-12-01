@@ -165,6 +165,10 @@ class PublicationTests(unittest.TestCase):
         self.db.execute("UPDATE workspace_memberships SET active=true WHERE organization_id='a' AND workspace_id='admissions' AND principal_id='submitter'")
         check_empty()
         cid=activate(self.db,**args,verify=verify)
+        from ruleledger.persistence.connector_onboarding import list_microsoft_requests
+        listing=list_microsoft_requests(self.db,**scope,identity=owner)
+        self.assertEqual((listing[0]['connection_id'],listing[0]['status']),(cid,'active'))
+        self.assertEqual(request_microsoft_drive(self.db,**scope,identity=owner,collection_id=collection,authorized=True)['status'],'active')
         self.assertEqual(cid,activate(self.db,**args,verify=verify))
         for table in ('connector_connections','connector_schedules','connector_activations'):
             self.assertEqual(self.db.execute('SELECT count(*) FROM '+table).fetchone()[0],1)
@@ -172,6 +176,7 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ConnectorRejected):
             activate(self.db,**args,verify=lambda *a: replace(proof,tenant_id=str(uuid4())))
         disconnect(self.db,**scope,identity=owner,connection_id=cid)
+        self.assertEqual(list_microsoft_requests(self.db,**scope,identity=owner)[0]['status'],'disconnected')
         with self.assertRaises(ConnectorRejected):
             activate(self.db,**args,verify=verify)
 
