@@ -27,6 +27,15 @@ def _principal(cur,reg,employee,identity):
     return _actor(cur,(reg.organization_id,reg.workspace_id),identity,('owner','reviewer','employee'))
 
 
+def _start_budget(cur,reg,principal):
+    # Request row is already locked by _principal; concurrent final inserts serialize.
+    cur.execute('''SELECT count(*) FROM microsoft_consent_sessions WHERE organization_id=%s
+        AND registration_id=%s AND principal_id=%s AND expires_at>clock_timestamp()''',
+        (reg.organization_id,reg.registration_id,principal))
+    if cur.fetchone()[0]>=3:
+        raise ConnectorRejected('Consent start limit reached')
+
+
 class ConsentSessions:
     """Trusted coordinator; authenticated employee and approved object mapping are server-owned."""
     def __init__(self,*,registration,oauth,vault,consent_seconds,enabled=False):
@@ -36,11 +45,16 @@ class ConsentSessions:
             raise ConnectorRejected('Consent sessions disabled')
         self._reg,self._oauth,self._vault,self._seconds=registration,oauth,vault,consent_seconds
 
+    @property
+    def registration(self):
+        return self._reg
+
     def begin(self,connection,*,employee,identity):
         _idle(connection)
         reg=self._reg
         with connection.transaction(),connection.cursor() as cur:
             principal=_principal(cur,reg,employee,identity)
+            _start_budget(cur,reg,principal)
             cur.execute('SELECT clock_timestamp()')
             expires=cur.fetchone()[0]+timedelta(minutes=10)
         pending=self._oauth.begin(employee)
@@ -52,6 +66,7 @@ class ConsentSessions:
         with connection.transaction(),connection.cursor() as cur:
             if _principal(cur,reg,employee,identity)!=principal:
                 raise ConnectorRejected('Consent identity changed')
+            _start_budget(cur,reg,principal)
             cur.execute('''INSERT INTO microsoft_consent_sessions
                 (organization_id,registration_id,session_id,subject,principal_id,object_id,state_digest,flow_ref,expires_at)
                 SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s WHERE %s>clock_timestamp() RETURNING session_id''',
@@ -60,7 +75,7 @@ class ConsentSessions:
                 raise ConnectorRejected('Consent session expired')
         return {'session_id':session_id,'authorization_url':pending.authorization_url}
 
-    def complete(self,connection,*,session_id,identity,response):
+    def complete(self,connection,*,session_id,identity,response,expected_employee=None):
         _idle(connection)
         reg=self._reg
         session_id=_uuid(session_id)
@@ -80,6 +95,8 @@ class ConsentSessions:
                 raise ConnectorRejected('Consent session unavailable')
         # Consumed before any remote action: failure requires a new interactive consent flow.
         employee=ApprovedEmployee(identity.subject,row[0])
+        if expected_employee is not None and employee!=expected_employee:
+            raise ConnectorRejected('Consent identity changed')
         serialized=self._vault.load_flow(reg,employee,row[1])
         ref=self._oauth.resume(employee,serialized,response)
         with connection.transaction(),connection.cursor() as cur:

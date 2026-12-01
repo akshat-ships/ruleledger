@@ -37,7 +37,8 @@ class AnswerQuery(ClaimQuery):
 
 
 def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection,
-               governance_connection_factory=governance_connection,release_object_store=None,quarantine_object_store=None):
+               governance_connection_factory=governance_connection,release_object_store=None,quarantine_object_store=None,
+               microsoft_consent_binding=None):
     settings = settings or Settings.from_environment()
     if settings.release_database_url and settings.release_requires_object_storage and release_object_store is None:
         raise ValueError('Approved release object storage required')
@@ -148,4 +149,7 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
 
     if settings.governance_database_url:
         app.include_router(governance_router(settings,verified_identity,governance_connection_factory,release_object_store=release_object_store,quarantine_object_store=quarantine_object_store))
+    if microsoft_consent_binding is not None:
+        from ruleledger.api.microsoft_consent import consent_router
+        app.include_router(consent_router(settings,verified_identity,microsoft_consent_binding))
     return app

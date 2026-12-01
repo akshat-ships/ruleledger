@@ -45,6 +45,48 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(reader.call_args.kwargs['organization_id'], 'a')
             self.assertEqual(reader.call_args.kwargs['identity'].subject, 'staff')
 
+    def test_microsoft_consent_routes_are_opt_in_and_identity_bound(self):
+        from unittest.mock import Mock
+        from uuid import uuid4
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.api.microsoft_consent import ConsentBinding
+        from ruleledger.ingestion.microsoft_access import ApprovedEmployee
+        from ruleledger.persistence.microsoft_consent import Registration
+        from ruleledger.persistence.microsoft_sessions import ConsentSessions
+
+        request_id,session_id=str(uuid4()),str(uuid4())
+        reg=Registration('a','admissions',request_id,str(uuid4()),'drive',str(uuid4()),self.settings.issuer)
+        coordinator=Mock(spec=ConsentSessions)
+        coordinator.registration=reg
+        coordinator.begin.return_value={'session_id':session_id,'authorization_url':'https://example.test/authorize'}
+        employee=ApprovedEmployee('staff',str(uuid4()))
+        @contextmanager
+        def connection():
+            yield object()
+        resolver=Mock(return_value=ConsentBinding(coordinator,employee,connection))
+        path=f'/v1/workspaces/admissions/microsoft-consent/{request_id}/sessions'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        self.assertEqual(self.client.post(path,headers=headers).status_code,404)
+        client=TestClient(create_app(self.settings,microsoft_consent_binding=resolver))
+        self.assertEqual(client.post(path).status_code,401)
+        resolver.assert_not_called()
+        self.assertEqual(client.post(path.replace('admissions','finance'),headers=headers).status_code,404)
+        coordinator.begin.assert_not_called()
+        begin=client.post(path,headers=headers)
+        self.assertEqual(begin.status_code,201)
+        self.assertEqual(begin.headers['Cache-Control'],'no-store')
+        self.assertEqual(begin.json()['session_id'],session_id)
+        callback=path+'/'+session_id+'/complete'
+        response={'state':'synthetic-state','code':'synthetic-code'}
+        self.assertEqual(client.get(callback,headers=headers).status_code,405)
+        invalid=client.post(callback,headers=headers,json=dict(response,employee='private'))
+        self.assertEqual(invalid.status_code,422)
+        self.assertNotIn('private',invalid.text)
+        coordinator.complete.assert_not_called()
+        self.assertEqual(client.post(callback,headers=headers,json=response).json(),{'status':'consent_recorded'})
+        self.assertEqual(coordinator.complete.call_args.kwargs['expected_employee'],employee)
+
     def test_invalid_identity_does_not_read(self):
         with patch('ruleledger.api.main.read_claim') as reader:
             for token in (None, self.token(aud='different-audience'),

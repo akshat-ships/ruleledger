@@ -287,6 +287,14 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ConnectorRejected):
             resumed.complete(self.db,session_id=result['session_id'],identity=principal,response=response)
         oauth.resume.assert_called_once_with(employee,'synthetic-protected-flow',response)
+        for i in range(2):
+            oauth.begin.return_value=SimpleNamespace(state=f'next-state-{i}',authorization_url='https://example.test/authorize')
+            vault.store_flow.return_value=str(uuid4())
+            resumed.begin(self.db,employee=employee,identity=principal)
+        oauth.begin.reset_mock()
+        with self.assertRaises(ConnectorRejected):
+            resumed.begin(self.db,employee=employee,identity=principal)
+        oauth.begin.assert_not_called()
 
         from contextlib import nullcontext
         from ruleledger.ingestion.microsoft_access import DelegatedCredential
