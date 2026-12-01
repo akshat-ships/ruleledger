@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Ruleledger · Complete Microsoft consent</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/microsoft-callback.mjs"></script>
+</head>
+<body>
+  <main class="content">
+    <section class="card session-panel">
+      <h1>Complete Microsoft consent</h1>
+      <p class="helper">Return to your authenticated Ruleledger workspace. Enter your approved Ruleledger API access token again; never enter your Microsoft password or Microsoft access token here.</p>
+      <p id="status" role="status" aria-live="polite">Checking consent session…</p>
+      <label class="field"><span class="field-label">Approved Ruleledger API token</span><input id="token" type="password" autocomplete="off" maxlength="16384" disabled></label>
+      <button id="complete" class="button primary" type="button" disabled>Complete authorization</button>
+      <a href="/#settings">Return to Ruleledger</a>
+    </section>
+  </main>
+</body>
+</html>

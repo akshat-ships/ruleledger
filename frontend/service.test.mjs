@@ -2,8 +2,35 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ApiService,DemoService} from './service.mjs';
 import {UploadBatch,MAX_BATCH_FILES,MAX_BATCH_BYTES} from './bulk.mjs';
+import {prepareConsentRedirect,takeConsentCallback,CONSENT_KEY} from './microsoft-consent.mjs';
 
 const question={request_key:'one',question:'How many annual leave days can I carry forward?',valid_at:'2026-11-26T00:00:00Z',known_at:'2026-11-26T00:00:00Z',context:{}};
+
+test('consent redirect retains only session metadata and callback is one-shot',()=>{
+  const data=new Map(),storage={setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k),removeItem:k=>data.delete(k)};
+  const request='11111111-1111-4111-8111-111111111111',session='22222222-2222-4222-8222-222222222222',tenant='33333333-3333-4333-8333-333333333333';
+  const origin='https://ruleledger.example';
+  const url=`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize?response_type=code&redirect_uri=${encodeURIComponent(origin+'/microsoft-callback.html')}&state=synthetic-state`;
+  assert.throws(()=>prepareConsentRedirect({session_id:session,authorization_url:url.replace('login.microsoftonline.com','other.example')},'finance',request,origin,storage,0));
+  assert.equal(prepareConsentRedirect({session_id:session,authorization_url:url},'finance',request,origin,storage,0),url);
+  assert.deepEqual(JSON.parse(data.get(CONSENT_KEY)),{workspace:'finance',request,session,expires:600000});
+  assert.deepEqual(takeConsentCallback('?state=synthetic-state&code=synthetic-code',storage,1),{workspace:'finance',request,session,response:{state:'synthetic-state',code:'synthetic-code'}});
+  assert.throws(()=>takeConsentCallback('?state=synthetic-state&code=synthetic-code',storage,1));
+  prepareConsentRedirect({session_id:session,authorization_url:url},'finance',request,origin,storage,0);
+  assert.throws(()=>takeConsentCallback('?state=a&state=b&code=c',storage,1));
+  assert.equal(data.size,0);
+});
+
+test('employee consent uses authenticated same-origin API and code only in POST body',async()=>{
+  const calls=[];const api=new ApiService('finance','synthetic-token',async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({available:true,status:'consent_recorded'})};});
+  await api.microsoftConsentAvailability('request');await api.beginMicrosoftConsent('request');
+  await api.completeMicrosoftConsent('request','session',{state:'state',code:'code'});
+  assert.equal(calls[0].url,'/v1/workspaces/finance/microsoft-consent/request/availability');
+  assert.equal(calls[1].options.method,'POST');
+  assert.equal(calls[2].url,'/v1/workspaces/finance/microsoft-consent/request/sessions/session/complete');
+  assert.deepEqual(JSON.parse(calls[2].options.body),{state:'state',code:'code'});
+  assert.equal(calls[2].options.redirect,'error');
+});
 
 test('demo temporal questions, idempotency, and abstention',async()=>{
   const service=new DemoService();
