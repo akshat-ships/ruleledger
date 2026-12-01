@@ -102,8 +102,9 @@ def finish_job(connection, lease: Lease, *, blocks=(), failure: str | None = Non
         if failure is None:
             if not blocks:
                 raise IntakeRejected('No parsed evidence')
-            cur.executemany('INSERT INTO canonical_blocks VALUES (%s,%s,%s,%s,%s,%s,%s)',
-                            [(*scope,b.ordinal,b.kind,b.locator,b.content) for b in blocks])
+            cur.executemany('''INSERT INTO canonical_blocks (organization_id,source_id,revision_id,ordinal,kind,locator,content,
+                heading_level,section_path) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                [(*scope,b.ordinal,b.kind,b.locator,b.content,b.level,list(b.section)) for b in blocks])
             status,error = 'parsed',None
         elif failure == 'review_required':
             status,error = 'needs_review','parse_review_required'

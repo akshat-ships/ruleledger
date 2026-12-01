@@ -28,10 +28,10 @@ def _blocks(cur,scope,source_id,revision_id,actor):
     cur.execute("""SELECT 1 FROM workspace_sources WHERE organization_id=%s AND workspace_id=%s AND source_id=%s FOR SHARE""", (*scope,source_id))
     if cur.fetchone() is None or not evidence_accessible(cur,scope[0],actor,[(source_id,revision_id,'')]):
         raise ExtractionRejected('Source evidence unavailable')
-    cur.execute("""SELECT ordinal,kind,locator,content FROM canonical_blocks b WHERE organization_id=%s AND source_id=%s AND revision_id=%s
+    cur.execute("""SELECT ordinal,kind,locator,content,heading_level,section_path FROM canonical_blocks b WHERE organization_id=%s AND source_id=%s AND revision_id=%s
         AND EXISTS (SELECT 1 FROM ingestion_jobs j WHERE j.organization_id=b.organization_id AND j.source_id=b.source_id AND j.revision_id=b.revision_id AND j.status='parsed')
         ORDER BY ordinal FOR SHARE""", (scope[0],source_id,revision_id))
-    return tuple(Block(*row) for row in cur.fetchall())
+    return tuple(Block(*row[:5],tuple(row[5] or ())) for row in cur.fetchall())
 
 
 def extract_revision(connection, *, organization_id,workspace_id,source_id,revision_id,actor_id,model,request_active=lambda cur: True):

@@ -18,6 +18,8 @@ class Block:
     kind: str
     locator: str
     content: str
+    level: int | None = None  # heading level, 1 = top
+    section: tuple[str, ...] = ()  # enclosing headings, outermost first
 
 
 def parse_text(payload: bytes, media_type: str) -> tuple[Block, ...]:

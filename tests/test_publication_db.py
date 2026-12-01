@@ -1222,6 +1222,8 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(process_one(self.db,'a'))
         self.assertEqual(self.db.execute('SELECT status,attempts FROM ingestion_jobs').fetchone(),('parsed',1))
         self.assertEqual(self.db.execute('SELECT locator FROM canonical_blocks ORDER BY ordinal').fetchall(),[('line:1',),('line:3',)])
+        self.assertEqual(self.db.execute('SELECT heading_level,section_path FROM canonical_blocks ORDER BY ordinal').fetchall(),
+                         [(1,[]),(None,['Policy'])])
         self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM revision_access_grants WHERE source_id='new-policy'").fetchone()[0],0)
 

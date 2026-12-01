@@ -76,7 +76,7 @@ class _Html(HTMLParser):
     def __init__(self, out):
         super().__init__(convert_charrefs=True)
         self.out, self.skip, self.stack = out, 0, []
-        self.text, self.kind = [], None
+        self.text, self.kind, self.level = [], None, None
         self.element = self.table = self.row_no = 0
         self.row, self.cell = None, None
 
@@ -100,6 +100,7 @@ class _Html(HTMLParser):
             self.cell = []
         elif tag in _TEXT and self.row is None and self.kind is None:
             self.kind, self.text = _TEXT[tag], []
+            self.level = int(tag[1]) if self.kind == 'heading' else None
 
     def handle_endtag(self, tag):
         if tag in _VOID or tag not in self.stack:
@@ -141,7 +142,7 @@ class _Html(HTMLParser):
             text = _clean(''.join(self.text))
             if text:
                 self.element += 1
-                self.out.add(self.kind, f'element:{self.element}', text)
+                self.out.add(self.kind, f'element:{self.element}', text, self.level)
         self.kind, self.text = None, []
 
 
@@ -178,7 +179,7 @@ def _html_text(markup: str) -> str:
     lines = []
 
     class Collector:
-        def add(self, kind, locator, content):
+        def add(self, kind, locator, content, level=None):
             lines.append(content)
 
         def row(self, locator, cells):
