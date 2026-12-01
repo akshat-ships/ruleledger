@@ -1,6 +1,6 @@
 // Bounded client-side orchestration: the existing server admission boundary
 // owns authorization, quotas, idempotency and atomic per-file screening jobs.
-export const BINARY_TYPES=Object.freeze({pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+export const BINARY_TYPES=Object.freeze({pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',html:'text/html',htm:'text/html',eml:'message/rfc822',vtt:'text/vtt',srt:'application/x-subrip',json:'application/json'});
 const TEXT_TYPES=Object.freeze({txt:'text/plain',md:'text/markdown'});
 export const MAX_BATCH_FILES=20;
 export const MAX_BATCH_BYTES=10*1024*1024;

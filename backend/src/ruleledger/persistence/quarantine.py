@@ -7,13 +7,20 @@ import json
 
 from ruleledger.persistence.human_review import _actor
 from ruleledger.ingestion.blocks import MAX_PAYLOAD
+from ruleledger.ingestion.communications import MEDIA_TYPES as COMMUNICATION_MEDIA, signature_ok as communication_signature_ok
 from ruleledger.ingestion.documents import DOCX,XLSX,PPTX
 from ruleledger.ingestion.evidence_objects import ObjectRef,ObjectStorageError
 from ruleledger.ingestion.quarantine_objects import quarantine_source
 
 MAX_BYTES = 65536
 MAX_BINARY_BYTES = MAX_PAYLOAD
-BINARY_MEDIA = {'application/pdf':b'%PDF-',DOCX:b'PK\x03\x04',XLSX:b'PK\x03\x04',PPTX:b'PK\x03\x04'}
+BINARY_MEDIA = {'application/pdf':b'%PDF-',DOCX:b'PK\x03\x04',XLSX:b'PK\x03\x04',PPTX:b'PK\x03\x04',
+                **{media:None for media in COMMUNICATION_MEDIA}}  # None: checked by content signature
+
+
+def media_signature_ok(media_type, payload):
+    prefix = BINARY_MEDIA.get(media_type, b'')
+    return communication_signature_ok(media_type,payload) if prefix is None else payload.startswith(prefix)
 MAX_WORKSPACE = 50
 MAX_ORGANIZATION = 200
 MAX_WORKSPACE_BYTES = 32*1024*1024
@@ -53,7 +60,7 @@ def submit_binary_upload(connection, *, organization_id,workspace_id,identity,ti
     # Check only bounded identity/format hints; never decompress or parse here.
     title,_=validate_upload(title=title,media_type='text/plain',content='validation',request_key=request_key,authorized=authorized)
     if (not isinstance(media_type,str) or media_type not in BINARY_MEDIA or not isinstance(payload,bytes)
-            or not 0<len(payload)<=MAX_BINARY_BYTES or not payload.startswith(BINARY_MEDIA[media_type])):
+            or not 0<len(payload)<=MAX_BINARY_BYTES or not media_signature_ok(media_type,payload)):
         raise ValueError('Invalid binary upload')
     return _submit(connection,organization_id=organization_id,workspace_id=workspace_id,identity=identity,title=title,media_type=media_type,payload=payload,request_key=request_key,object_store=object_store,require_object_storage=require_object_storage,expected_upload_id=expected_upload_id)
 
