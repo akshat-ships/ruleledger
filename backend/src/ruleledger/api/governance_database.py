@@ -31,7 +31,7 @@ INSERT={
 UPDATE={name:('organization_id',) for name in ('identity_bindings','principals','workspace_memberships','revision_access_grants',
     'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}
 UPDATE.update(extraction_proposals=('candidate_id',),candidate_reviews=('reviewer_id','status','publication_id'),
-              claim_versions=('retracted_at',),source_version_proposals=('status','decided_by','decided_at','rationale'),source_authority=('rank','rationale','approved_by','approved_at','status'),question_reviews=('status','resolution','resolved_at'))
+              claim_versions=('retracted_at',),source_version_proposals=('status','decided_by','decided_at','rationale'),knowledge_findings=('status','decided_by','decided_at','rationale'),source_authority=('rank','rationale','approved_by','approved_at','status'),question_reviews=('status','resolution','resolved_at'))
 TABLES=tuple(sorted(set(INSERT)|set(UPDATE)|{'extraction_proposals','source_authority','answer_jobs','connector_connections','connector_schedules','connector_resources','connector_activations',
     'workspace_sources','source_revisions','ingestion_jobs','revision_metadata','extraction_policies','extraction_jobs','quarantine_scan_receipts','quarantine_releases'}))
 

@@ -11,11 +11,12 @@ from time import monotonic
 
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
-from ruleledger.persistence import answer_jobs,connector_scheduler,extraction_jobs
+from ruleledger.persistence import answer_jobs,connector_scheduler,extraction_jobs,knowledge_scan
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract'),
-       'answer':('answer',),'all':('connector','parse','discover','extract','answer')}
+       'answer':('answer',),'governance':('scan',),'all':('connector','parse','discover','extract','answer','scan')}
+SCAN_INTERVAL_SECONDS=900  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
 @dataclass(frozen=True,slots=True)
@@ -75,6 +76,7 @@ class Worker:
         self._retry_at={stage:0 for stage in self.stages}
         self._failures={stage:0 for stage in self.stages}
         self._metrics={stage:{'worked':0,'idle':0,'errors':0} for stage in self.stages}
+        self._last_scan=None
 
     def _step(self,stage,connection):
         c=self.config
@@ -89,6 +91,12 @@ class Worker:
             return extraction_jobs.process_one(connection,org,route=c.extraction_route,model=c.extraction_model)
         if stage=='answer':
             return answer_jobs.process_governed(connection,org,approved_routes=c.answer_routes,models=c.answer_models)
+        if stage=='scan':
+            if self._last_scan is not None and self.clock()-self._last_scan<SCAN_INTERVAL_SECONDS:
+                return False
+            knowledge_scan.scan_organization(connection,organization_id=org)
+            self._last_scan=self.clock()
+            return False  # periodic work: do not keep the loop busy
         raise ValueError('Unknown worker stage')
 
     def pass_once(self,stop=None):
