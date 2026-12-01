@@ -21,7 +21,7 @@ class MicrosoftCacheVault:
             raise ConnectorRejected('Microsoft vault disabled or invalid KMS key')
         self._client,self._kms,self._org=client,kms_key_arn,organization_id
 
-    def _binding(self, reg, employee, ref):
+    def _binding(self, reg, employee, ref, purpose):
         if not isinstance(reg,Registration) or reg.organization_id!=self._org or not isinstance(employee,ApprovedEmployee):
             raise ConnectorRejected('Vault scope unavailable')
         try:
@@ -31,14 +31,20 @@ class MicrosoftCacheVault:
         return ref, {'organization':reg.organization_id,'workspace':reg.workspace_id,
                      'request':reg.request_id,'registration':reg.registration_id,'tenant':reg.tenant_id,
                      'collection':reg.collection_id,'issuer':reg.identity_issuer,'subject':employee.subject,
-                     'object':employee.object_id,'reference':ref}
+                     'object':employee.object_id,'reference':ref,'purpose':purpose}
 
     @staticmethod
     def _name(reg,ref):
         return f'ruleledger/microsoft/{reg.registration_id}/{ref}'
 
     def store(self, reg, employee, serialized_cache):
-        ref,binding=self._binding(reg,employee,str(uuid4()))
+        return self._store(reg,employee,serialized_cache,'cache')
+
+    def store_flow(self, reg, employee, serialized_flow):
+        return self._store(reg,employee,serialized_flow,'flow')
+
+    def _store(self, reg, employee, serialized_cache, purpose):
+        ref,binding=self._binding(reg,employee,str(uuid4()),purpose)
         if not isinstance(serialized_cache,str) or not serialized_cache:
             raise ConnectorRejected('Invalid cache')
         payload=json.dumps({'binding':binding,'cache':serialized_cache},separators=(',',':'))
@@ -54,7 +60,13 @@ class MicrosoftCacheVault:
         return ref
 
     def load(self, reg, employee, ref):
-        ref,binding=self._binding(reg,employee,ref)
+        return self._load(reg,employee,ref,'cache')
+
+    def load_flow(self, reg, employee, ref):
+        return self._load(reg,employee,ref,'flow')
+
+    def _load(self, reg, employee, ref, purpose):
+        ref,binding=self._binding(reg,employee,ref,purpose)
         try:
             result=self._client.get_secret_value(SecretId=self._name(reg,ref),VersionId=ref)
             raw=result['SecretString']
