@@ -27,6 +27,7 @@ from ruleledger.domain.temporal import utc_instant
 from ruleledger.ingestion.structure import citation_label
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.entities import UnknownClient, resolve_client
+from ruleledger.persistence.audit import record as audit
 
 NUMERIC = frozenset({'percentage', 'money', 'days', 'number'})
 
@@ -60,6 +61,8 @@ def enable_capability(connection, *, organization_id, workspace_id, identity, ca
         owner = _actor(cur, scope, identity, ('owner',))
         cur.execute("""INSERT INTO workspace_capabilities (organization_id,workspace_id,capability,enabled_by)
             VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (*scope, capability, owner))
+        if cur.rowcount == 1:
+            audit(cur, scope, actor=owner, action='enable_capability', subject_type='capability', subject_id=capability)
 
 
 def bind_parameter(connection, *, organization_id, workspace_id, identity, capability, parameter, topic, label):
@@ -85,6 +88,8 @@ def bind_parameter(connection, *, organization_id, workspace_id, identity, capab
             VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,capability,parameter)
             DO UPDATE SET topic_id=EXCLUDED.topic_id,normalized_label=EXCLUDED.normalized_label,bound_by=EXCLUDED.bound_by,
                 bound_at=clock_timestamp()""", (*scope, capability, parameter, row[0], label_key, owner))
+        audit(cur, scope, actor=owner, action='bind_parameter', subject_type='capability_parameter', subject_id=f'{capability}:{parameter}',
+              topic=topic, label=label)
 
 
 def binding_status(connection, *, organization_id, workspace_id, identity, capability):

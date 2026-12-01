@@ -14,6 +14,7 @@ from uuid import uuid4
 from ruleledger.domain.authority import GENERAL, Assertion, recommend
 from ruleledger.domain.values import compare_values
 from ruleledger.persistence.authorization import evidence_accessible
+from ruleledger.persistence.audit import record as audit
 
 MAX_RELATED = 20
 SOURCE_STATUSES = frozenset({'current', 'superseded', 'draft'})
@@ -141,6 +142,7 @@ def flag_candidate_conflicts(connection, *, organization_id, workspace_id, ident
         rec = assess_candidate(cur, scope, candidate=candidate, evidence=evidence, applicability=applicability,
                                reviewer_id=actor, candidate_id=candidate_id)
         record_conflicts(cur, scope, claim_id=candidate[0], candidate_id=candidate_id, actor=actor, recommendation=rec)
+        audit(cur, scope, actor=actor, action='flag_conflicts', subject_type='candidate', subject_id=candidate_id, count=len(rec['conflicts']))
         return len(rec['conflicts'])
 
 
@@ -183,3 +185,5 @@ def decide_conflict(connection, *, organization_id, workspace_id, identity, conf
         cur.execute("""UPDATE knowledge_conflicts SET status=%s,decided_by=%s,decided_at=clock_timestamp(),rationale=%s
             WHERE organization_id=%s AND workspace_id=%s AND id=%s""",
             ('dismissed' if dismiss else 'resolved', actor, rationale, *scope, conflict_id))
+        audit(cur, scope, actor=actor, action='dismiss_conflict' if dismiss else 'resolve_conflict', subject_type='conflict',
+              subject_id=conflict_id, rationale=rationale)

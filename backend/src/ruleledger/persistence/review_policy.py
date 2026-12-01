@@ -12,6 +12,7 @@ import re
 from ruleledger.domain.intelligence import normalize_label
 from ruleledger.domain.review_policy import decide
 from ruleledger.persistence.publication import PublicationRejected
+from ruleledger.persistence.audit import record as audit
 
 
 class PolicyUnavailable(ValueError):
@@ -52,7 +53,8 @@ def set_topic_risk(connection, *, organization_id, workspace_id, identity, topic
         owner = _owner(cur, scope, identity)
         cur.execute("""INSERT INTO topic_policies (organization_id,workspace_id,topic_id,risk,rationale,set_by) VALUES (%s,%s,%s,%s,%s,%s)
             ON CONFLICT (organization_id,workspace_id,topic_id) DO UPDATE SET risk=EXCLUDED.risk,rationale=EXCLUDED.rationale,
-            set_by=EXCLUDED.set_by,set_at=clock_timestamp()""", (*scope, _topic(cur, scope, topic), risk, rationale, owner))
+            set_by=EXCLUDED.set_by,set_at=clock_timestamp()""", (*scope, topic_id := _topic(cur, scope, topic), risk, rationale, owner))
+        audit(cur, scope, actor=owner, action='set_topic_risk', subject_type='topic', subject_id=topic_id, risk=risk, rationale=rationale)
 
 
 def grant_topic_owner(connection, *, organization_id, workspace_id, identity, topic, applicability, principal_id):
@@ -67,7 +69,8 @@ def grant_topic_owner(connection, *, organization_id, workspace_id, identity, to
         cur.execute("""INSERT INTO topic_owners (organization_id,workspace_id,topic_id,scope_key,principal_id,granted_by) VALUES (%s,%s,%s,%s,%s,%s)
             ON CONFLICT (organization_id,workspace_id,topic_id,scope_key,principal_id) DO UPDATE
             SET granted_by=EXCLUDED.granted_by,granted_at=clock_timestamp(),revoked_by=NULL,revoked_at=NULL""",
-            (*scope, _topic(cur, scope, topic), _scope_key(applicability), principal_id, owner))
+            (*scope, topic_id := _topic(cur, scope, topic), key := _scope_key(applicability), principal_id, owner))
+        audit(cur, scope, actor=owner, action='grant_topic_owner', subject_type='topic', subject_id=topic_id, scope=key, principal=principal_id)
 
 
 def revoke_topic_owner(connection, *, organization_id, workspace_id, identity, topic, applicability, principal_id):
@@ -79,6 +82,8 @@ def revoke_topic_owner(connection, *, organization_id, workspace_id, identity, t
             (owner, *scope, _topic(cur, scope, topic), _scope_key(applicability), principal_id))
         if cur.rowcount != 1:
             raise PolicyUnavailable('No active ownership to revoke')
+        audit(cur, scope, actor=owner, action='revoke_topic_owner', subject_type='topic', subject_id=topic,
+              scope=_scope_key(applicability), principal=principal_id)
 
 
 def _default_risk(cur, scope, label):

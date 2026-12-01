@@ -12,6 +12,7 @@ entities, an unrecognised client name raises instead of silently matching nothin
 from uuid import uuid4
 
 from ruleledger.domain.entities import KINDS, SUGGEST, normalize_name, similarity
+from ruleledger.persistence.audit import record as audit
 
 
 class EntityUnavailable(ValueError):
@@ -74,6 +75,8 @@ def create_entity(connection, *, organization_id, workspace_id, identity, kind, 
                     (*scope, entity_id, kind, canonical_name.strip(), owner))
         for name in (canonical_name, *aliases):
             _add_alias(cur, scope, entity_id, kind, name, owner)
+        audit(cur, scope, actor=owner, action='create_entity', subject_type='entity', subject_id=entity_id, kind=kind,
+              name=canonical_name.strip(), aliases=list(aliases))
         return entity_id, similar
 
 
@@ -92,6 +95,7 @@ def add_alias(connection, *, organization_id, workspace_id, identity, entity_id,
         kind = _entity(cur, scope, entity_id)
         similar = _similar(cur, scope, kind, alias, exclude=entity_id)
         _add_alias(cur, scope, entity_id, kind, alias, owner)
+        audit(cur, scope, actor=owner, action='add_alias', subject_type='entity', subject_id=entity_id, alias=alias)
         return similar
 
 
@@ -108,6 +112,7 @@ def remove_alias(connection, *, organization_id, workspace_id, identity, entity_
                     (*scope, entity_id))
         if cur.fetchone()[0] == 0:
             raise EntityUnavailable('An entity keeps at least one name')
+        audit(cur, scope, actor=owner, action='remove_alias', subject_type='entity', subject_id=entity_id, alias=alias)
 
 
 def merge_entities(connection, *, organization_id, workspace_id, identity, keep_id, merge_id, rationale):
@@ -129,6 +134,8 @@ def merge_entities(connection, *, organization_id, workspace_id, identity, keep_
             _add_alias(cur, scope, keep_id, kind_keep, alias, owner)
         cur.execute("""UPDATE entities SET merged_into=%s,merged_by=%s,merged_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s
             AND id=%s""", (keep_id, owner, *scope, merge_id))
+        audit(cur, scope, actor=owner, action='merge_entities', subject_type='entity', subject_id=keep_id, merged=merge_id,
+              rationale=rationale, moved_aliases=[a for a, _ in moving])
 
 
 def list_entities(connection, *, organization_id, workspace_id, identity, kind):

@@ -10,6 +10,7 @@ from ruleledger.persistence.authority import SOURCE_STATUSES, ConflictUnavailabl
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.entities import resolve_client
 from ruleledger.persistence.publication import PublicationRejected, _review_snapshot
+from ruleledger.persistence.audit import record as audit
 
 
 def register_catalog_claim(connection, *, organization_id,workspace_id,owner_id,topic,label,applicability):
@@ -35,6 +36,7 @@ def register_catalog_claim(connection, *, organization_id,workspace_id,owner_id,
         claim_id = str(uuid4())
         cur.execute('INSERT INTO claims VALUES (%s,%s,%s,%s::jsonb)',(*scope,claim_id,scope_key))
         cur.execute('INSERT INTO claim_catalog VALUES (%s,%s,%s,%s,%s,%s,%s,%s)',(*scope,claim_id,topic_id,label,label_key,scope_key,owner_id))
+        audit(cur,scope,actor=owner_id,action='register_claim',subject_type='claim',subject_id=claim_id,topic=topic,label=label,scope=scope_key)
         return claim_id
 
 
@@ -71,6 +73,7 @@ def set_source_authority(connection, *, organization_id,workspace_id,owner_id,so
             VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,source_id)
             DO UPDATE SET rank=EXCLUDED.rank,rationale=EXCLUDED.rationale,approved_by=EXCLUDED.approved_by,approved_at=now(),status=EXCLUDED.status""",
             (*scope,source_id,rank,rationale,owner_id,status))
+        audit(cur,scope,actor=owner_id,action='set_source_authority',subject_type='source',subject_id=source_id,rank=rank,status=status,rationale=rationale)
 
 
 def inspect_candidate_conflicts(connection, *, organization_id,workspace_id,candidate_id,reviewer_id):
