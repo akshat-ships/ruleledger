@@ -81,3 +81,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Unmapped extraction proposals grouped by parameter into owner-only topic/label suggestions with support counts, common scope and existing matches; nothing created automatically (ADR-066).
 - Verified: same configurations as M3c, including suggestions under the restricted governance role.
 - M3 complete apart from model-assisted naming. Next: M1 layout-aware PDF tier, then M5 intake (triage, Teams, meetings, Outlook).
+
+## 2026-12-02 — M1 layout-aware PDF (branch `m1/pdf-layout`)
+
+- PDFs now yield headings with levels, list items, paragraphs joined across wrapped lines, and table rows (`page:P:line:N`, `page:P:table:T:row:R`) instead of one block per page; headers, footers, page numbers and rotated watermarks are dropped; two-column pages read in order (ADR-067).
+- Character positions from pdfminer.six (MIT, added to parser requirements); pypdf kept for strict preflight. Switched after pypdf's visitor misplaced ₹ and kerned punctuation on a real LibreOffice PDF.
+- Fixed during the work: a wrapped table row could replace its own first line and lose text; a free-standing dash was joined as a hyphen ("master -never").
+- Verified: on the SOP rendered two ways, every text-layer word is present apart from page furniture; all CI job configurations (offline 288 tests, a fresh parser environment from requirements, publication-db, api-contract, frontend); 98 pages in about 4 s.
+- Open: OCR/vision tier for scanned PDFs (the 1 MB upload limit also blocks typical scans), ruled-line tables and merged cells, a layout benchmark on third-party PDFs.

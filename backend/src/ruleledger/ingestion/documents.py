@@ -110,16 +110,86 @@ def _pptx(payload, out):
                     out.add('heading' if title else 'paragraph',f'{locator}:paragraph:{para_no}',paragraph.text,1 if title else None)
 
 
+_BOLD = ('bold', 'black', 'heavy', 'semibold', 'demi')
+
+
+def _pdf_pages(payload):
+    """Positioned text runs per page from pdfminer.six's character boxes.
+
+    Characters are grouped by baseline (the same for every font on a line, so a currency sign
+    drawn in a fallback font stays in place), ordered left to right, with a space inserted at a
+    visible gap. A line is cut into runs where characters are more than one font size apart
+    (table cells, tab stops). Rotated characters (watermarks, margin notes) are skipped.
+    """
+    from pdfminer.high_level import extract_pages
+    from pdfminer.layout import LAParams, LTChar
+    from ruleledger.ingestion.pdf_layout import Page, Run
+
+    def chars(item):
+        if isinstance(item, LTChar):
+            yield item
+        elif hasattr(item, '__iter__'):
+            for child in item:
+                yield from chars(child)
+
+    pages = []
+    for layout_page in extract_pages(io.BytesIO(payload), maxpages=MAX_PAGES, laparams=LAParams(detect_vertical=False)):
+        left, bottom = layout_page.x0, layout_page.y0
+        upright = [c for c in chars(layout_page)
+                   if c.upright and abs(c.matrix[1]) <= 1e-3 and abs(c.matrix[2]) <= 1e-3 and c.get_text() != '']
+        upright.sort(key=lambda c: (-c.matrix[5], c.x0))
+        lines: list[list] = []
+        for c in upright:
+            if lines and abs(lines[-1][0].matrix[5] - c.matrix[5]) <= 0.3 * max(c.size, lines[-1][0].size):
+                lines[-1].append(c)
+            else:
+                lines.append([c])
+        runs = []
+        for line in lines:
+            line.sort(key=lambda c: c.x0)
+            current = []
+            for c in line:
+                if current and c.x0 - current[-1].x1 > max(c.size, 1.0):
+                    runs.append(_run(Run, current, bottom, left))
+                    current = []
+                current.append(c)
+            runs.append(_run(Run, current, bottom, left))
+        pages.append(Page(layout_page.width, layout_page.height, tuple(r for r in runs if r.text)))
+    return pages
+
+
+def _run(Run, chars, bottom, left):
+    text, previous = '', None
+    for c in chars:
+        glyph = c.get_text()
+        if previous is not None and not glyph.isspace() and not text.endswith(' ') and c.x0 - previous.x1 > 0.15 * c.size:
+            text += ' '
+        text += glyph
+        previous = c
+    inked = [c for c in chars if c.get_text().strip()] or chars
+    bold = all(any(w in c.fontname.casefold() for w in _BOLD) for c in inked)
+    return Run(chars[0].x0 - left, chars[-1].x1 - left, chars[0].matrix[5] - bottom,
+               round(max(c.size for c in inked), 1), bold, ' '.join(text.split()))
+
+
 def _pdf(payload, out):
+    """Layout-aware text layer: headings, lists, tables, reading order; scanned pages need OCR."""
     from pypdf import PdfReader
-    doc = PdfReader(io.BytesIO(payload), strict=True)
+    from ruleledger.ingestion.pdf_layout import layout
+    doc = PdfReader(io.BytesIO(payload), strict=True)  # strict preflight: structure, encryption, size
     if doc.is_encrypted or len(doc.pages) > MAX_PAGES:
         raise ParseReviewRequired('pdf_encrypted_or_page_limit')
-    for page_no,page in enumerate(doc.pages,1):
-        text = page.extract_text() or ''
-        if not text.strip():
+    pages = _pdf_pages(payload)
+    if len(pages) != len(doc.pages):
+        raise ParseReviewRequired('pdf_page_mismatch')
+    for page in pages:
+        if not page.runs:
             raise ParseReviewRequired('pdf_page_requires_ocr')
-        out.add('paragraph',f'page:{page_no}',text)
+        text = ''.join(r.text for r in page.runs)
+        if text.count('\ufffd') + 6 * text.count('(cid:') > 0.05 * len(text):
+            raise ParseReviewRequired('pdf_text_unreadable')
+    for kind, locator, content, level in layout(pages):
+        out.add(kind, locator, content, level)
 
 
 def _csv(payload,out):
