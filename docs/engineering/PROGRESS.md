@@ -23,3 +23,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Evidence: 8 new parser tests, 1 new frontend test (11/11); full suite 179 pass against PostgreSQL (2 skipped).
 - Open: triage of chat/meeting content (M5), live Graph and mailbox connectors (M5), attachment extraction as separate revisions.
 - Merge order: `m1/redaction` → `m1/communication-formats`; `migrate/authority-resolution` is independent (migrations 0037 and 0038 do not overlap).
+
+## 2026-12-01 — M1c document structure and M1d metadata + versions (branch `m1/metadata-versions`, includes the structure commit)
+
+- Every canonical block carries a heading level and section path from format headings (Word, Markdown, HTML, slide titles) or numbering; extraction gets the section as context (`proposal-v3`); `citation_label` renders "§5.2 Price tolerance" (ADR-057, migration 0039).
+- Parse-time metadata with the locator each field came from; supersession proposals between sources by reference code or title + version/date; owner acceptance marks the older source superseded and feeds authority resolution (ADR-058, migration 0040). Also fixed: the governance role could not write `source_authority`.
+- Evidence: 19 new tests; full suite 224 pass against PostgreSQL (2 skipped); dependency-free run and frontend (13/13) pass.
+- Open: PDFs remain one block per page until a layout-aware PDF tier; retiring facts removed between versions (M2).

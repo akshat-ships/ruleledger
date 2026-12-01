@@ -109,7 +109,10 @@ jobs:
         env:
           PYTHONPATH: backend/src
           RULELEDGER_TEST_DATABASE_URL: postgresql://ruleledger_test:local-ci-test-only@localhost:5432/ruleledger_test
-        run: python -m unittest discover -s tests -p 'test_publication_db.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_publication_db.py' -v
+          python -m unittest discover -s tests -p 'test_authority_db.py' -v
+          python -m unittest discover -s tests -p 'test_metadata_versions.py' -v
   api-contract:
     runs-on: ubuntu-latest
     steps:
@@ -133,4 +136,7 @@ jobs:
       - name: Run native document parser tests
         env:
           PYTHONPATH: backend/src
-        run: python -m unittest discover -s tests -p 'test_ingestion.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_ingestion.py' -v
+          python -m unittest discover -s tests -p 'test_structure.py' -v
+          python -m unittest discover -s tests -p 'test_metadata_versions.py' -v

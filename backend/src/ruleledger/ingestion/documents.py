@@ -11,6 +11,7 @@ from zipfile import ZipFile, BadZipFile
 
 from ruleledger.ingestion.blocks import Block, MAX_BLOCKS, MAX_PAYLOAD, ParseReviewRequired, parse_text
 from ruleledger.ingestion.communications import PARSERS as COMMUNICATION_PARSERS
+from ruleledger.ingestion.structure import annotate
 
 DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -36,7 +37,7 @@ class _Collector:
         self.blocks = []
         self.characters = 0
 
-    def add(self, kind, locator, content):
+    def add(self, kind, locator, content, level=None):
         if not content.strip():
             return
         self.characters += len(content)
@@ -44,7 +45,7 @@ class _Collector:
             raise ParseReviewRequired('extracted_content_limit')
         if '\x00' in content:
             raise ParseReviewRequired('invalid_extracted_text')
-        self.blocks.append(Block(len(self.blocks),kind,locator,content))
+        self.blocks.append(Block(len(self.blocks),kind,locator,content,level))
 
     def row(self, locator, cells):
         if any(c != '' for c in cells):
@@ -62,7 +63,8 @@ def _docx(payload, out):
             paragraph_no += 1
             style = item.style.name if item.style else ''
             kind = 'heading' if style.startswith('Heading') else 'list_item' if style.startswith('List') else 'paragraph'
-            out.add(kind, f'paragraph:{paragraph_no}', item.text)
+            level = int(style.split()[-1]) if kind == 'heading' and style.split()[-1].isdigit() else None
+            out.add(kind, f'paragraph:{paragraph_no}', item.text, level)
         elif isinstance(item, Table):
             table_no += 1
             for row_no, row in enumerate(item.rows, 1):
@@ -103,8 +105,9 @@ def _pptx(payload, out):
                 for row_no,row in enumerate(shape.table.rows,1):
                     out.row(f'{locator}:row:{row_no}',[cell.text for cell in row.cells])
             elif shape.has_text_frame:
+                title = shape.is_placeholder and 'TITLE' in str(shape.placeholder_format.type)
                 for para_no, paragraph in enumerate(shape.text_frame.paragraphs,1):
-                    out.add('paragraph',f'{locator}:paragraph:{para_no}',paragraph.text)
+                    out.add('heading' if title else 'paragraph',f'{locator}:paragraph:{para_no}',paragraph.text,1 if title else None)
 
 
 def _pdf(payload, out):
@@ -132,7 +135,7 @@ def parse_document(payload: bytes, media_type: str) -> tuple[Block,...]:
     if not 0 < len(payload) <= MAX_PAYLOAD:
         raise ParseReviewRequired('payload_size')
     if media_type in ('text/plain','text/markdown'):
-        return parse_text(payload,media_type)
+        return annotate(parse_text(payload,media_type))
     parsers = {DOCX:_docx,XLSX:_xlsx,PPTX:_pptx,'application/pdf':_pdf,'text/csv':_csv,**COMMUNICATION_PARSERS}
     parser = parsers.get(media_type)
     if parser is None:
@@ -148,4 +151,4 @@ def parse_document(payload: bytes, media_type: str) -> tuple[Block,...]:
         raise ParseReviewRequired('document_parse_failed') from exc
     if not out.blocks:
         raise ParseReviewRequired('empty_document')
-    return tuple(out.blocks)
+    return annotate(tuple(out.blocks))
