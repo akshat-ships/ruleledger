@@ -25,6 +25,7 @@ from uuid import uuid4
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.domain.values import compare_values
 from ruleledger.persistence.authorization import evidence_accessible
+from ruleledger.persistence.audit import record as audit
 
 NEIGHBOURS = 4
 MAX_DISTANCE = 0.15  # cosine distance; near-paraphrases of one rule
@@ -173,3 +174,5 @@ def decide_finding(connection, *, organization_id, workspace_id, identity, findi
         cur.execute("""UPDATE knowledge_findings SET status=%s,decided_by=%s,decided_at=clock_timestamp(),rationale=%s
             WHERE organization_id=%s AND workspace_id=%s AND id=%s""",
             ('dismissed' if dismiss else 'resolved', actor, rationale, *scope, finding_id))
+        audit(cur, scope, actor=actor, action='dismiss_finding' if dismiss else 'resolve_finding', subject_type='finding',
+              subject_id=finding_id, rationale=rationale)

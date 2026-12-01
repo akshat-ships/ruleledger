@@ -13,6 +13,7 @@ from uuid import uuid4
 from ruleledger.domain.versions import DocumentIdentity, match
 from ruleledger.ingestion.metadata import infer
 from ruleledger.persistence.authorization import evidence_accessible
+from ruleledger.persistence.audit import record as audit
 
 MAX_COMPARED = 500
 
@@ -129,3 +130,5 @@ def decide_version_proposal(connection, *, organization_id, workspace_id, identi
         cur.execute("""UPDATE source_version_proposals SET status=%s,decided_by=%s,decided_at=clock_timestamp(),rationale=%s
             WHERE organization_id=%s AND workspace_id=%s AND id=%s""",
             ('accepted' if accept else 'rejected', actor, rationale, *scope, proposal_id))
+        audit(cur, scope, actor=actor, action='accept_supersession' if accept else 'reject_supersession', subject_type='version_proposal',
+              subject_id=proposal_id, newer_source=newer, older_source=older, rationale=rationale)

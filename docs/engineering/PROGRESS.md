@@ -67,3 +67,12 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: similarity missed abbreviations ("Infra" vs "Infrastructure").
 - Verified: every CI job configuration (offline 274 tests, parsers, publication-db six files, api-contract, frontend) and restricted staging roles (alias resolution under the governance role; unknown client becomes not-covered under the worker role).
 - Open in M3: schema suggestions as catalog proposals; review SLAs, reassignment and audit export.
+
+## 2026-12-01 — M3c review operations and governance audit (branch `m3/review-operations`, on top of `m3/entities`)
+
+- Append-only governance audit written in the same transaction as every administrative change (capabilities, bindings, catalog, authority, conflicts, findings, supersessions, topic risk and owners, entities); a trigger forbids edits and deletes (ADR-065, migration 0048).
+- Review targets in working days by risk (1 high, 3 normal, owner-adjustable), an owner queue with due/overdue and policy fit, and an audit export combining governance, review and publication events, itself audited and limit-checked.
+- Fixed during the work: audit detail keys could collide with the scope argument (`where` is now positional-only); the governance role needed INSERT on the audit table.
+- Verified: every CI job configuration (offline 280 tests, parsers, publication-db eight files, api-contract, frontend 13/13) and restricted staging roles (export under the governance role covers all three streams; that role cannot delete audit rows).
+- Open: holidays and per-workspace time zones; reminders and reassignment on overdue (M6).
+
