@@ -104,6 +104,16 @@ class MergeRequest(Body):
     rationale: Reason
 
 
+def whoami(connection, *, organization_id, workspace_id, identity):
+    """The caller's principal and role here, so the interface can show the right pages (the API still checks every call)."""
+    from ruleledger.persistence.human_review import _actor
+    with connection.transaction(), connection.cursor() as cur:
+        principal = _actor(cur, (organization_id, workspace_id), identity, ('employee', 'reviewer', 'owner'))
+        cur.execute('SELECT role FROM workspace_memberships WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s',
+                    (organization_id, workspace_id, principal))
+        return {'principal_id': principal, 'role': cur.fetchone()[0], 'workspace_id': workspace_id}
+
+
 def knowledge_router(settings, verified_identity, connection_factory, *, quarantine_object_store=None):
     router = APIRouter(prefix='/v1/workspaces/{workspace_id}')
 
@@ -119,6 +129,10 @@ def knowledge_router(settings, verified_identity, connection_factory, *, quarant
             raise HTTPException(422, 'Invalid request') from None
         except Exception:
             raise HTTPException(503, 'Service unavailable') from None
+
+    @router.get('/me')
+    def me(workspace_id: str, identity=Depends(verified_identity)):
+        return invoke(whoami, workspace_id, identity)
 
     # --- Changes and notifications (every member)
     @router.get('/changes')
@@ -138,6 +152,10 @@ def knowledge_router(settings, verified_identity, connection_factory, *, quarant
     def subscription(workspace_id: str, body: Subscription, identity=Depends(verified_identity)):
         invoke(changes.subscribe if body.active else changes.unsubscribe, workspace_id, identity, topic=body.topic)
         return {'topic': body.topic, 'active': body.active}
+
+    @router.get('/notification-preferences')
+    def my_preferences(workspace_id: str, identity=Depends(verified_identity)):
+        return invoke(delivery.my_settings, workspace_id, identity)
 
     @router.put('/notification-preferences')
     def preference(workspace_id: str, body: Preference, identity=Depends(verified_identity)):

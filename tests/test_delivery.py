@@ -97,11 +97,16 @@ class DeliveryDatabaseTests(ChangeFixture, unittest.TestCase):
         set_preference(self.db, **self.scope, identity=self.who['priya'], mode='immediate', channel='teams')
         set_preference(self.db, **self.scope, identity=self.who['meena'], mode='daily_digest')
         set_preference(self.db, **self.scope, identity=self.who['owner'], mode='in_app')
+        from ruleledger.persistence.delivery import my_settings
         for person in ('ravi', 'priya', 'meena', 'owner'):
             subscribe(self.db, **self.scope, identity=self.who[person])
         self.publish('Price tolerance is 1% of line value.', 'r1', '2026-01-01')
         first_version = self.db.execute('SELECT id FROM claim_versions').fetchone()[0]
         self.publish('Price tolerance is 2% of line value.', 'r2', '2026-05-01', replaces=first_version)
+        self.assertEqual(my_settings(self.db, **self.scope, identity=self.who['priya']),
+                         dict(mode='immediate', channel='teams', following=['*'], contacts=['teams']))
+        subscribe(self.db, **self.scope, identity=self.who['ravi'], topic='Price tolerance')
+        self.assertEqual(my_settings(self.db, **self.scope, identity=self.who['ravi'])['following'], ['*', 'Price tolerance'])
         fan_out(self.db, 'a')
         email, teams = Recorder('email'), Recorder('teams')
         senders = {'email': email, 'teams': teams}

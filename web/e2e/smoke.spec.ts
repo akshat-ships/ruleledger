@@ -1,0 +1,111 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { apiPath, query, sameOrigin } from "../lib/proxy";
+
+const MOCK = "http://127.0.0.1:4010/__calls";
+
+async function calls(page: Page): Promise<{ method: string; path: string; auth: string | null; body: unknown }[]> {
+  return (await page.request.get(MOCK)).json();
+}
+
+async function ask(page: Page, question: string) {
+  await page.goto("/");
+  await page.getByLabel("Your question").fill(question);
+  await page.getByRole("button", { name: "Ask" }).click();
+}
+
+test("proxy rules", () => {
+  expect(apiPath(["v1", "workspaces", "ap", "changes"], "ap")).toBe("/v1/workspaces/ap/changes");
+  for (const bad of [["v1", "workspaces", "other", "changes"], ["v1", "workspaces", "ap"], ["v1", "workspaces", "ap", ".."],
+    ["v1", "workspaces", "ap", "a%2fb"], ["v2", "workspaces", "ap", "x"], ["v1", "workspaces", "ap", "x\u0000"]]) {
+    expect(apiPath(bad, "ap")).toBeNull();
+  }
+  expect(sameOrigin("GET", null, "app.example")).toBe(true);
+  expect(sameOrigin("POST", "https://app.example", "app.example")).toBe(true);
+  expect(sameOrigin("POST", "https://evil.example", "app.example")).toBe(false);
+  expect(sameOrigin("POST", null, "app.example")).toBe(false);
+  expect(query("?limit=5&before=2026-01-01&Evil=x&%24x=1")).toBe("?limit=5&before=2026-01-01");
+});
+
+test("an answer cites its sources and shows the older rule", async ({ page }) => {
+  await ask(page, "What is the price tolerance?");
+  await expect(page.getByRole("heading", { name: "What is the price tolerance?" })).toBeVisible();
+  const answer = page.getByRole("article", { name: "Answer" });
+  await expect(answer).toContainText("Price tolerance is 2% of line value.");
+  await expect(answer.getByText("Price tolerance is 1% of line value.")).toHaveClass(/line-through/);  // older rule, struck through
+  await answer.getByRole("button", { name: "Source 2" }).click();
+  const rail = page.getByRole("complementary", { name: "Sources" });
+  await expect(rail.getByRole("button", { name: /§2 Client terms/ })).toHaveClass(/bg-rose-tint/);
+  await expect(rail).toContainText("client: Northwind");
+  const sent = (await calls(page)).filter((c) => c.path === "/v1/workspaces/ap/answers" && c.method === "POST");
+  expect(sent.at(-1)?.auth).toBe("Bearer e2e-dev-token");  // the proxy attached the token; the page never had it
+});
+
+test("a calculation shows its working", async ({ page }) => {
+  await ask(page, "Does this invoice line pass the price check?");
+  const answer = page.getByRole("article", { name: "Answer" });
+  await expect(answer.getByText(/^Within tolerance/)).toHaveCount(1);  // the decision once, not twice
+  await expect(answer.getByLabel("Passed")).toBeVisible();
+  await expect(page.getByText("Limit (lower of the two)")).toBeVisible();
+  await expect(page.getByText("₹500")).toBeVisible();
+});
+
+test("an uncovered question can be sent to an expert with consent", async ({ page }) => {
+  await ask(page, "Is TDS deducted on Contoso freight?");
+  const card = page.getByRole("article", { name: "Not covered" });
+  await expect(card).toContainText("The approved rules don't cover this.");
+  await expect(card).toContainText("Tax questions go to the Tax Desk.");
+  await card.getByRole("combobox").selectOption("priya");
+  const sendButton = card.getByRole("button", { name: "Send to Tax Desk" });
+  await expect(sendButton).toBeDisabled();  // consent first
+  await card.getByRole("checkbox").check();
+  await sendButton.click();
+  await expect(card).toContainText("Sent to priya");
+  const escalation = (await calls(page)).find((c) => c.path.endsWith("/escalation"));
+  expect(escalation?.body).toEqual({ reviewer_id: "priya", consent: true });
+});
+
+test("changes: acknowledge, owner view and settings", async ({ page }) => {
+  await page.goto("/changes");
+  const high = page.getByRole("listitem").filter({ hasText: "Price tolerance: percent of line value" });
+  await expect(high).toContainText("High risk");
+  await expect(high.getByText("Price tolerance is 1% of line value.")).toHaveClass(/line-through/);
+  await high.getByRole("button", { name: "Got it" }).click();
+  await expect(high).toContainText("Acknowledged");
+  await high.getByRole("button", { name: "Who has seen this" }).click();
+  await expect(high).toContainText("1 of 4 have acknowledged this");
+  const settings = page.getByRole("complementary", { name: "Notification settings" });
+  await expect(settings.getByRole("combobox").first()).toHaveValue("daily_digest");
+  await expect(settings).toContainText("No e-mail address is on file for you yet");
+  await settings.getByRole("button", { name: "Follow all changes" }).click();
+  await expect(settings.getByRole("button", { name: "Stop following all changes" })).toBeVisible();
+});
+
+test("the proxy refuses other workspaces and cross-site writes", async ({ page, request }) => {
+  await page.goto("/");
+  const before = (await calls(page)).length;
+  expect((await request.get("/api/rl/v1/workspaces/other/changes")).status()).toBe(404);
+  expect((await request.get("/api/rl/v1/workspaces/ap/%2e%2e/admin")).status()).toBe(404);
+  const crossSite = await request.post("/api/rl/v1/workspaces/ap/subscriptions", {
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, data: { topic: "*", active: true } });
+  expect(crossSite.status()).toBe(403);
+  expect((await request.post("/api/rl/v1/workspaces/ap/subscriptions", { headers: { Origin: "http://127.0.0.1:3100" }, data: "x" })).status()).toBe(415);
+  expect((await calls(page)).slice(before).filter((c) => !c.path.endsWith("/me"))).toEqual([]);  // none reached the API
+});
+
+test("security headers and layout without horizontal scrolling", async ({ page }) => {
+  const response = await page.goto("/");
+  expect(response?.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(response?.headers()["x-content-type-options"]).toBe("nosniff");
+  await ask(page, "What is the price tolerance?");
+  await expect(page.getByRole("article", { name: "Answer" })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  const width = page.viewportSize()?.width ?? 0;
+  if (width < 768) {
+    await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
+  } else {
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  }
+});

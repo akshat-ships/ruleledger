@@ -63,6 +63,22 @@ def set_preference(connection, *, organization_id, workspace_id, identity, mode,
             (*scope, me, mode, channel))
 
 
+def my_settings(connection, *, organization_id, workspace_id, identity):
+    """The caller's notification mode and channel, the topics they follow, and whether a contact exists per channel."""
+    scope = (organization_id, workspace_id)
+    with connection.transaction(), connection.cursor() as cur:
+        me = changes._member(cur, scope, identity)
+        cur.execute('SELECT mode,channel FROM notification_preferences WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s', (*scope, me))
+        mode, channel = cur.fetchone() or ('immediate', 'email')
+        cur.execute('''SELECT CASE WHEN s.topic_id='*' THEN '*' ELSE t.label END FROM change_subscriptions s
+            LEFT JOIN knowledge_topics t ON (t.organization_id,t.workspace_id,t.id)=(s.organization_id,s.workspace_id,s.topic_id)
+            WHERE s.organization_id=%s AND s.workspace_id=%s AND s.principal_id=%s AND s.active ORDER BY 1''', (*scope, me))
+        following = [row[0] for row in cur.fetchall()]
+        cur.execute('SELECT channel FROM principal_contacts WHERE organization_id=%s AND principal_id=%s AND active', (organization_id, me))
+        contacts = sorted(row[0] for row in cur.fetchall())
+        return dict(mode=mode, channel=channel, following=following, contacts=contacts)
+
+
 def _app_link(app_url, path):
     p = urlsplit(app_url)
     if p.scheme != 'https' or not p.netloc or p.query or p.fragment:

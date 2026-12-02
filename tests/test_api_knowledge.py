@@ -50,6 +50,7 @@ class KnowledgeApiTests(unittest.TestCase):
         calls = [
             ('post', '/changes/pub-1/acknowledgement', None, 'changes.acknowledge', None, {'change_id': 'pub-1'}),
             ('get', '/notifications', None, 'changes.my_notifications', [], {'limit': 50}),
+            ('get', '/notification-preferences', None, 'delivery.my_settings', {}, {}),
             ('post', '/subscriptions', {'topic': 'Price tolerance', 'active': False}, 'changes.unsubscribe', None, {'topic': 'Price tolerance'}),
             ('put', '/notification-preferences', {'mode': 'daily_digest'}, 'delivery.set_preference', None, {'mode': 'daily_digest', 'channel': 'email'}),
             ('post', '/capture/know-how', {'answers': {'subject': 'Northwind', 'habit': 'x', 'what_to_do': 'y'}}, 'capture.capture_know_how', 's1', None),
@@ -87,6 +88,11 @@ class KnowledgeApiTests(unittest.TestCase):
                 self.assertEqual((kwargs['organization_id'], kwargs['identity'].subject), ('a', 'ravi'))
                 for key, value in (expected or {}).items():
                     self.assertEqual(kwargs[key], value)
+
+    def test_me_reports_role_from_membership(self):
+        with patch('ruleledger.api.knowledge.whoami', return_value={'principal_id': 'ravi', 'role': 'employee', 'workspace_id': 'ap'}) as fn:
+            self.assertEqual(self.client.get(self.W + '/me', headers=self.headers()).json()['role'], 'employee')
+            self.assertEqual(fn.call_args.kwargs['identity'].subject, 'ravi')
 
     def test_validation_and_error_mapping_never_echo_content(self):
         from psycopg import IntegrityError

@@ -133,3 +133,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - `docs/api/openapi.json` (55 paths) generated deterministically for the web app's typed client, with a drift test.
 - Verified: authentication required, organization from configuration only, unknown fields refused, error mapping without echoing content, existing drive onboarding clients unchanged; all CI job configurations (319 tests).
 - Assumption (no answer received): the web app follows the MVP's DESIGN.md (light, rose accent, Hanken Grotesk + Inter + JetBrains Mono).
+
+## 2026-12-02 — M7b web app: shell, Ask and Changes (branch `m7/web`, on top of `m7/api`)
+
+- Next.js 14 app in `web/` to DESIGN.md with bundled fonts; server-side API proxy that keeps tokens off the browser; Entra sign-in through Auth.js; strict security headers; roles from a new `GET /me`; Ask and Changes screens; `GET /notification-preferences` added (ADR-074).
+- Fixed during the work: polling stopped immediately after a question was sent (a cancel flag never reset after React's double mount); a calculator's decision was shown twice; the date pill showed both a placeholder and "Today"; the settings panel did not know the current settings.
+- Verified: 14 Playwright smoke tests (desktop and mobile) against a synthetic API that requires the proxy's token; production build; token, API-type, type and lint checks; visual review of screenshots; backend suites unchanged.
+- Open: remaining screens; accepting Entra `typ: JWT` access tokens safely (M8).
