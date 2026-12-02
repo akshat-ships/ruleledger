@@ -104,3 +104,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: the governance role could not record a request's provider; the thread change check re-read the root post twice.
 - Verified with a fake Graph (no network): scope confinement, redirects refused, changed-during-fetch rejection, deletions and folder moves, throttling, revocation, access proofs, deterministic revisions, and that a synced thread and a spoofed mailbox message flow into triage correctly. All CI job configurations pass (301 tests) and the governance role records a Teams request.
 - Open: verification against a real Microsoft 365 tenant (transcript delta link, reply resurfacing), attendee access for transcripts, Teams chats, attachments, change notifications.
+
+## 2026-12-02 — M6a change feed, recall and acknowledgements (branch `m6/distribution`)
+
+- Change feed (from → to, effective date, approver, risk), topic subscriptions, answer recall for answers that relied on a changed rule, a notification outbox with send-time permission checks, and acknowledgement reports for owners (ADR-070, migration 0051); worker `distribute` stage.
+- Fixed during the work: unsubscribe used DELETE, which the governance role must never have (now deactivation); fan-out locked `publications`, which the worker cannot update (now claim-by-insert).
+- Verified (M6 gate): a published change reaches subscribed, authorized users only; a user revoked before fan-out gets nothing and one who left before delivery is suppressed; answers about a past date are not recalled; a failed send stays pending; all CI job configurations (304 tests) and the restricted worker and governance roles.
+- Open: Teams and e-mail senders, digest, document edit drafts (M6b); expert capture and escalation loop (M6c).
