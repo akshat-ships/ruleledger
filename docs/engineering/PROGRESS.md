@@ -97,3 +97,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: re-extraction duplicated proposals still awaiting the owner; an all-noise revision failed extraction instead of producing an empty run; owner reads needed a lock the governance role must not have.
 - Verified (M5 gate on synthetic data): a Teams export and a meeting transcript yield proposals cited to `message:2@…` and `cue:13@00:13:00`; courtesy, lunch, discussion, the question and a spoofed bank-change e-mail never reach the queue, and the spoofed e-mail never reaches any model. All CI job configurations pass (293 tests) and the restricted worker and governance roles were exercised.
 - Open: Graph connectors for Teams, meeting transcripts and Outlook; external-sender domain checks; re-triage on prompt changes.
+
+## 2026-12-02 — M5b Microsoft conversation connectors (branch `m5/graph-intake`)
+
+- Live adapters for a Teams channel (threads as chat exports), one organizer's meeting transcripts (WebVTT) and one shared-mailbox folder (MIME), with a path-scoped Graph reader, delegated per-employee access proofs (organizer-only for transcripts) and provider-aware onboarding, activation and runtime factory (ADR-069, migration 0050).
+- Fixed during the work: the governance role could not record a request's provider; the thread change check re-read the root post twice.
+- Verified with a fake Graph (no network): scope confinement, redirects refused, changed-during-fetch rejection, deletions and folder moves, throttling, revocation, access proofs, deterministic revisions, and that a synced thread and a spoofed mailbox message flow into triage correctly. All CI job configurations pass (301 tests) and the governance role records a Teams request.
+- Open: verification against a real Microsoft 365 tenant (transcript delta link, reply resurfacing), attendee access for transcripts, Teams chats, attachments, change notifications.

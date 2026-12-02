@@ -120,3 +120,76 @@ class MicrosoftEffectiveAccess:
         payload=reader.download(url+'/content',max_bytes=size)
         # Discard delegated bytes immediately; only the grant decision is retained.
         return len(payload)==size and state(reader.get_json(url))==size
+
+
+def _employee_token(broker, tenant_id, employee, request):
+    """A consenting employee's delegated token, verified against /me; None when unavailable."""
+    try:
+        credential = broker.credential(employee)
+    except Exception:
+        return None
+    if not isinstance(credential, DelegatedCredential) or (credential.tenant_id, credential.object_id, credential.subject) != (tenant_id, employee.object_id, employee.subject):
+        return None
+    token = credential.access_token
+    if not isinstance(token, str) or not 0 < len(token) <= 16384 or not re.fullmatch(r'[A-Za-z0-9._~+/=-]+', token):
+        return None
+    me = _call(request, 'GET', 'https://graph.microsoft.com/v1.0/me?$select=id',
+               headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}, max_bytes=65536)
+    if me.status != 200:
+        raise GraphError(me.status, me.retry_after)
+    return token if _object(me.body).get('id') == employee.object_id else None
+
+
+class _Pilot:
+    def __init__(self, *, tenant_id, employees, broker, enabled, request):
+        if enabled is not True or not isinstance(employees, tuple) or not 1 <= len(employees) <= 5 or any(not isinstance(e, ApprovedEmployee) for e in employees):
+            raise ConnectorRejected('Effective access pilot not approved')
+        if len({e.subject for e in employees}) != len(employees) or len({e.object_id for e in employees}) != len(employees):
+            raise ConnectorRejected('Duplicate employee identities')
+        self.tenant_id = _uuid(tenant_id)
+        self.identity_issuer = f'https://login.microsoftonline.com/{self.tenant_id}/v2.0'
+        self._employees, self._broker, self._request = employees, broker, request
+
+    def _each(self, check):
+        verified = []
+        for employee in self._employees:
+            try:
+                token = _employee_token(self._broker, self.tenant_id, employee, self._request)
+                if token is not None and check(employee, token):
+                    verified.append(employee.subject)
+            except GraphError as exc:
+                if exc.status == 429 or (exc.status == 503 and exc.retry_after is not None):
+                    raise ConnectorThrottled(exc.retry_after) from None
+            except ConnectorRejected:
+                continue  # an unknown or denied employee never gets a grant; others can still be proven
+        return tuple(sorted(verified))
+
+
+class DelegatedConversationAccess(_Pilot):
+    """Teams threads and shared-mailbox messages: each consenting employee must be able to read
+    the exact resource with their own delegated token (channel membership, mailbox permission)."""
+
+    def __init__(self, *, prefixes, **kwargs):
+        super().__init__(**kwargs)
+        self._prefixes = prefixes
+
+    def subjects(self, *, url, matches):
+        from ruleledger.ingestion.microsoft_transport import ScopedGraphReader
+
+        def check(employee, token):
+            reader = ScopedGraphReader(prefixes=self._prefixes, token_source=_FixedToken(token), enabled=True, request=self._request)
+            data = reader.get_json(url)
+            return isinstance(data, dict) and matches(data) is True
+        return self._each(check)
+
+
+class OrganizerAccess(_Pilot):
+    """Meeting transcripts: Microsoft offers no delegated transcript access, so only the organizer,
+    when an approved and currently consenting employee, is granted. Attendees need a separate proof."""
+
+    def __init__(self, *, organizer_id, **kwargs):
+        super().__init__(**kwargs)
+        self._organizer = _uuid(organizer_id)
+
+    def subjects(self, *, url, matches):
+        return self._each(lambda employee, token: employee.object_id == self._organizer)

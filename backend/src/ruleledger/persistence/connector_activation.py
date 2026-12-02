@@ -54,13 +54,13 @@ def activate(connection, *, organization_id, workspace_id, request_id, verify, a
         raise ConnectorRejected('Activation requires idle autocommit connection')
     scope = (organization_id, workspace_id, request_id)
     # Never call the broker for a missing, rejected or unapproved request.
-    row = connection.execute('''SELECT r.collection_id FROM connector_onboarding_requests r
+    row = connection.execute('''SELECT r.collection_id,r.provider FROM connector_onboarding_requests r
         JOIN connector_admin_reviews d ON (d.organization_id,d.workspace_id,d.request_id)=
         (r.organization_id,r.workspace_id,r.id)
         WHERE (r.organization_id,r.workspace_id,r.id)=(%s,%s,%s) AND d.approved''', scope).fetchone()
     if not row:
         raise ConnectorRejected('Activation unavailable')
-    collection_id = row[0]
+    collection_id, provider = row
     try:
         proof = verify(organization_id, workspace_id, request_id, collection_id)
     except Exception:
@@ -80,10 +80,10 @@ def activate(connection, *, organization_id, workspace_id, request_id, verify, a
             (r.organization_id,r.workspace_id,d.reviewed_by)
             JOIN principals op ON (op.organization_id,op.id)=(o.organization_id,o.principal_id)
             JOIN principals ap ON (ap.organization_id,ap.id)=(a.organization_id,a.principal_id)
-            WHERE (r.organization_id,r.workspace_id,r.id)=(%s,%s,%s) AND r.collection_id=%s
+            WHERE (r.organization_id,r.workspace_id,r.id)=(%s,%s,%s) AND r.collection_id=%s AND r.provider=%s
             AND d.approved AND r.requested_by<>d.reviewed_by AND o.active AND o.role='owner'
             AND a.active AND a.role IN ('owner','reviewer') AND op.active AND ap.active
-            FOR UPDATE OF r FOR SHARE OF o,a,op,ap''', (*scope, collection_id))
+            FOR UPDATE OF r FOR SHARE OF o,a,op,ap''', (*scope, collection_id, provider))
         actors = cur.fetchone()
         if not actors:
             raise ConnectorRejected('Activation unavailable')
@@ -124,12 +124,12 @@ def activate(connection, *, organization_id, workspace_id, request_id, verify, a
         connector_id = str(uuid4())
         cur.execute('''INSERT INTO connector_connections
             (organization_id,id,workspace_id,provider,collection_id,identity_issuer,approved_by)
-            VALUES (%s,%s,%s,'microsoft-drive',%s,%s,%s)''',
-            (organization_id, connector_id, workspace_id, collection_id, proof.identity_issuer, actors[0]))
+            VALUES (%s,%s,%s,%s,%s,%s,%s)''',
+            (organization_id, connector_id, workspace_id, provider, collection_id, proof.identity_issuer, actors[0]))
         cur.execute('INSERT INTO connector_schedules (organization_id,connection_id) VALUES (%s,%s)',
                     (organization_id, connector_id))
         cur.execute('''INSERT INTO connector_activations
             (organization_id,workspace_id,request_id,connection_id,provider,collection_id,tenant_id,broker_registration_id,verified_at)
-            VALUES (%s,%s,%s,%s,'microsoft-drive',%s,%s,%s,%s)''',
-            (*scope, connector_id, collection_id, proof.tenant_id, proof.broker_registration_id, proof.verified_at))
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+            (*scope, connector_id, provider, collection_id, proof.tenant_id, proof.broker_registration_id, proof.verified_at))
         return connector_id
