@@ -3,7 +3,7 @@
 from datetime import datetime
 from base64 import b64decode
 from binascii import Error as Base64Error
-from typing import Annotated
+from typing import Annotated, Literal
 from types import SimpleNamespace
 import re
 
@@ -16,7 +16,7 @@ from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
-from ruleledger.persistence.connector_onboarding import request_microsoft_drive,list_microsoft_requests,list_admin_reviews,decide_admin_review
+from ruleledger.persistence.connector_onboarding import request_microsoft_collection,request_microsoft_drive,list_microsoft_requests,list_admin_reviews,decide_admin_review
 from ruleledger.persistence.extraction_jobs import pending_proposals
 from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,list_pending,
     escalate_question,preview_question,close_question)
@@ -52,6 +52,7 @@ class Assignment(Body):
 class MicrosoftConnectionRequest(Body):
     collection_id: Annotated[str,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]
     authorized: StrictBool
+    provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox']='microsoft-drive'
 
 
 class MicrosoftAdminDecision(Body):
@@ -217,7 +218,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
 
     @router.post('/microsoft-onboarding',status_code=202)
     def microsoft_request(workspace_id:str,body:MicrosoftConnectionRequest,identity=Depends(verified_identity)):
-        return invoke(request_microsoft_drive,workspace_id,identity,**body.model_dump())
+        return invoke(request_microsoft_collection,workspace_id,identity,**body.model_dump())
 
     @router.get('/microsoft-admin-reviews')
     def microsoft_admin_queue(workspace_id:str,identity=Depends(verified_identity)):
