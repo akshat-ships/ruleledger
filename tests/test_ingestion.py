@@ -66,7 +66,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(blocks[0].locator, 'slide:1:shape:1:paragraph:1')
         self.assertEqual(blocks[0].content, 'Approval policy')
 
-    @unittest.skipUnless(importlib.util.find_spec('pypdf'), 'pdf dependency not installed')
+    @unittest.skipUnless(importlib.util.find_spec('pypdf') and importlib.util.find_spec('pdfminer'), 'pdf dependencies not installed')
     def test_pdf_text_and_empty_page(self):
         from pypdf import PdfWriter
         from pypdf.generic import NameObject, DictionaryObject, DecodedStreamObject
@@ -80,7 +80,7 @@ class ParserTests(unittest.TestCase):
         buffer = io.BytesIO()
         writer.write(buffer)
         blocks = parse_document(buffer.getvalue(), 'application/pdf')
-        self.assertEqual(blocks[0].locator,'page:1')
+        self.assertEqual(blocks[0].locator,'page:1:line:1')
         self.assertIn('Approval policy',blocks[0].content)
         writer.add_blank_page(width=612,height=792)
         buffer = io.BytesIO()
