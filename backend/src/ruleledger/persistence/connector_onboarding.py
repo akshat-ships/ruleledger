@@ -10,35 +10,55 @@ def _status(approved):
     return 'awaiting_admin_validation' if approved is None else 'awaiting_broker_validation' if approved else 'rejected'
 
 
-def request_microsoft_drive(connection, *, organization_id, workspace_id, identity, collection_id, authorized):
-    if authorized is not True or not re.fullmatch(r'[A-Za-z0-9_!.-]{1,512}', collection_id) or collection_id in ('.', '..'):
-        raise ValueError('Explicit authorization and a collection identifier required')
+PROVIDERS = ('microsoft-drive', 'microsoft-teams-channel', 'microsoft-teams-transcripts', 'microsoft-mailbox')
+
+
+def request_microsoft_collection(connection, *, organization_id, workspace_id, identity, provider, collection_id, authorized):
+    """Owner intent for one Microsoft collection: a drive, a Teams channel, an organizer's transcripts or a mailbox folder."""
+    if authorized is not True or provider not in PROVIDERS or not isinstance(collection_id, str) \
+            or not re.fullmatch(r'[A-Za-z0-9_!.-]{1,512}', collection_id) or collection_id in ('.', '..'):
+        raise ValueError('Explicit authorization, a supported provider and a collection identifier required')
+    if provider != 'microsoft-drive':
+        from ruleledger.ingestion.connector_contract import ConnectorRejected
+        from ruleledger.ingestion.microsoft_conversations import ADAPTERS, parse_collection
+        try:
+            if ADAPTERS[provider](**parse_collection(provider, collection_id), reader=None).collection_id != collection_id:
+                raise ConnectorRejected('Non-canonical collection identifier')
+        except ConnectorRejected:
+            raise ValueError('Invalid collection identifier for provider') from None
     with connection.transaction(), connection.cursor() as cur:
         owner = _actor(cur, (organization_id, workspace_id), identity, ('owner',))
-        cur.execute('''INSERT INTO connector_onboarding_requests (organization_id,workspace_id,id,collection_id,requested_by)
-            VALUES (%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,collection_id) DO NOTHING''',
-            (organization_id,workspace_id,str(uuid4()),collection_id,owner))
-        cur.execute('''SELECT r.id,d.approved,c.status FROM connector_onboarding_requests r LEFT JOIN connector_admin_reviews d
+        cur.execute('''INSERT INTO connector_onboarding_requests (organization_id,workspace_id,id,collection_id,requested_by,provider)
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,collection_id) DO NOTHING''',
+            (organization_id,workspace_id,str(uuid4()),collection_id,owner,provider))
+        cur.execute('''SELECT r.id,d.approved,c.status,r.provider FROM connector_onboarding_requests r LEFT JOIN connector_admin_reviews d
             ON (d.organization_id,d.workspace_id,d.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s AND r.collection_id=%s''',
                     (organization_id,workspace_id,collection_id))
         row=cur.fetchone()
+        if row[3] != provider:
+            raise ValueError('Collection already requested for another provider')
         return {'request_id':row[0],'status':row[2] or _status(row[1])}
+
+
+def request_microsoft_drive(connection, *, organization_id, workspace_id, identity, collection_id, authorized):
+    return request_microsoft_collection(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity,
+                                        provider='microsoft-drive', collection_id=collection_id, authorized=authorized)
 
 
 def list_microsoft_requests(connection, *, organization_id, workspace_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _actor(cur, (organization_id,workspace_id), identity, ('owner',))
-        cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,d.reviewed_at,d.approved,c.id,c.status
+        cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,d.reviewed_at,d.approved,c.id,c.status,r.provider
             FROM connector_onboarding_requests r LEFT JOIN connector_admin_reviews d
             ON (d.organization_id,d.workspace_id,d.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s ORDER BY r.requested_at DESC,r.id LIMIT 100''', (organization_id,workspace_id))
         return [dict(zip(('request_id','collection_id','requested_by','requested_at','reviewed_at'),row[:5]),
-                     connection_id=row[6],status=row[7] or _status(row[5])) for row in cur.fetchall()]
+                     connection_id=row[6],status=row[7] or _status(row[5]),provider=row[8]) for row in cur.fetchall()]
 
 
 def list_admin_reviews(connection, *, organization_id,workspace_id,identity,admin_subjects,admin_issuer):

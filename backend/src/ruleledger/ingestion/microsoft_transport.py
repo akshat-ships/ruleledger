@@ -187,3 +187,50 @@ class MicrosoftGraphReader:
         if len(result.body)>max_bytes:
             raise ConnectorRejected('Download size limit')
         return result.body
+
+
+class ScopedGraphReader:
+    """Read-only Graph client confined to an adapter's path prefixes; no redirects are followed.
+
+    Used by the conversation adapters (Teams channel, transcripts, mailbox). Paths with dot
+    segments or encoded separators are refused so a continuation cannot escape its prefix.
+    """
+    def __init__(self, *, prefixes, token_source, enabled=False, request=https_request):
+        if enabled is not True or not isinstance(prefixes, tuple) or not 1 <= len(prefixes) <= 4:
+            raise ConnectorRejected('Graph reader disabled or invalid scope')
+        for prefix in prefixes:
+            if not isinstance(prefix, str) or not prefix.startswith('/v1.0/') or len(prefix) > 1024:
+                raise ConnectorRejected('Invalid Graph scope')
+        self.tenant_id = getattr(token_source, 'tenant_id', None)
+        self._prefixes, self._token_source, self._request = prefixes, token_source, request
+
+    def _url(self, url):
+        p = _https_url(url)
+        path = p.path
+        if p.hostname != 'graph.microsoft.com' or '/../' in path + '/' or '/./' in path + '/' or re.search(r'%(2f|2e|5c)', url, re.I):
+            raise ConnectorRejected('Graph destination unavailable')
+        if not any(path == prefix or path.startswith(prefix + '/') or path.startswith(prefix + '(') for prefix in self._prefixes):
+            raise ConnectorRejected('Graph path outside selected collection')
+        token = self._token_source.token()
+        if not isinstance(token, str) or not 0 < len(token) <= 16384 or not re.fullmatch(r'[A-Za-z0-9._~+/=-]+', token):
+            raise ConnectorRejected('Invalid application token')
+        return token
+
+    def get_json(self, url, *, page_size=None):
+        headers = {'Authorization': 'Bearer ' + self._url(url), 'Accept': 'application/json'}
+        if page_size is not None:
+            if type(page_size) is not int or not 1 <= page_size <= 50:
+                raise ConnectorRejected('Invalid page size')
+            headers['Prefer'] = f'odata.maxpagesize={page_size}'
+        result = _call(self._request, 'GET', url, headers=headers, max_bytes=524288)
+        if result.status != 200:
+            raise GraphError(result.status, result.retry_after)
+        return _object(result.body)
+
+    def download(self, url, *, max_bytes, accept):
+        if type(max_bytes) is not int or not 0 < max_bytes <= MAX_PAYLOAD or accept not in ('text/vtt', 'message/rfc822'):
+            raise ConnectorRejected('Invalid download request')
+        result = _call(self._request, 'GET', url, headers={'Authorization': 'Bearer ' + self._url(url), 'Accept': accept}, max_bytes=max_bytes)
+        if result.status != 200:  # a redirect is refused: content must come from Graph itself
+            raise GraphError(result.status, result.retry_after)
+        return result.body

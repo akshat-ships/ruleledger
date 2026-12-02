@@ -13,11 +13,35 @@ from ruleledger.persistence.microsoft_consent import Registration, current_cohor
 from ruleledger.persistence.connector_activation import ActivationProof
 
 
-def verify_selected_collection(registration,*,token_source,enabled=False,request=https_request):
+def _verify_conversation_collection(registration,provider,*,token_source,request):
+    """App can read the selected Teams channel, transcript feed or mailbox folder: one bounded delta page.
+
+    The page is discarded; the initial backfill starts from scratch like the drive.
+    """
+    from ruleledger.ingestion.microsoft_conversations import ADAPTERS, parse_collection
+    from ruleledger.ingestion.microsoft_transport import ScopedGraphReader
+    args=parse_collection(provider,registration.collection_id)
+    shape=ADAPTERS[provider](**args,reader=None)
+    reader=ScopedGraphReader(prefixes=shape.graph_prefixes,token_source=token_source,enabled=True,request=request)
+    adapter=ADAPTERS[provider](**args,reader=reader)
+    page=reader.get_json(adapter._first(),page_size=1)
+    links=[page.get(k) for k in ('@odata.nextLink','@odata.deltaLink') if k in page]
+    if not isinstance(page.get('value'),list) or len(links)!=1:
+        raise ValueError()
+    adapter._cursor(links[0])
+    return True
+
+
+def verify_selected_collection(registration,*,token_source,enabled=False,request=https_request,provider='microsoft-drive'):
     if enabled is not True or not isinstance(registration,Registration) or getattr(token_source,'tenant_id',None)!=registration.tenant_id:
         raise ConnectorRejected('Selected collection verification unavailable')
     if registration.identity_issuer!=f'https://login.microsoftonline.com/{registration.tenant_id}/v2.0':
         raise ConnectorRejected('Selected collection issuer mismatch')
+    if provider!='microsoft-drive':
+        try:
+            return _verify_conversation_collection(registration,provider,token_source=token_source,request=request)
+        except Exception:
+            raise ConnectorRejected('Selected collection verification unavailable') from None
     try:
         reader=MicrosoftGraphReader(drive_id=registration.collection_id,token_source=token_source,
                                     download_hosts=frozenset(),enabled=True,request=request)
@@ -35,7 +59,7 @@ def verify_selected_collection(registration,*,token_source,enabled=False,request
         raise ConnectorRejected('Selected collection verification unavailable') from None
 
 
-def activation_verifier(registration,*,connection_factory,token_source,verify_policy,enabled=False,request=https_request):
+def activation_verifier(registration,*,connection_factory,token_source,verify_policy,enabled=False,request=https_request,provider='microsoft-drive'):
     """Produce a Gate A verifier only from an explicitly approved deployment policy.
 
     ``verify_policy`` is the trusted external consent/selected-grant verifier, not
@@ -49,7 +73,7 @@ def activation_verifier(registration,*,connection_factory,token_source,verify_po
             raise ConnectorRejected('Activation verifier scope mismatch')
         if verify_policy(reg) is not True:
             raise ConnectorRejected('Approved resource policy unavailable')
-        verify_selected_collection(reg,token_source=token_source,enabled=True,request=request)
+        verify_selected_collection(reg,token_source=token_source,enabled=True,request=request,provider=provider)
         with connection_factory() as conn,conn.transaction(),conn.cursor() as cur:
             employees=current_cohort(cur,reg)
         return ActivationProof(org,workspace,request_id,collection,reg.tenant_id,reg.registration_id,
