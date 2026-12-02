@@ -4,10 +4,11 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 from ruleledger.ai.governance import BudgetDenied, GovernedModel
-from ruleledger.ingestion.extraction import ExtractionRejected
+from ruleledger.ingestion.extraction import EvidenceChanged, ExtractionRejected
 from ruleledger.ingestion.proposals import extract_revision
 from ruleledger.persistence.human_review import _actor
 from ruleledger.persistence.inference_usage import UsageLedger
+from ruleledger.persistence.triage import triage_revision
 
 
 def _idle(connection):
@@ -40,7 +41,12 @@ _ACTIVE='p.enabled AND i.active AND u.active AND m.active AND m.role=\'owner\''
 
 def discover(connection,organization_id):
     _idle(connection)
-    return connection.execute('''INSERT INTO extraction_jobs (organization_id,workspace_id,source_id,revision_id,policy_generation)
+    # An owner relabelled a message after the revision was extracted: extract it again.
+    requeued=connection.execute('''UPDATE extraction_jobs j SET status='queued',attempts=0,run_id=NULL,available_at=clock_timestamp()
+        WHERE j.organization_id=%s AND j.status IN ('ready','needs_review') AND EXISTS (SELECT 1 FROM message_triage t
+            WHERE (t.organization_id,t.workspace_id,t.source_id,t.revision_id)=(j.organization_id,j.workspace_id,j.source_id,j.revision_id)
+            AND t.method='owner' AND t.decided_at>j.available_at-interval '10 seconds')''',(organization_id,)).rowcount  # finish sets available_at 10 s ahead
+    return requeued+connection.execute('''INSERT INTO extraction_jobs (organization_id,workspace_id,source_id,revision_id,policy_generation)
         SELECT p.organization_id,p.workspace_id,j.source_id,j.revision_id,p.generation FROM extraction_policies p '''+_OWNER+'''
         JOIN workspace_sources s ON (s.organization_id,s.workspace_id)=(p.organization_id,p.workspace_id)
         JOIN ingestion_jobs j ON (j.organization_id,j.source_id)=(s.organization_id,s.source_id)
@@ -120,10 +126,14 @@ def process_one(connection,organization_id,*,route,model):
         return finish(connection,lease,'failed')
     try:
         governed=GovernedModel(model,route,'extract',UsageLedger(connection,organization_id))
-        run=extract_revision(connection,organization_id=organization_id,workspace_id=lease.workspace_id,source_id=lease.source_id,
+        where=dict(organization_id=organization_id,workspace_id=lease.workspace_id,source_id=lease.source_id,
             revision_id=lease.revision_id,actor_id=lease.owner_id,model=governed,request_active=lambda cur:active(cur,lease))
+        triage_revision(connection,**where)  # communications only; metered under the extraction route
+        run=extract_revision(connection,**where)
     except BudgetDenied:
         return finish(connection,lease,'failed')
+    except EvidenceChanged:
+        return finish(connection,lease,'queued')
     except ExtractionRejected:
         return finish(connection,lease,'needs_review')
     except Exception:

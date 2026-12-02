@@ -89,3 +89,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: a wrapped table row could replace its own first line and lose text; a free-standing dash was joined as a hyphen ("master -never").
 - Verified: on the SOP rendered two ways, every text-layer word is present apart from page furniture; all CI job configurations (offline 288 tests, a fresh parser environment from requirements, publication-db, api-contract, frontend); 98 pages in about 4 s.
 - Open: OCR/vision tier for scanned PDFs (the 1 MB upload limit also blocks typical scans), ruled-line tables and merged cells, a layout benchmark on third-party PDFs.
+
+## 2026-12-02 — M5a message triage (branch `m5/triage`, on top of `m1/pdf-layout`)
+
+- Communications are split into units (e-mail, chat message with thread context, transcript cue window) and labelled before extraction; only decisions, proposals and practices are extracted (ADR-068, migration 0049).
+- Deterministic spoof/auto-reply/courtesy rules first, then one batched, redacted model call; owner relabel (audited) re-queues extraction; questions are logged for owners.
+- Fixed during the work: re-extraction duplicated proposals still awaiting the owner; an all-noise revision failed extraction instead of producing an empty run; owner reads needed a lock the governance role must not have.
+- Verified (M5 gate on synthetic data): a Teams export and a meeting transcript yield proposals cited to `message:2@…` and `cue:13@00:13:00`; courtesy, lunch, discussion, the question and a spoofed bank-change e-mail never reach the queue, and the spoofed e-mail never reaches any model. All CI job configurations pass (293 tests) and the restricted worker and governance roles were exercised.
+- Open: Graph connectors for Teams, meeting transcripts and Outlook; external-sender domain checks; re-triage on prompt changes.
