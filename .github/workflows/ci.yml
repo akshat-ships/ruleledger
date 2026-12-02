@@ -121,6 +121,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_triage.py' -v
           python -m unittest discover -s tests -p 'test_microsoft_conversations.py' -v
           python -m unittest discover -s tests -p 'test_changes.py' -v
+          python -m unittest discover -s tests -p 'test_delivery.py' -v
   api-contract:
     runs-on: ubuntu-latest
     steps:

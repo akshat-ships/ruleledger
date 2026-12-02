@@ -7,8 +7,9 @@ import unittest
 from uuid import uuid4
 
 
-@unittest.skipUnless(os.environ.get('RULELEDGER_TEST_DATABASE_URL'), 'isolated PostgreSQL not configured')
-class ChangeDistributionTests(unittest.TestCase):
+class ChangeFixture:
+    """Workspace with owner, reviewer and employees, one catalog claim, and helpers to publish and answer."""
+
     def setUp(self):
         import psycopg
         from psycopg import sql
@@ -60,6 +61,10 @@ class ChangeDistributionTests(unittest.TestCase):
             'answered','{}',%s::jsonb)""", (jid, principal, principal, jid, question, as_of_past, json.dumps(manifest)))
         return jid
 
+
+
+@unittest.skipUnless(os.environ.get('RULELEDGER_TEST_DATABASE_URL'), 'isolated PostgreSQL not configured')
+class ChangeDistributionTests(ChangeFixture, unittest.TestCase):
     def test_change_reaches_subscribed_authorized_users_and_recalls_answers(self):
         from ruleledger.persistence.changes import ChangeUnavailable, acknowledge, acknowledgement_report, change_feed, deliver, fan_out, my_notifications, subscribe, unsubscribe
         first, first_version = self.publish('Price tolerance is 1% of line value.', 'r1', '2026-01-01')
