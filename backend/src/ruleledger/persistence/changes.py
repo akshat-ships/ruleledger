@@ -203,14 +203,18 @@ def _message(cur, scope, kind, change, answer_job_id):
 def deliver(connection, organization_id, send, *, limit=50):
     """Worker step: send pending notifications through `send(principal_id, kind, message) -> channel`.
 
+    People who chose a daily digest are left to `delivery.send_digests`.
+
     Permission is re-checked now: a recipient who left the workspace or lost access to the
     evidence since fan-out is suppressed and receives nothing. A failing send stays pending.
     """
     sent = suppressed = 0
     for _ in range(limit):
         with connection.transaction(), connection.cursor() as cur:
-            cur.execute('''SELECT workspace_id,id,principal_id,kind,publication_id,answer_job_id FROM notifications
-                WHERE organization_id=%s AND status='pending' ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED''', (organization_id,))
+            cur.execute('''SELECT n.workspace_id,n.id,n.principal_id,n.kind,n.publication_id,n.answer_job_id FROM notifications n
+                WHERE n.organization_id=%s AND n.status='pending' AND NOT EXISTS (SELECT 1 FROM notification_preferences p
+                    WHERE (p.organization_id,p.workspace_id,p.principal_id)=(n.organization_id,n.workspace_id,n.principal_id) AND p.mode='daily_digest')
+                ORDER BY n.created_at,n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED''', (organization_id,))
             row = cur.fetchone()
             if row is None:
                 break

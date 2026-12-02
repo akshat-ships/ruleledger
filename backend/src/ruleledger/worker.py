@@ -11,11 +11,11 @@ from time import monotonic
 
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
-from ruleledger.persistence import answer_jobs,changes,connector_scheduler,extraction_jobs,knowledge_scan
+from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,extraction_jobs,knowledge_scan
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract'),
-       'answer':('answer',),'governance':('scan','distribute'),'all':('connector','parse','discover','extract','answer','scan','distribute')}
+       'answer':('answer',),'governance':('scan','distribute','deliver'),'all':('connector','parse','discover','extract','answer','scan','distribute','deliver')}
 SCAN_INTERVAL_SECONDS=900  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
@@ -29,6 +29,8 @@ class WorkerConfig:
     answer_routes: dict | None = None
     answer_models: dict | None = field(default=None,repr=False)
     object_store: object = field(default=None,repr=False)
+    notification_senders: dict | None = field(default=None,repr=False)  # {'email': EmailSender, 'teams': TeamsActivitySender}
+    app_url: str | None = None
 
     def validate(self,lane):
         if lane not in LANES or not isinstance(self.organization_id,str) or not self.organization_id.strip() or not callable(self.connection_factory):
@@ -100,6 +102,12 @@ class Worker:
         if stage=='distribute':
             # Change fan-out (subscribers, answer recall); delivery channels are configured separately.
             return changes.fan_out(connection,org,limit=5)>0
+        if stage=='deliver':
+            if not c.notification_senders or not c.app_url:
+                return False  # no channel configured: notifications stay in the app
+            done=delivery.deliver_notifications(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
+            digests=delivery.send_digests(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
+            return bool(done['sent'] or done['suppressed'] or digests)
         raise ValueError('Unknown worker stage')
 
     def pass_once(self,stop=None):

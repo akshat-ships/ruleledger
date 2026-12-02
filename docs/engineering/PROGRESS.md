@@ -111,3 +111,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: unsubscribe used DELETE, which the governance role must never have (now deactivation); fan-out locked `publications`, which the worker cannot update (now claim-by-insert).
 - Verified (M6 gate): a published change reaches subscribed, authorized users only; a user revoked before fan-out gets nothing and one who left before delivery is suppressed; answers about a past date are not recalled; a failed send stays pending; all CI job configurations (304 tests) and the restricted worker and governance roles.
 - Open: Teams and e-mail senders, digest, document edit drafts (M6b); expert capture and escalation loop (M6c).
+
+## 2026-12-02 — M6b notification delivery (branch `m6/delivery`, on top of `m6/distribution`)
+
+- E-mail (Amazon SES) and Teams activity-feed senders, per-person preferences (immediate, daily digest, in-app; e-mail or Teams), owner-maintained audited contacts, a daily digest and a worker `deliver` stage (ADR-071, migration 0052).
+- Notifications carry no rule text, only topic, kind, effective date, risk and a link into the permission-checked app.
+- Verified: rule text never appears in any sent message; header injection and non-https links refused; people without a contact or in in-app mode are settled in-app only; the digest bundles changes once per day and drops a change whose access was revoked; all CI job configurations (309 tests) and the restricted worker and governance roles, including the digest path.
+- Open: Teams channel goes live with the Teams app manifest (M7); SES bounce handling; document edit drafts and expert capture (M6c).
