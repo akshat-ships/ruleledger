@@ -11,11 +11,11 @@ from time import monotonic
 
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
-from ruleledger.persistence import answer_jobs,connector_scheduler,extraction_jobs,knowledge_scan
+from ruleledger.persistence import answer_jobs,changes,connector_scheduler,extraction_jobs,knowledge_scan
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract'),
-       'answer':('answer',),'governance':('scan',),'all':('connector','parse','discover','extract','answer','scan')}
+       'answer':('answer',),'governance':('scan','distribute'),'all':('connector','parse','discover','extract','answer','scan','distribute')}
 SCAN_INTERVAL_SECONDS=900  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
@@ -97,6 +97,9 @@ class Worker:
             knowledge_scan.scan_organization(connection,organization_id=org)
             self._last_scan=self.clock()
             return False  # periodic work: do not keep the loop busy
+        if stage=='distribute':
+            # Change fan-out (subscribers, answer recall); delivery channels are configured separately.
+            return changes.fan_out(connection,org,limit=5)>0
         raise ValueError('Unknown worker stage')
 
     def pass_once(self,stop=None):
