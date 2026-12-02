@@ -33,6 +33,10 @@ class ExtractionRejected(ValueError):
     pass
 
 
+class EvidenceChanged(ExtractionRejected):
+    """Evidence or triage changed between reading and writing; the job should simply retry."""
+
+
 @dataclass(frozen=True, slots=True)
 class Proposal:
     kind: str

@@ -159,7 +159,7 @@ _QUOTE_HEADER = re.compile(
     r'^(On .{5,200}wrote:|-{2,}\s*(?:Original|Forwarded) Message\s*-{2,}|From: .+\n(?:Sent|Date): |_{10,})',
     re.M | re.I)
 _SIGNOFF = re.compile(r'^(--\s*$|(?:best |kind |warm )?regards,?$|thanks,?$|thank you,?$|cheers,?$|sent from my )', re.I)
-_HEADERS = ('from', 'to', 'cc', 'date', 'subject', 'message-id', 'in-reply-to')
+_HEADERS = ('from', 'to', 'cc', 'date', 'subject', 'message-id', 'in-reply-to', 'auto-submitted', 'authentication-results')
 
 
 def strip_reply_and_signature(body: str) -> str:
@@ -195,7 +195,7 @@ def parse_eml(payload: bytes, out) -> None:
         value = msg.get(name)
         if value:
             out.add('heading' if name == 'subject' else 'header', f'header:{name}',
-                    f'{name.title()}: {_clean(str(value))}')
+                    f'{name.title()}: {_clean(str(value))[:500]}')
     part = msg.get_body(preferencelist=('plain', 'html'))
     body = ''
     if part is not None:

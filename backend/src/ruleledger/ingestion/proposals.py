@@ -6,7 +6,7 @@ from uuid import uuid4
 from ruleledger.domain.temporal import Interval
 from ruleledger.domain.values import InvalidTypedValue, validate_typed_value
 from ruleledger.ingestion.blocks import Block
-from ruleledger.ingestion.extraction import PROMPT_VERSION, ExtractionRejected, extract_with_report, model_input
+from ruleledger.ingestion.extraction import PROMPT_VERSION, EvidenceChanged, ExtractionRejected, ExtractionResult, extract_with_report, model_input
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.publication import _jsonb
 
@@ -34,6 +34,12 @@ def _blocks(cur,scope,source_id,revision_id,actor):
     return tuple(Block(*row[:5],tuple(row[5] or ())) for row in cur.fetchall())
 
 
+def _readable(cur,scope,source_id,revision_id,actor_id):
+    """Blocks extraction may read: communications only through units triaged for extraction."""
+    from ruleledger.persistence.triage import extractable
+    return extractable(cur,scope,source_id,revision_id,_blocks(cur,scope,source_id,revision_id,actor_id))
+
+
 def extract_revision(connection, *, organization_id,workspace_id,source_id,revision_id,actor_id,model,request_active=lambda cur: True):
     """Synthetic internal flow: validate input grants, call approved model, recheck and persist."""
     if not connection.autocommit or connection.info.transaction_status.name != 'IDLE':
@@ -42,21 +48,22 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
     with connection.transaction(),connection.cursor() as cur:
         if not request_active(cur):
             raise ExtractionRejected('Extraction request unavailable')
-        blocks = _blocks(cur,scope,source_id,revision_id,actor_id)
-        digest = sha256(model_input(blocks).encode()).hexdigest()
+        blocks = _readable(cur,scope,source_id,revision_id,actor_id)
+        digest = sha256((model_input(blocks) if blocks else '[]').encode()).hexdigest()
         key = (*scope,source_id,revision_id,model.model_id,PROMPT_VERSION,digest)
         cur.execute("""SELECT id FROM extraction_runs WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
             AND model_id=%s AND prompt_version=%s AND input_digest=%s""",key)
         existing = cur.fetchone()
         if existing:
             return existing[0]
-    extracted = extract_with_report(model,blocks)
+    # Nothing to read (every message triaged as discussion, question or noise): no model call.
+    extracted = extract_with_report(model,blocks) if blocks else ExtractionResult((),0)
     proposals = extracted.proposals
     with connection.transaction(),connection.cursor() as cur:
         if not request_active(cur):
             raise ExtractionRejected('Extraction request unavailable')
-        if _blocks(cur,scope,source_id,revision_id,actor_id)!=blocks:
-            raise ExtractionRejected('Evidence changed; retry extraction')
+        if _readable(cur,scope,source_id,revision_id,actor_id)!=blocks:
+            raise EvidenceChanged('Evidence changed; retry extraction')
         run_id = str(uuid4())
         cur.execute("""INSERT INTO extraction_runs (organization_id,workspace_id,source_id,revision_id,model_id,prompt_version,input_digest,id,rejected_items)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",(*key,run_id,extracted.rejected))
@@ -65,6 +72,11 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
                 AND model_id=%s AND prompt_version=%s AND input_digest=%s""",key)
             return cur.fetchone()[0]
         for proposal in proposals:
+            # A re-run (new model, new prompt, relabelled message) does not repeat a proposal still awaiting the owner.
+            cur.execute("""SELECT 1 FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
+                AND locator=%s AND quote=%s AND kind=%s AND candidate_id IS NULL""",(*scope,source_id,revision_id,proposal.locator,proposal.quote,proposal.kind))
+            if cur.fetchone():
+                continue
             cur.execute("""INSERT INTO extraction_proposals (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,quote,
                 effective_date_hint,typed_value,scope_hint,parameter) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,str(uuid4()),run_id,source_id,revision_id,
                 proposal.locator,proposal.kind,proposal.statement,proposal.quote,proposal.effective_date_hint,
