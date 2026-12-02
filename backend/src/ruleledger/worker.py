@@ -11,11 +11,11 @@ from time import monotonic
 
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
-from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,extraction_jobs,knowledge_scan
+from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,extraction_jobs,knowledge_scan
 
 
-LANES={'connector':('connector',),'ingestion':('parse','discover','extract'),
-       'answer':('answer',),'governance':('scan','distribute','deliver'),'all':('connector','parse','discover','extract','answer','scan','distribute','deliver')}
+LANES={'connector':('connector',),'ingestion':('parse','discover','extract','draft'),
+       'answer':('answer',),'governance':('scan','distribute','deliver'),'all':('connector','parse','discover','extract','draft','answer','scan','distribute','deliver')}
 SCAN_INTERVAL_SECONDS=900  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
@@ -91,6 +91,9 @@ class Worker:
             return extraction_jobs.discover(connection,org)
         if stage=='extract':
             return extraction_jobs.process_one(connection,org,route=c.extraction_route,model=c.extraction_model)
+        if stage=='draft':
+            # Edit drafts for documents still stating a replaced rule; same approved model and budget as extraction.
+            return document_edits.draft_edits(connection,org,route=c.extraction_route,model=c.extraction_model,limit=2)>0
         if stage=='answer':
             return answer_jobs.process_governed(connection,org,approved_routes=c.answer_routes,models=c.answer_models)
         if stage=='scan':

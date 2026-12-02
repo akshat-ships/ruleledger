@@ -118,3 +118,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Notifications carry no rule text, only topic, kind, effective date, risk and a link into the permission-checked app.
 - Verified: rule text never appears in any sent message; header injection and non-https links refused; people without a contact or in in-app mode are settled in-app only; the digest bundles changes once per day and drops a change whose access was revoked; all CI job configurations (309 tests) and the restricted worker and governance roles, including the digest path.
 - Open: Teams channel goes live with the Teams app manifest (M7); SES bounce handling; document edit drafts and expert capture (M6c).
+
+## 2026-12-02 — M6c expert capture and document edit drafts (branch `m6/capture`, on top of `m6/delivery`)
+
+- Expert replies to escalated questions and five-question know-how notes become submissions that an owner accepts into the quarantine upload path or rejects; the asker can follow their question (ADR-072, migration 0053).
+- Worker `draft` stage drafts the edit a still-current document needs after one of its rules changed, with model-free checks; owners apply or dismiss drafts (audited); nothing is written to documents.
+- Fixed during the work: the figure check counted dates and trailing punctuation as figures, which would have flagged good drafts.
+- Verified: a reply goes reply → owner acceptance → screening → second-person review → release → parsing, and triage sees the question as context; nothing is published by a reply; no draft when the document itself was updated; all CI job configurations (314 tests) and the restricted roles.
+- M6 complete. Next: M7 interfaces (web app, Teams bot, agent API/MCP).
