@@ -18,7 +18,7 @@ from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
 from ruleledger.persistence.connector_onboarding import request_microsoft_collection,request_microsoft_drive,list_microsoft_requests,list_admin_reviews,decide_admin_review
 from ruleledger.persistence.extraction_jobs import pending_proposals
-from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,list_pending,
+from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,corroborate_candidate,list_pending,
     escalate_question,preview_question,close_question)
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import list_revisions
@@ -73,6 +73,12 @@ class CandidateRequest(Assignment):
 class Decision(Body):
     decision_digest: Annotated[str,Field(pattern='^[0-9a-f]{64}$')]
     approve: StrictBool
+    rationale: Reason
+
+
+class Corroboration(Body):
+    decision_digest: Annotated[str,Field(pattern='^[0-9a-f]{64}$')]
+    version_id: Id
     rationale: Reason
 
 
@@ -207,6 +213,12 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     def decide(workspace_id:str,candidate_id:str,body:Decision,identity=Depends(verified_identity)):
         publication=invoke(decide_candidate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
         return {'status':'approved' if body.approve else 'rejected','publication_id':publication}
+
+    @router.post('/candidates/{candidate_id}/corroboration')
+    def corroborate(workspace_id:str,candidate_id:str,body:Corroboration,identity=Depends(verified_identity)):
+        """Same rule as a current version: its evidence is added to that version; nothing new is published."""
+        version=invoke(corroborate_candidate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
+        return {'status':'corroborated','version_id':version}
 
     @router.get('/connector-health')
     def connector_health(workspace_id:str,identity=Depends(verified_identity)):

@@ -193,6 +193,18 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(stage.call_args.kwargs['organization_id'],'a')
             self.assertEqual(stage.call_args.kwargs['identity'].subject,'staff')
             self.assertEqual(client.post(path+'/proposals/p1/candidate',json={**body,'owner_id':'spoof'},headers=headers).status_code,422)
+        corroboration={'decision_digest':'a'*64,'version_id':'v1','rationale':'Same rule as the SOP'}
+        with patch('ruleledger.api.governance.corroborate_candidate',return_value='v1') as corroborate:
+            result=client.post(path+'/candidates/candidate/corroboration',json=corroboration,headers=headers)
+            self.assertEqual((result.status_code,result.json()),(200,{'status':'corroborated','version_id':'v1'}))
+            self.assertEqual(corroborate.call_args.kwargs['identity'].subject,'staff')
+            self.assertEqual(corroborate.call_args.kwargs['version_id'],'v1')
+            self.assertEqual(client.post(path+'/candidates/candidate/corroboration',json={**corroboration,'approve':True},headers=headers).status_code,422)
+            self.assertEqual(client.post(path+'/candidates/candidate/corroboration',json={**corroboration,'decision_digest':'x'},headers=headers).status_code,422)
+        with patch('ruleledger.api.governance.corroborate_candidate',side_effect=PublicationRejected('private evidence')):
+            result=client.post(path+'/candidates/candidate/corroboration',json=corroboration,headers=headers)
+            self.assertEqual(result.status_code,404)
+            self.assertNotIn('private',result.text)
         with patch('ruleledger.api.governance.decide_candidate',side_effect=PublicationRejected('private evidence')):
             result=client.post(path+'/candidates/candidate/decision',json={'decision_digest':'a'*64,'approve':True,'rationale':'Review'},headers=headers)
             self.assertEqual(result.status_code,404)

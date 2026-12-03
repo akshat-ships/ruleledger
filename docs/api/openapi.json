@@ -241,6 +241,35 @@
     "title": "Contact",
     "type": "object"
    },
+   "Corroboration": {
+    "additionalProperties": false,
+    "properties": {
+     "decision_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Decision Digest",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "version_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Version Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision_digest",
+     "version_id",
+     "rationale"
+    ],
+    "title": "Corroboration",
+    "type": "object"
+   },
    "Decision": {
     "additionalProperties": false,
     "properties": {
@@ -725,11 +754,27 @@
       "type": "boolean"
      },
      "applicability": {
+      "anyOf": [
+       {
+        "const": "*",
+        "type": "string"
+       },
+       {
+        "additionalProperties": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxProperties": 5,
+        "propertyNames": {
+         "maxLength": 40,
+         "minLength": 1
+        },
+        "type": "object"
+       }
+      ],
       "default": "*",
-      "maxLength": 200,
-      "minLength": 1,
-      "title": "Applicability",
-      "type": "string"
+      "title": "Applicability"
      },
      "principal_id": {
       "maxLength": 512,
@@ -1504,6 +1549,68 @@
      }
     ],
     "summary": "Assign"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/candidates/{candidate_id}/corroboration": {
+   "post": {
+    "description": "Same rule as a current version: its evidence is added to that version; nothing new is published.",
+    "operationId": "corroborate_v1_workspaces__workspace_id__governance_candidates__candidate_id__corroboration_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Corroboration"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Corroborate"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/candidates/{candidate_id}/decision": {
@@ -2975,6 +3082,48 @@
      }
     ],
     "summary": "Reviewers"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/setup": {
+   "get": {
+    "operationId": "setup_v1_workspaces__workspace_id__governance_setup_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Setup"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/source-revisions": {

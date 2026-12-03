@@ -1,14 +1,14 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ClipboardCheck, FileText, Inbox, MessageSquare, Timer, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, Timer, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { ApiError, api, download } from "@/lib/client";
 import { cx, fmtDate } from "@/lib/format";
-import type { Action, CandidatePreview, Hint, Proposal, QuestionPreview, QueueItem, Reviewer, Submission } from "@/lib/types";
+import type { Action, CandidatePreview, Hint, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
 
 const ACTION: Record<Action, string> = {
   publish: "Publish as a new rule",
@@ -26,7 +26,8 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
   const [preview, setPreview] = useState<CandidatePreview | null>(null);
   const [error, setError] = useState("");
   const [rationale, setRationale] = useState("");
-  const [busy, setBusy] = useState<"" | "approve" | "reject">("");
+  const [busy, setBusy] = useState<"" | "approve" | "reject" | "corroborate">("");
+  const [matched, setMatched] = useState("");
   const load = useCallback(() => {
     setError("");
     api<CandidatePreview>(`/governance/candidates/${encodeURIComponent(id)}`).then(setPreview, (e) => setError(message(e, "Could not load this review.")));
@@ -38,12 +39,22 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
   const [, , from, to] = preview.candidate;
   const rec = preview.recommendation;
 
-  const decide = async (approve: boolean) => {
-    setBusy(approve ? "approve" : "reject");
+  // A corroborating candidate restates a current rule: its evidence can be added to that rule instead of publishing a duplicate.
+  const current = rec.action === "corroborate"
+    ? preview.overlaps.filter((o) => rec.assessments.some((a) => a.version_id === o.version_id && a.status === "current")) : [];
+  const target = matched || (current.length === 1 ? current[0].version_id : "");
+
+  const decide = async (kind: "approve" | "reject" | "corroborate") => {
+    setBusy(kind);
     setError("");
     try {
-      await api(`/governance/candidates/${encodeURIComponent(id)}/decision`, {
-        method: "POST", body: { decision_digest: preview.decision_digest, approve, rationale: rationale.trim() } });
+      if (kind === "corroborate") {
+        await api(`/governance/candidates/${encodeURIComponent(id)}/corroboration`, {
+          method: "POST", body: { decision_digest: preview.decision_digest, version_id: target, rationale: rationale.trim() } });
+      } else {
+        await api(`/governance/candidates/${encodeURIComponent(id)}/decision`, {
+          method: "POST", body: { decision_digest: preview.decision_digest, approve: kind === "approve", rationale: rationale.trim() } });
+      }
       onDone();
     } catch (e) {
       // A 404 here usually means the evidence or the rules changed since this page loaded.
@@ -120,11 +131,24 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
       <div className="space-y-3">
         <TextArea label="Why (kept in the audit trail)" value={rationale} onChange={setRationale} required maxLength={2000} />
         {error && <ErrorNote message={error} />}
+        {current.length > 1 && (
+          <Select label="Which current rule does it match?" value={matched} onChange={setMatched} placeholder="Choose the rule"
+            options={current.map((o) => ({ value: o.version_id, label: o.statement }))} />
+        )}
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" icon={CheckCircle2} busy={busy === "approve"} disabled={!rationale.trim() || !preview.policy.allowed || !!busy}
-            onClick={() => decide(true)}>Approve</Button>
-          <Button variant="outline" icon={XCircle} busy={busy === "reject"} disabled={!rationale.trim() || !!busy} onClick={() => decide(false)}>Reject</Button>
+          {current.length > 0 && (
+            <Button variant="primary" icon={Link2} busy={busy === "corroborate"} disabled={!rationale.trim() || !target || !preview.policy.allowed || !!busy}
+              onClick={() => decide("corroborate")}>Confirm it matches</Button>
+          )}
+          <Button variant={current.length ? "outline" : "primary"} icon={CheckCircle2} busy={busy === "approve"}
+            disabled={!rationale.trim() || !preview.policy.allowed || !!busy} onClick={() => decide("approve")}>
+            {current.length ? "Publish as a separate rule" : "Approve"}
+          </Button>
+          <Button variant="outline" icon={XCircle} busy={busy === "reject"} disabled={!rationale.trim() || !!busy} onClick={() => decide("reject")}>Reject</Button>
         </div>
+        {current.length > 0 && (
+          <p className="text-xs text-muted">Confirming adds this evidence to the current rule. The rule&apos;s wording and dates stay the same, and nothing new is published.</p>
+        )}
       </div>
     </article>
   );
@@ -187,40 +211,114 @@ function QuestionReview({ id, onDone }: { id: string; onDone: () => void }) {
   );
 }
 
+/** Second-person check of a quarantined document before the owner can release it for processing. */
+function UploadReview({ uploadId, receiptId, onDone }: { uploadId: string; receiptId: string; onDone: () => void }) {
+  const [doc, setDoc] = useState<UploadPreview | null>(null);
+  const [rationale, setRationale] = useState("");
+  const [inspected, setInspected] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const base = `/governance/uploads/${encodeURIComponent(uploadId)}/reviews/${encodeURIComponent(receiptId)}`;
+  useEffect(() => {
+    api<UploadPreview>(base).then(setDoc, (e) => setError(message(e, "Could not load this document.")));
+  }, [base]);
+  if (error && !doc) return <ErrorNote message={error} />;
+  if (!doc) return <SkeletonRows rows={3} />;
+  const decide = async (approved: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`${base}/decision`, { method: "POST", body: { approved, rationale: rationale.trim(), reviewed_original: doc.binary && inspected } });
+      onDone();
+    } catch (e) {
+      setError(message(e, "Could not save the decision."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ext = doc.media_type.split("/").pop()?.replace(/[^a-z]/g, "").slice(0, 5) || "bin";
+  return (
+    <article className="space-y-5" aria-label="Document review">
+      <div>
+        <p className="eyebrow">Document to admit</p>
+        <p className="mt-2 font-display text-xl font-semibold leading-snug">{doc.title}</p>
+        <p className="mt-1 font-mono text-[11px] text-muted">{doc.media_type} · {doc.size_bytes.toLocaleString()} bytes · SHA-256 {doc.content_sha256.slice(0, 12)}…</p>
+      </div>
+      <p className="text-sm text-muted">Check that this document is what it claims to be and that the team may use it. Approving does not publish any rule; it lets the owner send it for processing.</p>
+      {doc.binary ? (
+        <div className="space-y-3">
+          <div role="note" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+            <span>Open the original only in your organisation&apos;s approved environment for untrusted files. Screening is not a guarantee that it is safe.</span>
+          </div>
+          <Button icon={Download} onClick={() => download(`${base}/original`, `review-original.${ext}`).catch((e) => setError(message(e, "Could not download the original.")))}>
+            Download the original
+          </Button>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input type="checkbox" checked={inspected} onChange={(e) => setInspected(e.target.checked)} className="h-4 w-4 accent-rose" />
+            I inspected the original in the approved environment
+          </label>
+        </div>
+      ) : (
+        <Card className="max-h-80 overflow-auto p-4"><pre className="whitespace-pre-wrap font-mono text-xs text-ink">{doc.content}</pre></Card>
+      )}
+      <TextArea label="Why (kept in the audit trail)" value={rationale} onChange={setRationale} required maxLength={2000} />
+      {error && <ErrorNote message={error} />}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" icon={FileCheck2} busy={busy} disabled={!rationale.trim() || (doc.binary && !inspected)} onClick={() => decide(true)}>Approve for release</Button>
+        <Button variant="outline" icon={XCircle} disabled={busy || !rationale.trim()} onClick={() => decide(false)}>Reject</Button>
+      </div>
+    </article>
+  );
+}
+
+type Item = { kind: "candidate" | "question"; id: string } | { kind: "document"; id: string; receipt: string };
+
 function Assigned() {
-  const [pending, setPending] = useState<{ candidates: string[]; questions: string[] } | null>(null);
-  const [selected, setSelected] = useState<{ kind: "candidate" | "question"; id: string } | null>(null);
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [selected, setSelected] = useState<Item | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<{ candidates: string[]; questions: string[] }>("/governance/pending").then((p) => {
-      setPending(p);
-      setSelected((s) => s ?? (p.candidates[0] ? { kind: "candidate", id: p.candidates[0] } : p.questions[0] ? { kind: "question", id: p.questions[0] } : null));
+    Promise.all([
+      api<{ candidates: string[]; questions: string[] }>("/governance/pending"),
+      api<{ reviews: { upload_id: string; receipt_id: string }[] }>("/governance/upload-reviews"),
+    ]).then(([p, u]) => {
+      const all: Item[] = [...p.candidates.map((id) => ({ kind: "candidate" as const, id })), ...p.questions.map((id) => ({ kind: "question" as const, id })),
+        ...u.reviews.map((r) => ({ kind: "document" as const, id: r.upload_id, receipt: r.receipt_id }))];
+      setItems(all);
+      setSelected((s) => s ?? all[0] ?? null);
     }, (e) => setError(message(e, "Could not load your reviews.")));
   }, []);
   useEffect(load, [load]);
   const done = () => { setSelected(null); load(); };
 
   if (error) return <ErrorNote message={error} onRetry={load} />;
-  if (!pending) return <SkeletonRows rows={3} />;
-  const items = [...pending.candidates.map((id) => ({ kind: "candidate" as const, id })), ...pending.questions.map((id) => ({ kind: "question" as const, id }))];
-  if (!items.length) return <Empty icon={ClipboardCheck} title="Nothing waiting for you">Rules and questions assigned to you appear here.</Empty>;
+  if (!items) return <SkeletonRows rows={3} />;
+  if (!items.length) return <Empty icon={ClipboardCheck} title="Nothing waiting for you">Rules, questions and documents assigned to you appear here.</Empty>;
+  const count = { candidate: 0, question: 0, document: 0 };
+  const ICON = { candidate: ClipboardCheck, question: MessageSquare, document: FileText };
+  const NAME = { candidate: "Rule", question: "Question", document: "Document" };
   return (
     <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
       <ul className="flex gap-2 overflow-x-auto lg:block lg:space-y-1" aria-label="Assigned to you">
-        {items.map((item, i) => (
-          <li key={item.kind + item.id} className="shrink-0">
-            <button type="button" onClick={() => setSelected(item)} aria-current={selected?.id === item.id ? "true" : undefined}
-              className={cx("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm",
-                selected?.id === item.id ? "bg-ink text-surface" : "text-ink hover:bg-fill")}>
-              {item.kind === "candidate" ? <ClipboardCheck className="h-4 w-4" aria-hidden /> : <MessageSquare className="h-4 w-4" aria-hidden />}
-              {item.kind === "candidate" ? `Rule ${i + 1}` : `Question ${i - pending.candidates.length + 1}`}
-            </button>
-          </li>
-        ))}
+        {items.map((item) => {
+          const Icon = ICON[item.kind];
+          const n = ++count[item.kind];
+          const active = selected?.kind === item.kind && selected.id === item.id;
+          return (
+            <li key={item.kind + item.id} className="shrink-0">
+              <button type="button" onClick={() => setSelected(item)} aria-current={active ? "true" : undefined}
+                className={cx("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm", active ? "bg-ink text-surface" : "text-ink hover:bg-fill")}>
+                <Icon className="h-4 w-4" aria-hidden />{NAME[item.kind]} {n}
+              </button>
+            </li>
+          );
+        })}
       </ul>
       <div>
         {selected?.kind === "candidate" && <CandidateReview key={selected.id} id={selected.id} onDone={done} />}
         {selected?.kind === "question" && <QuestionReview key={selected.id} id={selected.id} onDone={done} />}
+        {selected?.kind === "document" && <UploadReview key={selected.id} uploadId={selected.id} receiptId={selected.receipt} onDone={done} />}
       </div>
     </div>
   );

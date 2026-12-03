@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { apiPath, query, sameOrigin } from "../lib/proxy";
+import { MAX_BODY, apiPath, bodyLimit, isOriginalDownload, query, sameOrigin } from "../lib/proxy";
 
 const MOCK = "http://127.0.0.1:4010/__calls";
 
@@ -25,6 +25,23 @@ test("proxy rules", () => {
   expect(sameOrigin("POST", "https://evil.example", "app.example")).toBe(false);
   expect(sameOrigin("POST", null, "app.example")).toBe(false);
   expect(query("?limit=5&before=2026-01-01&Evil=x&%24x=1")).toBe("?limit=5&before=2026-01-01");
+  expect(bodyLimit("/v1/workspaces/ap/governance/uploads/binary")).toBeGreaterThan(MAX_BODY);
+  for (const other of ["/v1/workspaces/ap/governance/uploads", "/v1/workspaces/ap/governance/uploads/binary/x", "/v1/workspaces/ap/answers"]) {
+    expect(bodyLimit(other)).toBe(MAX_BODY);
+  }
+  expect(isOriginalDownload("GET", "/v1/workspaces/ap/governance/uploads/u/reviews/r/original")).toBe(true);
+  expect(isOriginalDownload("POST", "/v1/workspaces/ap/governance/uploads/u/reviews/r/original")).toBe(false);
+  expect(isOriginalDownload("GET", "/v1/workspaces/ap/governance/uploads/u/reviews/r")).toBe(false);
+});
+
+test("only binary uploads may exceed the normal body limit", async ({ request }) => {
+  const big = { title: "x", media_type: "text/plain", content: "a".repeat(1_100_000), request_key: "k", authorized: true };
+  const headers = { Origin: "http://127.0.0.1:3100" };
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads", { headers, data: big })).status()).toBe(413);
+  const binary = { title: "x", media_type: "application/pdf", payload_base64: "a".repeat(1_100_000), request_key: "k", authorized: true };
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: binary })).status()).toBe(202);
+  const tooBig = { ...binary, payload_base64: "a".repeat(1_500_000) };
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: tooBig })).status()).toBe(413);
 });
 
 test("an answer cites its sources and shows the older rule", async ({ page }) => {

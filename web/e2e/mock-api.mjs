@@ -9,7 +9,52 @@ const polls = {};
 let role = "owner";
 const decided = new Set();
 
-const preview = (id) => ({
+const matches = {
+  decision_digest: "c".repeat(64), proposed_statement: "Payments are released in the Friday run.",
+  candidate: ["claim-pay", "x", "2026-06-01T00:00:00+00:00", null], applicability: {},
+  passages: [{ source_id: "manual:faq", revision_id: "r1", locator: "line:8", title: "AP FAQ", citation: null, text: "Payments are released in the Friday run." }],
+  source_ranks: [["manual:faq", 4]],
+  overlaps: [{ version_id: "v5", statement: "Payments run on Fridays.", valid_from: "2026-01-01T00:00:00+00:00", valid_to: null, relation: "same" }],
+  recommendation: { action: "corroborate", reason: "Agrees with the AP SOP.", replaces_version_id: null,
+    assessments: [{ version_id: "v5", status: "current", reason: "Stated by the SOP." }], conflicts: [] },
+  policy: { allowed: true, requires: "any_reviewer", risk: "normal", reasons: [] },
+};
+const PDF = Buffer.from("%PDF-1.4\n% synthetic review original\n%%EOF\n");
+const fresh = () => ({
+  uploads: [
+    { upload_id: "up-1", title: "Northwind contract.pdf", media_type: "application/pdf", size_bytes: 40211, submitted_at: "2026-12-01T09:00:00+00:00",
+      status: "quarantined", screening_status: "clean", review_status: "not_assigned", receipt_id: "rc-1", scan_job_status: "clean", scan_attempts: 1 },
+    { upload_id: "up-2", title: "AP SOP v4.1.docx", media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size_bytes: 88000,
+      submitted_at: "2026-11-30T09:00:00+00:00", status: "quarantined", screening_status: "clean", review_status: "approved_for_release", receipt_id: "rc-2",
+      scan_job_status: "clean", scan_attempts: 1 },
+    { upload_id: "up-3", title: "Vendor list.xlsx", media_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size_bytes: 12000,
+      submitted_at: "2026-12-02T09:00:00+00:00", status: "quarantined", screening_status: "pending", review_status: "not_assigned", receipt_id: null,
+      scan_job_status: "running", scan_attempts: 1 },
+  ],
+  drafts: [{ change_id: "pub-2", source_id: "manual:faq", revision_id: "r1", locator: "line:4", original_text: "The price tolerance is 1% of line value.",
+    proposed_text: "The price tolerance is 2% of line value.", summary: "Raises the tolerance to 2% from 1 May 2026.", problems: [],
+    diff: [["equal", "The price tolerance is"], ["delete", "1%"], ["insert", "2%"], ["equal", "of line value."]], created_at: "2026-12-01T09:00:00+00:00" }],
+  units: [
+    { unit: "message:1@2026-11-20T09:00:00Z", blocks: 1, text: "From Monday the Friday run moves to Thursday for December.", truncated: false, sender: "priya@contoso.example",
+      label: "proposal", reason: "States a change to the payment run", question: null, method: "model", decided_by: null, extracted: true },
+    { unit: "message:2@2026-11-20T09:05:00Z", blocks: 1, text: "Thanks!", truncated: false, sender: "ravi@contoso.example",
+      label: "noise", reason: "Courtesy", question: null, method: "rule", decided_by: null, extracted: false },
+  ],
+  setup: {
+    topics: [
+      { topic_id: "t1", label: "Price tolerance", risk: "normal", risk_basis: "default", rationale: null, owners: [{ principal_id: "priya", applicability: { client: "Northwind" } }] },
+      { topic_id: "t2", label: "Vendor bank details", risk: "high", risk_basis: 'default for "bank details" topics', rationale: null, owners: [] },
+    ],
+    review_targets: { high_risk_days: 2, normal_days: 5 },
+    members: [{ principal_id: "owner", role: "owner", contacts: [] }, { principal_id: "priya", role: "reviewer", contacts: [{ channel: "email", address: "p***@contoso.example" }] },
+      { principal_id: "ravi", role: "reviewer", contacts: [] }, { principal_id: "clerk", role: "employee", contacts: [] }],
+  },
+  entities: [{ id: "e1", canonical_name: "Northwind Infrastructure", aliases: ["NW Infra", "Northwind Infrastructure"] },
+    { id: "e2", canonical_name: "Northwind Infra Ltd", aliases: ["Northwind Infra Ltd"] }],
+});
+let state = fresh();
+
+const preview = (id) => id === "cand-3" ? matches : ({
   decision_digest: id === "cand-1" ? "a".repeat(64) : "b".repeat(64),
   proposed_statement: id === "cand-1" ? "Price tolerance is 2% of line value." : "Vendor bank changes need a call-back to the number on file.",
   candidate: [id === "cand-1" ? "claim-1" : "claim-2", "x", "2026-05-01T00:00:00+00:00", null],
@@ -66,7 +111,7 @@ function send(res, status, body) {
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://mock");
   if (url.pathname === "/__calls") return send(res, 200, calls);
-  if (url.pathname === "/__reset") { decided.clear(); role = "owner"; calls.length = 0; return send(res, 200, {}); }
+  if (url.pathname === "/__reset") { decided.clear(); role = "owner"; calls.length = 0; state = fresh(); return send(res, 200, {}); }
   if (url.pathname === "/__role") { role = url.searchParams.get("role") ?? "owner"; return send(res, 200, { role }); }
   let body = "";
   for await (const chunk of req) body += chunk;
@@ -74,7 +119,89 @@ createServer(async (req, res) => {
   if (req.headers.authorization !== TOKEN) return send(res, 401, { detail: "Not authenticated" });
   const p = url.pathname;
   if (p === `${W}/me`) return send(res, 200, { principal_id: role === "owner" ? "owner" : "ravi", role, workspace_id: "ap" });
-  if (p === `${W}/governance/pending`) return send(res, 200, { candidates: ["cand-1", "cand-2"].filter((c) => !decided.has(c)), questions: decided.has("q-1") ? [] : ["q-1"] });
+  if (p === `${W}/governance/pending`) return send(res, 200, { candidates: ["cand-1", "cand-2", "cand-3"].filter((c) => !decided.has(c)), questions: decided.has("q-1") ? [] : ["q-1"] });
+  const corro = /\/governance\/candidates\/([^/]+)\/corroboration$/.exec(p);
+  if (corro) {
+    const b = JSON.parse(body);
+    if (b.decision_digest !== preview(corro[1]).decision_digest || b.version_id !== "v5") return send(res, 404, { detail: "Governance action unavailable" });
+    decided.add(corro[1]);
+    return send(res, 200, { status: "corroborated", version_id: "v5" });
+  }
+  if (p === `${W}/governance/upload-reviews`) return send(res, 200, { reviews: decided.has("up-9") ? [] : [{ upload_id: "up-9", receipt_id: "rc-9" }] });
+  if (p === `${W}/governance/uploads/up-9/reviews/rc-9`) return send(res, 200, { upload_id: "up-9", receipt_id: "rc-9", title: "Contoso rate card.pdf",
+    media_type: "application/pdf", content: null, binary: true, size_bytes: PDF.length, content_sha256: "d".repeat(64) });
+  if (p === `${W}/governance/uploads/up-9/reviews/rc-9/original`) {
+    res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="review-original.pdf"' });
+    return res.end(PDF);
+  }
+  if (p === `${W}/governance/uploads/up-9/reviews/rc-9/decision`) {
+    const b = JSON.parse(body);
+    if (b.approved && !b.reviewed_original) return send(res, 422, { detail: "Invalid" });
+    decided.add("up-9");
+    return send(res, 200, { status: b.approved ? "approved_for_release" : "rejected", receipt_id: "rc-9" });
+  }
+  // Sources
+  if (p === `${W}/governance/source-revisions`) return send(res, 200, { next_offset: null, revisions: [
+    { source_id: "teams:ap-channel", revision_id: "r1", received_at: "2026-11-20T10:00:00+00:00", parse_status: "parsed", parse_attempts: 1, error_code: null, extraction_status: "ready" },
+    { source_id: "manual:ap-sop-scan", revision_id: "r2", received_at: "2026-11-19T10:00:00+00:00", parse_status: "failed", parse_attempts: 3,
+      error_code: "parse_review_required", extraction_status: "awaiting_parse" }] });
+  if (p === `${W}/governance/sources/teams%3Aap-channel/revisions/r1/triage` || p === `${W}/governance/sources/teams:ap-channel/revisions/r1/triage`)
+    return send(res, 200, { units: state.units });
+  if (p === `${W}/governance/triage/relabel`) {
+    const b = JSON.parse(body);
+    state.units = state.units.map((u) => u.unit === b.unit ? { ...u, label: b.label, reason: b.rationale, method: "owner", decided_by: "owner" } : u);
+    return send(res, 200, { label: b.label });
+  }
+  if (p === `${W}/governance/uploads` && req.method === "GET") return send(res, 200, { uploads: state.uploads, release_enabled: true, binary_enabled: true });
+  if (p === `${W}/governance/uploads` || p === `${W}/governance/uploads/binary`) {
+    const b = JSON.parse(body);
+    state.uploads.unshift({ upload_id: "up-new", title: b.title, media_type: b.media_type, size_bytes: (b.content ?? b.payload_base64).length, submitted_at: "2026-12-03T09:00:00+00:00",
+      status: "quarantined", screening_status: "pending", review_status: "not_assigned", receipt_id: null, scan_job_status: "queued", scan_attempts: 0 });
+    return send(res, 202, { upload_id: "up-new", status: "quarantined" });
+  }
+  if (p === `${W}/governance/uploads/up-1/assignment`) {
+    state.uploads = state.uploads.map((u) => u.upload_id === "up-1" ? { ...u, review_status: "assigned" } : u);
+    return send(res, 200, { receipt_id: "rc-1", status: "assigned" });
+  }
+  if (p === `${W}/governance/uploads/up-2/release`) {
+    state.uploads = state.uploads.map((u) => u.upload_id === "up-2" ? { ...u, status: "released" } : u);
+    return send(res, 200, { status: "released" });
+  }
+  if (p === `${W}/governance/edit-drafts`) return send(res, 200, { drafts: state.drafts });
+  if (p === `${W}/governance/edit-drafts/decision`) { state.drafts = []; return send(res, 200, { status: "applied" }); }
+  // Setup
+  if (p === `${W}/governance/setup`) return send(res, 200, state.setup);
+  if (p === `${W}/governance/topics/risk`) {
+    const b = JSON.parse(body);
+    state.setup.topics = state.setup.topics.map((t) => t.label === b.topic ? { ...t, risk: b.risk, risk_basis: "set by an owner", rationale: b.rationale } : t);
+    return send(res, 200, b);
+  }
+  if (p === `${W}/governance/topic-owners`) {
+    const b = JSON.parse(body);
+    const key = (o) => o.principal_id + JSON.stringify(o.applicability);
+    state.setup.topics = state.setup.topics.map((t) => t.label !== b.topic ? t : { ...t, owners: b.active === false
+      ? t.owners.filter((o) => key(o) !== key(b)) : [...t.owners, { principal_id: b.principal_id, applicability: b.applicability ?? "*" }] });
+    return send(res, 200, b);
+  }
+  if (p === `${W}/governance/review-targets`) { state.setup.review_targets = JSON.parse(body); return send(res, 200, {}); }
+  const contact = /\/governance\/contacts\/([^/]+)$/.exec(p);
+  if (contact) {
+    const b = JSON.parse(body);
+    state.setup.members = state.setup.members.map((m) => m.principal_id === contact[1] ? { ...m, contacts: [{ channel: "email", address: `${b.address[0]}***@${b.address.split("@")[1]}` }] } : m);
+    return send(res, 200, {});
+  }
+  if (p === `${W}/governance/entities` && req.method === "GET") return send(res, 200, { entities: url.searchParams.get("kind") === "client" ? state.entities : [] });
+  if (p === `${W}/governance/entities`) {
+    const b = JSON.parse(body);
+    state.entities.push({ id: "e3", canonical_name: b.canonical_name, aliases: [b.canonical_name, ...b.aliases] });
+    return send(res, 201, { entity_id: "e3" });
+  }
+  const alias = /\/governance\/entities\/([^/]+)\/aliases$/.exec(p);
+  if (alias) { state.entities = state.entities.map((e) => e.id === alias[1] ? { ...e, aliases: [...e.aliases, JSON.parse(body).alias] } : e); return send(res, 200, {}); }
+  const merge = /\/governance\/entities\/([^/]+)\/merge$/.exec(p);
+  if (merge) { const gone = JSON.parse(body).merge_id; state.entities = state.entities.filter((e) => e.id !== gone); return send(res, 200, {}); }
+  if (p === `${W}/governance/catalog-suggestions`) return send(res, 200, { suggestions: [{ parameter: "days", topic: "Payment terms", label: "standard days",
+    proposals: 4, examples: ["p1", "p2", "p3"], suggested_scope: {}, existing: [] }] });
   const cand = /\/governance\/candidates\/([^/]+)(\/decision)?$/.exec(p);
   if (cand) {
     if (!cand[2]) return send(res, 200, preview(cand[1]));

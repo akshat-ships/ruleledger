@@ -4,6 +4,17 @@
  * JSON bodies only, a bounded size, and same-origin requests for anything that changes state.
  */
 export const MAX_BODY = 1_000_000;
+/** A 1 MiB document as base64 JSON; the API enforces the exact limit. Only this path gets it. */
+export const MAX_BINARY_UPLOAD_BODY = 1_410_000;
+
+export function bodyLimit(path: string): number {
+  return /^\/v1\/workspaces\/[^/]+\/governance\/uploads\/binary$/.test(path) ? MAX_BINARY_UPLOAD_BODY : MAX_BODY;
+}
+
+/** The only response the proxy passes through as bytes: a reviewer's copy of a quarantined original, always as a download. */
+export function isOriginalDownload(method: string, path: string): boolean {
+  return method === "GET" && /^\/v1\/workspaces\/[^/]+\/governance\/uploads\/[^/]+\/reviews\/[^/]+\/original$/.test(path);
+}
 
 export function apiPath(segments: string[], workspace: string): string | null {
   if (!segments.length || segments.length > 12) return null;

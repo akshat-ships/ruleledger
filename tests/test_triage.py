@@ -153,6 +153,8 @@ class TriageDatabaseTests(unittest.TestCase):
         labels = {r['unit'].split('@')[0]: (r['label'], r['method']) for r in triage_overview(self.db, **self.owner, source_id='teams', revision_id='r1')}
         self.assertEqual(labels, {'message:1': ('proposal', 'model'), 'message:2': ('decision', 'model'), 'message:3': ('noise', 'rule'),
                                   'message:4': ('question', 'model'), 'message:5': ('noise', 'model'), 'message:6': ('discussion', 'model')})
+        teams = triage_overview(self.db, **self.owner, source_id='teams', revision_id='r1')
+        self.assertTrue(all(isinstance(u['text'], str) and u['text'] and len(u['text']) <= 1200 for u in teams))  # owners read what they relabel
         meeting = triage_overview(self.db, **self.owner, source_id='meeting', revision_id='r1')
         self.assertEqual([(m['blocks'], m['label']) for m in meeting], [(12, 'discussion'), (2, 'decision')])
         self.assertEqual(triage_overview(self.db, **self.owner, source_id='mail', revision_id='r1')[0]['label'], 'spoof')

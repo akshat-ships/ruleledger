@@ -10,7 +10,11 @@ export class ApiError extends Error {
           ? "This isn't available to you, or it no longer exists."
           : status === 409
             ? "Someone else just changed this. Refresh and try again."
-            : status === 422
+            : status === 413
+              ? "That file is too large."
+              : status === 415
+                ? "That kind of file isn't supported."
+                : status === 422
               ? "That request wasn't valid."
               : status === 429
                 ? "Too many requests in progress. Try again shortly."
@@ -28,6 +32,18 @@ export async function api<T>(path: string, init?: { method?: "GET" | "POST" | "P
   });
   if (!response.ok) throw new ApiError(response.status);
   return (await response.json()) as T;
+}
+
+/** Saves a file the API returns as a download (the proxy only allows this for quarantined originals). */
+export async function download(path: string, filename: string): Promise<void> {
+  const response = await fetch(`/api/rl/v1/workspaces/${encodeURIComponent(WORKSPACE)}${path}`, { cache: "no-store" });
+  if (!response.ok) throw new ApiError(response.status);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function requestKey(): string {
