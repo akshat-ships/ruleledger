@@ -99,3 +99,15 @@ class S3EvidenceStore:
         finally:
             if body is not None:
                 body.close()
+
+
+class S3ObjectDeleter:
+    """Permanently deletes one object version (used only by administrator purges, with separately granted rights)."""
+
+    def __init__(self, client):
+        self._client = client
+
+    def delete_version(self, *, bucket, key, version):
+        if not bucket or not key or not version or version == 'null':
+            raise ObjectStorageError('A specific object version is required')
+        self._client.delete_object(Bucket=bucket, Key=key, VersionId=version)
