@@ -1,0 +1,3990 @@
+{
+ "components": {
+  "schemas": {
+   "AliasRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "active": {
+      "default": true,
+      "title": "Active",
+      "type": "boolean"
+     },
+     "alias": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Alias",
+      "type": "string"
+     }
+    },
+    "required": [
+     "alias"
+    ],
+    "title": "AliasRequest",
+    "type": "object"
+   },
+   "AnswerQuery": {
+    "additionalProperties": false,
+    "properties": {
+     "context": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "maxProperties": 32,
+      "title": "Context",
+      "type": "object"
+     },
+     "known_at": {
+      "format": "date-time",
+      "title": "Known At",
+      "type": "string"
+     },
+     "question": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+     },
+     "request_key": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Request Key",
+      "type": "string"
+     },
+     "valid_at": {
+      "format": "date-time",
+      "title": "Valid At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "valid_at",
+     "known_at",
+     "request_key",
+     "question"
+    ],
+    "title": "AnswerQuery",
+    "type": "object"
+   },
+   "Assignment": {
+    "additionalProperties": false,
+    "properties": {
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "reviewer_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Reviewer Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reviewer_id",
+     "rationale"
+    ],
+    "title": "Assignment",
+    "type": "object"
+   },
+   "CandidateRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "claim_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Claim Id",
+      "type": "string"
+     },
+     "confirmed_statement": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Confirmed Statement",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "replaces_version_id": {
+      "anyOf": [
+       {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Replaces Version Id"
+     },
+     "reviewer_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Reviewer Id",
+      "type": "string"
+     },
+     "valid_from": {
+      "format": "date-time",
+      "title": "Valid From",
+      "type": "string"
+     },
+     "valid_to": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Valid To"
+     }
+    },
+    "required": [
+     "reviewer_id",
+     "rationale",
+     "claim_id",
+     "confirmed_statement",
+     "valid_from"
+    ],
+    "title": "CandidateRequest",
+    "type": "object"
+   },
+   "CatalogRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "applicability": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "maxProperties": 32,
+      "title": "Applicability",
+      "type": "object"
+     },
+     "label": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     },
+     "topic": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Topic",
+      "type": "string"
+     }
+    },
+    "required": [
+     "topic",
+     "label"
+    ],
+    "title": "CatalogRequest",
+    "type": "object"
+   },
+   "ClaimQuery": {
+    "additionalProperties": false,
+    "properties": {
+     "context": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "maxProperties": 32,
+      "title": "Context",
+      "type": "object"
+     },
+     "known_at": {
+      "format": "date-time",
+      "title": "Known At",
+      "type": "string"
+     },
+     "valid_at": {
+      "format": "date-time",
+      "title": "Valid At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "valid_at",
+     "known_at"
+    ],
+    "title": "ClaimQuery",
+    "type": "object"
+   },
+   "Contact": {
+    "additionalProperties": false,
+    "properties": {
+     "address": {
+      "maxLength": 320,
+      "minLength": 3,
+      "title": "Address",
+      "type": "string"
+     },
+     "channel": {
+      "enum": [
+       "email",
+       "teams"
+      ],
+      "title": "Channel",
+      "type": "string"
+     }
+    },
+    "required": [
+     "channel",
+     "address"
+    ],
+    "title": "Contact",
+    "type": "object"
+   },
+   "Decision": {
+    "additionalProperties": false,
+    "properties": {
+     "approve": {
+      "title": "Approve",
+      "type": "boolean"
+     },
+     "decision_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Decision Digest",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision_digest",
+     "approve",
+     "rationale"
+    ],
+    "title": "Decision",
+    "type": "object"
+   },
+   "EditDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "applied": {
+      "title": "Applied",
+      "type": "boolean"
+     },
+     "change_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Change Id",
+      "type": "string"
+     },
+     "locator": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Locator",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "revision_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Revision Id",
+      "type": "string"
+     },
+     "source_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Source Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "change_id",
+     "source_id",
+     "revision_id",
+     "locator",
+     "applied",
+     "rationale"
+    ],
+    "title": "EditDecision",
+    "type": "object"
+   },
+   "EntityRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "aliases": {
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Aliases",
+      "type": "array"
+     },
+     "canonical_name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Canonical Name",
+      "type": "string"
+     },
+     "kind": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "canonical_name"
+    ],
+    "title": "EntityRequest",
+    "type": "object"
+   },
+   "Escalation": {
+    "additionalProperties": false,
+    "properties": {
+     "consent": {
+      "title": "Consent",
+      "type": "boolean"
+     },
+     "reviewer_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Reviewer Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reviewer_id",
+     "consent"
+    ],
+    "title": "Escalation",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "KnowHow": {
+    "additionalProperties": false,
+    "properties": {
+     "answers": {
+      "additionalProperties": {
+       "maxLength": 2000,
+       "type": "string"
+      },
+      "propertyNames": {
+       "enum": [
+        "subject",
+        "habit",
+        "trigger",
+        "what_to_do",
+        "evidence"
+       ]
+      },
+      "title": "Answers",
+      "type": "object"
+     }
+    },
+    "required": [
+     "answers"
+    ],
+    "title": "KnowHow",
+    "type": "object"
+   },
+   "MergeRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "merge_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Merge Id",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "merge_id",
+     "rationale"
+    ],
+    "title": "MergeRequest",
+    "type": "object"
+   },
+   "MicrosoftAdminDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "approved": {
+      "title": "Approved",
+      "type": "boolean"
+     },
+     "collection_verified": {
+      "title": "Collection Verified",
+      "type": "boolean"
+     },
+     "consent_verified": {
+      "title": "Consent Verified",
+      "type": "boolean"
+     },
+     "identity_mapping_verified": {
+      "title": "Identity Mapping Verified",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "approved",
+     "consent_verified",
+     "collection_verified",
+     "identity_mapping_verified"
+    ],
+    "title": "MicrosoftAdminDecision",
+    "type": "object"
+   },
+   "MicrosoftConnectionRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "authorized": {
+      "title": "Authorized",
+      "type": "boolean"
+     },
+     "collection_id": {
+      "pattern": "^[A-Za-z0-9_!.-]{1,512}$",
+      "title": "Collection Id",
+      "type": "string"
+     },
+     "provider": {
+      "default": "microsoft-drive",
+      "enum": [
+       "microsoft-drive",
+       "microsoft-teams-channel",
+       "microsoft-teams-transcripts",
+       "microsoft-mailbox"
+      ],
+      "title": "Provider",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection_id",
+     "authorized"
+    ],
+    "title": "MicrosoftConnectionRequest",
+    "type": "object"
+   },
+   "Preference": {
+    "additionalProperties": false,
+    "properties": {
+     "channel": {
+      "default": "email",
+      "enum": [
+       "email",
+       "teams"
+      ],
+      "title": "Channel",
+      "type": "string"
+     },
+     "mode": {
+      "enum": [
+       "immediate",
+       "daily_digest",
+       "in_app"
+      ],
+      "title": "Mode",
+      "type": "string"
+     }
+    },
+    "required": [
+     "mode"
+    ],
+    "title": "Preference",
+    "type": "object"
+   },
+   "Relabel": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "enum": [
+       "decision",
+       "proposal",
+       "practice",
+       "discussion",
+       "question",
+       "noise",
+       "spoof"
+      ],
+      "title": "Label",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "revision_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Revision Id",
+      "type": "string"
+     },
+     "source_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Source Id",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source_id",
+     "revision_id",
+     "unit",
+     "label",
+     "rationale"
+    ],
+    "title": "Relabel",
+    "type": "object"
+   },
+   "Reply": {
+    "additionalProperties": false,
+    "properties": {
+     "reply": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Reply",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reply"
+    ],
+    "title": "Reply",
+    "type": "object"
+   },
+   "Resolution": {
+    "additionalProperties": false,
+    "properties": {
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "resolved": {
+      "title": "Resolved",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "resolved",
+     "rationale"
+    ],
+    "title": "Resolution",
+    "type": "object"
+   },
+   "SearchQuery": {
+    "additionalProperties": false,
+    "properties": {
+     "context": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "maxProperties": 32,
+      "title": "Context",
+      "type": "object"
+     },
+     "known_at": {
+      "format": "date-time",
+      "title": "Known At",
+      "type": "string"
+     },
+     "limit": {
+      "default": 6,
+      "maximum": 10.0,
+      "minimum": 1.0,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "question": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+     },
+     "valid_at": {
+      "format": "date-time",
+      "title": "Valid At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "valid_at",
+     "known_at",
+     "question"
+    ],
+    "title": "SearchQuery",
+    "type": "object"
+   },
+   "SubmissionDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "accept": {
+      "title": "Accept",
+      "type": "boolean"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "accept",
+     "rationale"
+    ],
+    "title": "SubmissionDecision",
+    "type": "object"
+   },
+   "Subscription": {
+    "additionalProperties": false,
+    "properties": {
+     "active": {
+      "default": true,
+      "title": "Active",
+      "type": "boolean"
+     },
+     "topic": {
+      "default": "*",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Topic",
+      "type": "string"
+     }
+    },
+    "title": "Subscription",
+    "type": "object"
+   },
+   "Targets": {
+    "additionalProperties": false,
+    "properties": {
+     "high_risk_days": {
+      "maximum": 30.0,
+      "minimum": 1.0,
+      "title": "High Risk Days",
+      "type": "integer"
+     },
+     "normal_days": {
+      "maximum": 60.0,
+      "minimum": 1.0,
+      "title": "Normal Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "high_risk_days",
+     "normal_days"
+    ],
+    "title": "Targets",
+    "type": "object"
+   },
+   "TopicOwner": {
+    "additionalProperties": false,
+    "properties": {
+     "active": {
+      "default": true,
+      "title": "Active",
+      "type": "boolean"
+     },
+     "applicability": {
+      "default": "*",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Applicability",
+      "type": "string"
+     },
+     "principal_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Principal Id",
+      "type": "string"
+     },
+     "topic": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Topic",
+      "type": "string"
+     }
+    },
+    "required": [
+     "topic",
+     "principal_id"
+    ],
+    "title": "TopicOwner",
+    "type": "object"
+   },
+   "TopicRisk": {
+    "additionalProperties": false,
+    "properties": {
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "risk": {
+      "enum": [
+       "normal",
+       "high"
+      ],
+      "title": "Risk",
+      "type": "string"
+     },
+     "topic": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Topic",
+      "type": "string"
+     }
+    },
+    "required": [
+     "topic",
+     "risk",
+     "rationale"
+    ],
+    "title": "TopicRisk",
+    "type": "object"
+   },
+   "UploadReviewAssignment": {
+    "additionalProperties": false,
+    "properties": {
+     "authorized": {
+      "title": "Authorized",
+      "type": "boolean"
+     },
+     "reviewer_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Reviewer Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reviewer_id",
+     "authorized"
+    ],
+    "title": "UploadReviewAssignment",
+    "type": "object"
+   },
+   "UploadReviewDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "approved": {
+      "title": "Approved",
+      "type": "boolean"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "reviewed_original": {
+      "default": false,
+      "title": "Reviewed Original",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "approved",
+     "rationale"
+    ],
+    "title": "UploadReviewDecision",
+    "type": "object"
+   },
+   "ValidationError": {
+    "properties": {
+     "ctx": {
+      "title": "Context",
+      "type": "object"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "HTTPBearer": {
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "title": "Ruleledger",
+  "version": "0.1.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/health/live": {
+   "get": {
+    "operationId": "live_health_live_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Live"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/answers": {
+   "get": {
+    "operationId": "answer_history_v1_workspaces__workspace_id__answers_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Answer History"
+   },
+   "post": {
+    "operationId": "create_answer_v1_workspaces__workspace_id__answers_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AnswerQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Answer"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/answers/{job_id}": {
+   "get": {
+    "operationId": "poll_answer_v1_workspaces__workspace_id__answers__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Poll Answer"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/capture/know-how": {
+   "post": {
+    "operationId": "know_how_v1_workspaces__workspace_id__capture_know_how_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/KnowHow"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Know How"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/capture/questions": {
+   "get": {
+    "operationId": "capture_questions_v1_workspaces__workspace_id__capture_questions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Capture Questions"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/changes": {
+   "get": {
+    "operationId": "feed_v1_workspaces__workspace_id__changes_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "before",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Feed"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/changes/{change_id}/acknowledgement": {
+   "post": {
+    "operationId": "acknowledge_v1_workspaces__workspace_id__changes__change_id__acknowledgement_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "change_id",
+      "required": true,
+      "schema": {
+       "title": "Change Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Acknowledge"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/claims/{claim_id}/lookup": {
+   "post": {
+    "operationId": "lookup_v1_workspaces__workspace_id__claims__claim_id__lookup_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "claim_id",
+      "required": true,
+      "schema": {
+       "title": "Claim Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClaimQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Lookup"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/audit-export": {
+   "get": {
+    "operationId": "audit_export_v1_workspaces__workspace_id__governance_audit_export_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "Since",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "Until",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Audit Export"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/candidates/{candidate_id}": {
+   "get": {
+    "operationId": "preview_v1_workspaces__workspace_id__governance_candidates__candidate_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preview"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/candidates/{candidate_id}/assignment": {
+   "post": {
+    "operationId": "assign_v1_workspaces__workspace_id__governance_candidates__candidate_id__assignment_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Assignment"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Assign"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/candidates/{candidate_id}/decision": {
+   "post": {
+    "operationId": "decide_v1_workspaces__workspace_id__governance_candidates__candidate_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Decision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Decide"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/catalog": {
+   "post": {
+    "operationId": "catalog_v1_workspaces__workspace_id__governance_catalog_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CatalogRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Catalog"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/catalog-suggestions": {
+   "get": {
+    "operationId": "suggestions_v1_workspaces__workspace_id__governance_catalog_suggestions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Suggestions"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/changes/{change_id}/acknowledgements": {
+   "get": {
+    "operationId": "acknowledgements_v1_workspaces__workspace_id__governance_changes__change_id__acknowledgements_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "change_id",
+      "required": true,
+      "schema": {
+       "title": "Change Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Acknowledgements"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/connector-health": {
+   "get": {
+    "operationId": "connector_health_v1_workspaces__workspace_id__governance_connector_health_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Connector Health"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/contacts/{principal_id}": {
+   "put": {
+    "operationId": "contact_v1_workspaces__workspace_id__governance_contacts__principal_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "principal_id",
+      "required": true,
+      "schema": {
+       "title": "Principal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Contact"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Contact"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/edit-drafts": {
+   "get": {
+    "operationId": "edit_drafts_v1_workspaces__workspace_id__governance_edit_drafts_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "default": "pending",
+       "enum": [
+        "pending",
+        "applied",
+        "dismissed"
+       ],
+       "title": "Status",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Edit Drafts"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/edit-drafts/decision": {
+   "post": {
+    "operationId": "edit_decision_v1_workspaces__workspace_id__governance_edit_drafts_decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EditDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Edit Decision"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/entities": {
+   "get": {
+    "operationId": "entity_list_v1_workspaces__workspace_id__governance_entities_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "default": "client",
+       "maxLength": 40,
+       "minLength": 1,
+       "title": "Kind",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Entity List"
+   },
+   "post": {
+    "operationId": "entity_create_v1_workspaces__workspace_id__governance_entities_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntityRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Entity Create"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/entities/{entity_id}/aliases": {
+   "post": {
+    "operationId": "entity_alias_v1_workspaces__workspace_id__governance_entities__entity_id__aliases_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "entity_id",
+      "required": true,
+      "schema": {
+       "title": "Entity Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AliasRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Entity Alias"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/entities/{entity_id}/merge": {
+   "post": {
+    "operationId": "entity_merge_v1_workspaces__workspace_id__governance_entities__entity_id__merge_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "entity_id",
+      "required": true,
+      "schema": {
+       "title": "Entity Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MergeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Entity Merge"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/microsoft-admin-reviews": {
+   "get": {
+    "operationId": "microsoft_admin_queue_v1_workspaces__workspace_id__governance_microsoft_admin_reviews_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Microsoft Admin Queue"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/microsoft-admin-reviews/{request_id}": {
+   "post": {
+    "operationId": "microsoft_admin_decision_v1_workspaces__workspace_id__governance_microsoft_admin_reviews__request_id__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "request_id",
+      "required": true,
+      "schema": {
+       "title": "Request Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MicrosoftAdminDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Microsoft Admin Decision"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/microsoft-onboarding": {
+   "get": {
+    "operationId": "microsoft_requests_v1_workspaces__workspace_id__governance_microsoft_onboarding_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Microsoft Requests"
+   },
+   "post": {
+    "operationId": "microsoft_request_v1_workspaces__workspace_id__governance_microsoft_onboarding_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MicrosoftConnectionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Microsoft Request"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/pending": {
+   "get": {
+    "operationId": "pending_v1_workspaces__workspace_id__governance_pending_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Pending"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/proposals": {
+   "get": {
+    "operationId": "proposals_v1_workspaces__workspace_id__governance_proposals_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Proposals"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/proposals/{proposal_id}/candidate": {
+   "post": {
+    "operationId": "create_candidate_v1_workspaces__workspace_id__governance_proposals__proposal_id__candidate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CandidateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Candidate"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/proposals/{proposal_id}/mapping-hints": {
+   "get": {
+    "operationId": "hints_v1_workspaces__workspace_id__governance_proposals__proposal_id__mapping_hints_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Hints"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/questions-asked": {
+   "get": {
+    "operationId": "questions_asked_v1_workspaces__workspace_id__governance_questions_asked_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Questions Asked"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/questions/{job_id}": {
+   "get": {
+    "operationId": "question_v1_workspaces__workspace_id__governance_questions__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Question"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/questions/{job_id}/escalation": {
+   "post": {
+    "operationId": "escalate_v1_workspaces__workspace_id__governance_questions__job_id__escalation_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Escalation"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Escalate"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/questions/{job_id}/reply": {
+   "post": {
+    "operationId": "reply_v1_workspaces__workspace_id__governance_questions__job_id__reply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Reply"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Reply"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/questions/{job_id}/resolution": {
+   "post": {
+    "operationId": "resolve_v1_workspaces__workspace_id__governance_questions__job_id__resolution_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Resolution"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Resolve"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/review-queue": {
+   "get": {
+    "operationId": "review_queue_v1_workspaces__workspace_id__governance_review_queue_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Review Queue"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/review-targets": {
+   "put": {
+    "operationId": "review_targets_v1_workspaces__workspace_id__governance_review_targets_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Targets"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Review Targets"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/reviewers": {
+   "get": {
+    "operationId": "reviewers_v1_workspaces__workspace_id__governance_reviewers_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Reviewers"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/source-revisions": {
+   "get": {
+    "operationId": "source_revisions_v1_workspaces__workspace_id__governance_source_revisions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "maximum": 100000,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Source Revisions"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/sources/{source_id}/revisions/{revision_id}/triage": {
+   "get": {
+    "operationId": "triage_view_v1_workspaces__workspace_id__governance_sources__source_id__revisions__revision_id__triage_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "source_id",
+      "required": true,
+      "schema": {
+       "title": "Source Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "revision_id",
+      "required": true,
+      "schema": {
+       "title": "Revision Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Triage View"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/submissions": {
+   "get": {
+    "operationId": "submissions_v1_workspaces__workspace_id__governance_submissions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "default": "pending",
+       "enum": [
+        "pending",
+        "accepted",
+        "rejected"
+       ],
+       "title": "Status",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Submissions"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/submissions/{submission_id}/decision": {
+   "post": {
+    "operationId": "submission_decision_v1_workspaces__workspace_id__governance_submissions__submission_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "submission_id",
+      "required": true,
+      "schema": {
+       "title": "Submission Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubmissionDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Submission Decision"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/topic-owners": {
+   "post": {
+    "operationId": "topic_owner_v1_workspaces__workspace_id__governance_topic_owners_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TopicOwner"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Topic Owner"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/topics/risk": {
+   "put": {
+    "operationId": "topic_risk_v1_workspaces__workspace_id__governance_topics_risk_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TopicRisk"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Topic Risk"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/triage/relabel": {
+   "post": {
+    "operationId": "relabel_v1_workspaces__workspace_id__governance_triage_relabel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Relabel"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Relabel"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/upload-reservations": {
+   "get": {
+    "operationId": "upload_reservations_v1_workspaces__workspace_id__governance_upload_reservations_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upload Reservations"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/upload-reviews": {
+   "get": {
+    "operationId": "upload_reviews_v1_workspaces__workspace_id__governance_upload_reviews_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upload Reviews"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/uploads": {
+   "get": {
+    "operationId": "uploads_v1_workspaces__workspace_id__governance_uploads_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Uploads"
+   },
+   "post": {
+    "operationId": "upload_v1_workspaces__workspace_id__governance_uploads_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upload"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/uploads/{upload_id}/assignment": {
+   "post": {
+    "operationId": "upload_assignment_v1_workspaces__workspace_id__governance_uploads__upload_id__assignment_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "upload_id",
+      "required": true,
+      "schema": {
+       "title": "Upload Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UploadReviewAssignment"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upload Assignment"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/uploads/{upload_id}/reviews/{receipt_id}": {
+   "get": {
+    "operationId": "upload_preview_v1_workspaces__workspace_id__governance_uploads__upload_id__reviews__receipt_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "upload_id",
+      "required": true,
+      "schema": {
+       "title": "Upload Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "receipt_id",
+      "required": true,
+      "schema": {
+       "title": "Receipt Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upload Preview"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/uploads/{upload_id}/reviews/{receipt_id}/decision": {
+   "post": {
+    "operationId": "upload_decision_v1_workspaces__workspace_id__governance_uploads__upload_id__reviews__receipt_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "upload_id",
+      "required": true,
+      "schema": {
+       "title": "Upload Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "receipt_id",
+      "required": true,
+      "schema": {
+       "title": "Receipt Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UploadReviewDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upload Decision"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/notification-preferences": {
+   "put": {
+    "operationId": "preference_v1_workspaces__workspace_id__notification_preferences_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Preference"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preference"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/notifications": {
+   "get": {
+    "operationId": "notifications_v1_workspaces__workspace_id__notifications_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Notifications"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/questions/escalated": {
+   "get": {
+    "operationId": "escalated_v1_workspaces__workspace_id__questions_escalated_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Escalated"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/search": {
+   "post": {
+    "operationId": "search_v1_workspaces__workspace_id__search_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SearchQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Search"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/subscriptions": {
+   "post": {
+    "operationId": "subscription_v1_workspaces__workspace_id__subscriptions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Subscription"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Subscription"
+   }
+  }
+ }
+}

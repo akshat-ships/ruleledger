@@ -134,7 +134,9 @@ jobs:
       - name: Run signed-token API tests
         env:
           PYTHONPATH: backend/src
-        run: python -m unittest discover -s tests -p 'test_api.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_api.py' -v
+          python -m unittest discover -s tests -p 'test_api_knowledge.py' -v
   document-parsers:
     runs-on: ubuntu-latest
     steps:

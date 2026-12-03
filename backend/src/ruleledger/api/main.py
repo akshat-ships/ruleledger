@@ -149,6 +149,8 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
 
     if settings.governance_database_url:
         app.include_router(governance_router(settings,verified_identity,governance_connection_factory,release_object_store=release_object_store,quarantine_object_store=quarantine_object_store))
+        from ruleledger.api.knowledge import knowledge_router
+        app.include_router(knowledge_router(settings,verified_identity,governance_connection_factory,quarantine_object_store=quarantine_object_store))
     if microsoft_consent_binding is not None:
         from ruleledger.api.microsoft_consent import consent_router
         app.include_router(consent_router(settings,verified_identity,microsoft_consent_binding))

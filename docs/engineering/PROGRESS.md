@@ -126,3 +126,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: the figure check counted dates and trailing punctuation as figures, which would have flagged good drafts.
 - Verified: a reply goes reply → owner acceptance → screening → second-person review → release → parsing, and triage sees the question as context; nothing is published by a reply; no draft when the document itself was updated; all CI job configurations (314 tests) and the restricted roles.
 - M6 complete. Next: M7 interfaces (web app, Teams bot, agent API/MCP).
+
+## 2026-12-02 — M7a knowledge API (branch `m7/api`, on top of `m6/capture`)
+
+- 24 authenticated routes for changes, notifications, subscriptions, preferences, capture, expert replies, submissions, triage, edit drafts, review queue and targets, audit export, topic risk and owners, catalog suggestions and entities; onboarding accepts the conversation providers (ADR-073).
+- `docs/api/openapi.json` (55 paths) generated deterministically for the web app's typed client, with a drift test.
+- Verified: authentication required, organization from configuration only, unknown fields refused, error mapping without echoing content, existing drive onboarding clients unchanged; all CI job configurations (319 tests).
+- Assumption (no answer received): the web app follows the MVP's DESIGN.md (light, rose accent, Hanken Grotesk + Inter + JetBrains Mono).
