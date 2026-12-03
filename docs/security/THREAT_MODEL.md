@@ -109,7 +109,7 @@ dedicated automated test. **Open** = not done; tracked below.
 |---|---|---|---|---|
 | E1 | Employee performs owner actions | Role from active membership, checked in SQL; owner-only paths in the matrix | Tested | ACCESS_MATRIX.md |
 | E2 | Compromised worker writes rules or reads everything | Separate database roles per job with only the grants needed; start-up role checks | Tested | staging role check, `check_*_role` |
-| E3 | Prompt injection in a document steers the model | Models only propose; answers are composed from approved rule text selected by ID and verified against citations; extracted rules need human approval; prompts mark content as untrusted | Built | `tests/test_verified_answers.py`; no adversarial red-team suite yet (Open O7) |
+| E3 | Prompt injection in a document steers the model | Models only propose; answers are composed from approved rule text selected by ID and verified against citations; extracted rules need human approval; prompts mark content as untrusted | Tested | `tests/test_evaluation.py`: injection questions and seven hostile-model scenarios over every answerable case; one known gap (Open O7) |
 | E4 | SCIM token used to grant owner | Group-to-role mapping is set by an administrator, not by SCIM; SCIM role cannot change mappings | Tested | `tests/test_provisioning.py`, staging check |
 | E5 | Admin CLI misuse | Runs only with the migration-owner database URL; destructive commands need `--yes` and two owners | Built | ADR-080 |
 
@@ -123,6 +123,6 @@ dedicated automated test. **Open** = not done; tracked below.
 | O4 | No container OS-package scan | Add an image scanner to the release pipeline once the image build runs in CI against a registry |
 | O5 | S3 uses SSE-S3; no customer-managed KMS key | Decide per customer; switch to SSE-KMS where required |
 | O6 | Erased content persists in backups and WAL until expiry | Documented in DATA_RETENTION.md; contract states the backup horizon |
-| O7 | No adversarial prompt-injection test suite | Add injected-instruction fixtures to the evaluation set (M9) |
+| O7 | If generator and verifier are both compromised, unsourced text without numbers passes (measured every run, ADR-082); no live-model red team yet | Stricter span check or a verifier from a different provider; live red-team run once staging exists |
 | O8 | Principal ids derived from user names survive erasure | Opaque ids (ADR-080) |
 | O9 | No centralised security monitoring or alerting | CloudWatch alarms and log retention with the AWS runtime |
