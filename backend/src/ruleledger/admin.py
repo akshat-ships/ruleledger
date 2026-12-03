@@ -5,6 +5,13 @@
     python -m ruleledger.admin unlink-teams --workspace ap --by admin-id --tenant <id> --object-id <id>
     python -m ruleledger.admin map-group --workspace ap --by admin-id --group "AP Owners" --role owner
     python -m ruleledger.admin unmap-group --workspace ap --by admin-id --group "AP Owners"
+    python -m ruleledger.admin purge-source --source <id> --by owner-a --approved-by owner-b --reason "..." [--revision r1]
+    python -m ruleledger.admin delete-objects          # after a purge, with S3 delete rights (see DATA_RETENTION.md)
+    python -m ruleledger.admin erase-person --principal <id> --by owner-a --approved-by owner-b --reason "..."
+    python -m ruleledger.admin set-retention --by owner-a --answer-days 365 --notification-days 365 --rejected-upload-days 30
+    python -m ruleledger.admin apply-retention         # daily, from the deployment scheduler
+    python -m ruleledger.admin export-audit --since 2026-01-01 --until 2027-01-01 --out audit.jsonl
+    python -m ruleledger.admin verify-audit audit.jsonl
 
 Linking a Teams account lets that account act as the person in the Teams bot, so it is an
 administrator step (not a workspace owner's) and is audited. Uses the database owner connection in
@@ -95,13 +102,47 @@ def main(argv=None):
         if name == 'link-teams':
             cmd.add_argument('--principal', required=True, help='Ruleledger principal ID to link')
             cmd.add_argument('--replace', action='store_true', help='move a Teams account already linked to someone else')
+    purge = commands.add_parser('purge-source', help='remove a source and everything derived from it (cannot be undone)')
+    purge.add_argument('--source', required=True)
+    purge.add_argument('--revision', action='append', help='only these revisions (repeatable); default all')
+    erase = commands.add_parser('erase-person', help="erase a person's questions, submissions, contacts and profile (cannot be undone)")
+    erase.add_argument('--principal', required=True)
+    for cmd in (purge, erase):
+        cmd.add_argument('--by', required=True, help='owner requesting it')
+        cmd.add_argument('--approved-by', required=True, help='a different owner approving it')
+        cmd.add_argument('--reason', required=True)
+        cmd.add_argument('--reference', help='ticket or request reference')
+        cmd.add_argument('--yes', action='store_true', help='confirm; without it nothing is changed')
+    commands.add_parser('delete-objects', help='delete object-store versions left by purges (needs AWS credentials with s3:DeleteObjectVersion)')
+    retention = commands.add_parser('set-retention')
+    retention.add_argument('--by', required=True)
+    for name, low, high in (('answer-days', 30, 3650), ('notification-days', 30, 3650), ('rejected-upload-days', 7, 3650)):
+        retention.add_argument('--' + name, type=int, required=True, help=f'{low}-{high}')
+    commands.add_parser('apply-retention')
+    export = commands.add_parser('export-audit')
+    export.add_argument('--since', required=True, help='YYYY-MM-DD (UTC)')
+    export.add_argument('--until', required=True, help='YYYY-MM-DD (UTC), exclusive')
+    export.add_argument('--out', required=True)
+    verify = commands.add_parser('verify-audit')
+    verify.add_argument('file')
     args = parser.parse_args(argv)
+    if args.command == 'verify-audit':
+        from pathlib import Path
+        from ruleledger.persistence.audit_export import verify
+        try:
+            print(f'{verify(Path(args.file))} records, chain intact.')
+        except (ValueError, OSError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
     url, org = os.environ.get('RULELEDGER_ADMIN_DATABASE_URL'), os.environ.get('RULELEDGER_ORGANIZATION_ID')
     if not url or not org:
         parser.exit(2, 'Set RULELEDGER_ADMIN_DATABASE_URL and RULELEDGER_ORGANIZATION_ID\n')
     import psycopg
     try:
         with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+            if args.command in ('purge-source', 'erase-person', 'delete-objects', 'set-retention', 'apply-retention', 'export-audit'):
+                return _data_command(conn, org, args)
             if args.command in ('map-group', 'unmap-group'):
                 from ruleledger.persistence.provisioning import ScimError, map_group
                 tenant = os.environ.get('RULELEDGER_ENTRA_TENANT_ID') or None
@@ -122,6 +163,42 @@ def main(argv=None):
                 unlink_teams(conn, **common)
                 print('Unlinked the Teams account.')
     except AdminRejected as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
+def _data_command(conn, org, args):
+    import json
+    from datetime import UTC, datetime
+    from pathlib import Path
+    from ruleledger.persistence import audit_export, erasure
+    try:
+        if args.command in ('purge-source', 'erase-person'):
+            if not args.yes:
+                print('This cannot be undone. Re-run with --yes to proceed.', file=sys.stderr)
+                return 2
+            common = dict(organization_id=org, requested_by=args.by, approved_by=args.approved_by, reason=args.reason, reference=args.reference)
+            if args.command == 'purge-source':
+                result = erasure.purge_source(conn, source_id=args.source, revision_ids=args.revision, **common)
+            else:
+                result = erasure.erase_person(conn, principal_id=args.principal, **common)
+            print(json.dumps(result, indent=2))
+        elif args.command == 'delete-objects':
+            import boto3
+            from ruleledger.ingestion.evidence_objects import S3ObjectDeleter
+            print(json.dumps(erasure.delete_objects(conn, organization_id=org, deleter=S3ObjectDeleter(boto3.client('s3')))))
+        elif args.command == 'set-retention':
+            erasure.set_retention(conn, organization_id=org, answer_days=args.answer_days, notification_days=args.notification_days,
+                                  rejected_upload_days=args.rejected_upload_days, actor=args.by)
+            print('Retention set.')
+        elif args.command == 'apply-retention':
+            print(json.dumps(erasure.apply_retention(conn, organization_id=org), default=str))
+        else:
+            since, until = (datetime.fromisoformat(v).replace(tzinfo=UTC) for v in (args.since, args.until))
+            rows = audit_export.records(conn, organization_id=org, since=since, until=until)
+            print(json.dumps(audit_export.write(rows, Path(args.out), organization_id=org, since=since, until=until), indent=2))
+    except erasure.ErasureRejected as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return 0

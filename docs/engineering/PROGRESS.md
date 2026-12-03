@@ -176,3 +176,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Access matrix: 9 personas × 21 paths checked against PostgreSQL, plus five ways access ends across ten content paths, reviewer revocation and Entra deprovisioning; `docs/security/ACCESS_MATRIX.md` generated from the suite and kept in sync by a test (ADR-079).
 - Finding fixed: notifications were still sent to a person whose identity links were all turned off; delivery now requires an active identity link.
 - Verified: matrix under the superuser and the CI test role, full backend suite, offline configuration, restricted-role staging check (worker delivery still works).
+
+## 2026-12-03 — M8c erasure, retention and audit export (branch `m8/retention`, on top of main after #102)
+
+- Source erasure and person erasure as a governed exception to retire-never-delete: content removed everywhere it flows, structure and a tombstone with file digests kept, rule versions redacted and retracted, two different owners required; object-store versions deleted by a separate re-runnable step. Retention windows for answers, notifications and rejected uploads. Hash-chained audit export with verification. Admin CLI commands, migration 0056, DATA_RETENTION.md, DPA template for counsel (ADR-080).
+- Gate test: a unique phrase planted in a source and all derived locations, and a person's name and e-mail, are absent from every text/JSON/array/binary column of every table after erasure.
+- Found during the work: the purge read the wrong revision column (caught by the test); the access-matrix fixture now skips answering from a rule that no longer exists.
+- Open: principal ids derived from user names survive erasure (opaque ids planned); vacuum/backup horizon is documented, not enforced; the purge role and scheduled `apply-retention` are not wired in AWS.

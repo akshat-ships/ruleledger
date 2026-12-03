@@ -205,6 +205,8 @@ class AccessMatrixTests(ChangeFixture, unittest.TestCase):
             if not exists:
                 continue
             current = read_claim(self.db, **self.scope_for('owner'), claim_id=self.claims[rule])
+            if current is None:  # nothing to answer from (e.g. the rule was erased)
+                continue
             jid = str(uuid4())
             card = {'kind': 'answer', 'question': 'q', 'as_of': None, 'rule_text': STATEMENTS[rule], 'citations': [], 'older_sources': [], 'calculation': None}
             self.db.execute("""INSERT INTO answer_jobs (organization_id,workspace_id,id,principal_id,issuer,subject,request_key,question,valid_at,known_at,
