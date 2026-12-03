@@ -100,3 +100,88 @@ export interface AcknowledgementReport {
   acknowledged: number;
   outstanding: string[];
 }
+
+export type Action = "publish" | "replace" | "corroborate" | "reject" | "practice_tip" | "owner_decision";
+
+export interface CandidatePreview {
+  decision_digest: string;
+  proposed_statement: string;
+  candidate: [string, string, string, string | null, ...unknown[]]; // claim_id, statement, valid_from, valid_to, ...
+  applicability: Record<string, string>;
+  passages: { source_id: string; revision_id: string; locator: string; text: string | null; citation: string | null; title: string | null }[];
+  source_ranks: [string, number | null][];
+  overlaps: { version_id: string; statement: string; valid_from: string; valid_to: string | null; relation: string }[];
+  recommendation: {
+    action: Action;
+    reason: string;
+    replaces_version_id: string | null;
+    assessments: { version_id: string; status: string; reason: string }[];
+    conflicts: { kind: string; version_id: string; reason: string; authoritative: string }[];
+  };
+  policy: { allowed: boolean; requires: string; risk: string; reasons: string[] };
+}
+
+export interface QuestionPreview {
+  job_id?: string;
+  question: string;
+  [key: string]: unknown;
+}
+
+export interface Proposal {
+  proposal_id: string;
+  kind: string;
+  statement: string;
+  source_id: string;
+  revision_id: string;
+  locator: string;
+  quote: string;
+  effective_date_hint: string | null;
+}
+
+export interface Hint {
+  claim_id: string;
+  label: string;
+  score?: number;
+}
+
+export interface Reviewer {
+  reviewer_id: string;
+  role: string;
+}
+
+export interface Submission {
+  submission_id: string;
+  kind: "expert_reply" | "know_how";
+  job_id: string | null;
+  author_id: string;
+  title: string;
+  messages: string[];
+  submitted_at: string;
+}
+
+export interface QueueItem {
+  candidate_id: string;
+  reviewer_id: string;
+  risk: string;
+  requires: string;
+  reviewer_allowed: boolean;
+  due_at: string;
+  overdue: boolean;
+  waiting_hours: number;
+}
+
+export interface CaptureQuestion {
+  key: "subject" | "habit" | "trigger" | "what_to_do" | "evidence";
+  label: string;
+  ask: string;
+  required: boolean;
+}
+
+export interface Escalated {
+  job_id: string;
+  question: string;
+  expert_id: string;
+  review_status: string;
+  escalated_at: string;
+  reply: string;
+}

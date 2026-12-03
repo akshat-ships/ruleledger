@@ -140,3 +140,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: polling stopped immediately after a question was sent (a cancel flag never reset after React's double mount); a calculator's decision was shown twice; the date pill showed both a placeholder and "Today"; the settings panel did not know the current settings.
 - Verified: 14 Playwright smoke tests (desktop and mobile) against a synthetic API that requires the proxy's token; production build; token, API-type, type and lint checks; visual review of screenshots; backend suites unchanged.
 - Open: remaining screens; accepting Entra `typ: JWT` access tokens safely (M8).
+
+## 2026-12-03 — M7c Review and Capture screens (branch `m7/owner`, on top of `m7/web`)
+
+- Review page (assigned rules and questions; owner tabs for proposals, submissions and deadlines) and Capture page (know-how form and the user's escalated questions); candidate previews now carry the evidence passages so reviewers read the source text (ADR-075).
+- Fixed during the work: closing a question reused the answer text as the reason (now its own field); tests read the request log before requests finished; desktop and mobile runs shared the synthetic API's review state (single worker and a reset).
+- Verified: 24 Playwright tests (desktop and mobile), production build, token, API-type, type and lint checks, screenshots reviewed; backend 320 tests; restricted-role staging check including the governance role reading passages.
+- Open: Sources and Setup screens (M7d); no corroborate route in the API.

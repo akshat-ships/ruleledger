@@ -6,6 +6,25 @@ const TOKEN = "Bearer e2e-dev-token";
 const W = "/v1/workspaces/ap";
 const calls = [];
 const polls = {};
+let role = "owner";
+const decided = new Set();
+
+const preview = (id) => ({
+  decision_digest: id === "cand-1" ? "a".repeat(64) : "b".repeat(64),
+  proposed_statement: id === "cand-1" ? "Price tolerance is 2% of line value." : "Vendor bank changes need a call-back to the number on file.",
+  candidate: [id === "cand-1" ? "claim-1" : "claim-2", "x", "2026-05-01T00:00:00+00:00", null],
+  applicability: {},
+  passages: [{ source_id: "manual:memo", revision_id: "r1", locator: "line:3", title: "AP Controller memo", citation: null,
+               text: "From 1 May 2026 the price tolerance is 2% of line value." }],
+  source_ranks: [["manual:memo", 2]],
+  overlaps: id === "cand-1" ? [{ version_id: "v0", statement: "Price tolerance is 1% of line value.", valid_from: "2026-01-01T00:00:00+00:00", valid_to: null, relation: "unclear" }] : [],
+  recommendation: id === "cand-1"
+    ? { action: "replace", reason: "A more authoritative source states a newer rule for the same period.", replaces_version_id: "v0",
+        assessments: [{ version_id: "v0", status: "superseded", reason: "Replaced by the memo from 1 May 2026." }], conflicts: [] }
+    : { action: "owner_decision", reason: "High-risk topic.", replaces_version_id: null, assessments: [], conflicts: [] },
+  policy: id === "cand-1" ? { allowed: true, requires: "any_reviewer", risk: "normal", reasons: [] }
+    : { allowed: false, requires: "topic_owner", risk: "high", reasons: ["Vendor bank details is a high-risk topic owned by priya."] },
+});
 
 const citation = (n, statement, citationLabel, title) => ({
   n, version_id: `v${n}`, statement, citation: citationLabel, title, locator: `line:${n * 4}`, source_id: `manual:${title}`,
@@ -47,12 +66,45 @@ function send(res, status, body) {
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://mock");
   if (url.pathname === "/__calls") return send(res, 200, calls);
+  if (url.pathname === "/__reset") { decided.clear(); role = "owner"; calls.length = 0; return send(res, 200, {}); }
+  if (url.pathname === "/__role") { role = url.searchParams.get("role") ?? "owner"; return send(res, 200, { role }); }
   let body = "";
   for await (const chunk of req) body += chunk;
   calls.push({ method: req.method, path: url.pathname + url.search, auth: req.headers.authorization ?? null, body: body ? JSON.parse(body) : null });
   if (req.headers.authorization !== TOKEN) return send(res, 401, { detail: "Not authenticated" });
   const p = url.pathname;
-  if (p === `${W}/me`) return send(res, 200, { principal_id: "owner", role: "owner", workspace_id: "ap" });
+  if (p === `${W}/me`) return send(res, 200, { principal_id: role === "owner" ? "owner" : "ravi", role, workspace_id: "ap" });
+  if (p === `${W}/governance/pending`) return send(res, 200, { candidates: ["cand-1", "cand-2"].filter((c) => !decided.has(c)), questions: decided.has("q-1") ? [] : ["q-1"] });
+  const cand = /\/governance\/candidates\/([^/]+)(\/decision)?$/.exec(p);
+  if (cand) {
+    if (!cand[2]) return send(res, 200, preview(cand[1]));
+    const b = JSON.parse(body);
+    if (b.decision_digest !== preview(cand[1]).decision_digest || (b.approve && !preview(cand[1]).policy.allowed)) return send(res, 404, { detail: "Governance action unavailable" });
+    decided.add(cand[1]);
+    return send(res, 200, { status: b.approve ? "approved" : "rejected", publication_id: b.approve ? "pub-9" : null });
+  }
+  if (p === `${W}/governance/questions/q-1`) return send(res, 200, { question: "Does the 2% tolerance apply to Contoso?", valid_at: "x", known_at: "x", context: {} });
+  if (/\/governance\/questions\/q-1\/(reply|resolution)$/.test(p)) { decided.add("q-1"); return send(res, 201, { submission_id: "s-9" }); }
+  if (p === `${W}/governance/proposals`) return send(res, 200, { proposals: [{ proposal_id: "prop-1", kind: "rule", statement: "Payments run on Fridays.",
+    source_id: "manual:sop", revision_id: "r1", locator: "line:12", quote: "Payments are released in the Friday run.", effective_date_hint: "2026-06-01" }] });
+  if (p === `${W}/governance/proposals/prop-1/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-pay", label: "run days", score: 0.5 }] });
+  if (p === `${W}/governance/catalog`) return send(res, 201, { claim_id: "claim-new" });
+  if (p === `${W}/governance/proposals/prop-1/candidate`) return send(res, 201, { candidate_id: "cand-9" });
+  if (p === `${W}/governance/submissions` && req.method === "GET") return send(res, 200, { submissions: [{ submission_id: "sub-1", kind: "expert_reply", job_id: "j",
+    author_id: "priya", title: "Expert reply: Does the 2% apply to Contoso?", messages: ["Does the 2% apply to Contoso?", "Yes, there is no client exception."],
+    submitted_at: "2026-12-01T10:00:00+00:00" }] });
+  if (/\/governance\/submissions\/sub-1\/decision$/.test(p)) return send(res, 200, { status: "accepted", upload_id: "up-1" });
+  if (p === `${W}/governance/review-queue`) return send(res, 200, { reviews: [{ candidate_id: "cand-2", reviewer_id: "ravi", risk: "high", requires: "topic_owner",
+    reviewer_allowed: false, due_at: "2026-11-28T10:00:00+00:00", overdue: true, waiting_hours: 90 }] });
+  if (p === `${W}/capture/questions`) return send(res, 200, { questions: [
+    { key: "subject", label: "About", ask: "Who or what is this about?", required: true },
+    { key: "habit", label: "Habit", ask: "What do they do that a newcomer would not expect?", required: true },
+    { key: "trigger", label: "How to spot it", ask: "How do you spot it?", required: false },
+    { key: "what_to_do", label: "What to do", ask: "What should someone do when they see it?", required: true },
+    { key: "evidence", label: "How you know", ask: "How do you know, and since when?", required: false }] });
+  if (p === `${W}/capture/know-how`) return send(res, 201, { submission_id: "s-1", status: "waiting for owner" });
+  if (p === `${W}/questions/escalated`) return send(res, 200, { questions: [{ job_id: "j", question: "Is TDS deducted on Contoso freight?", expert_id: "priya",
+    review_status: "resolved", escalated_at: "2026-12-01T10:00:00+00:00", reply: "waiting for owner" }] });
   if (p === `${W}/answers` && req.method === "POST") {
     const id = `job-${calls.length}`;
     polls[id] = { question: JSON.parse(body).question, seen: 0 };

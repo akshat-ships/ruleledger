@@ -22,4 +22,14 @@ test("screens", async ({ page }, info) => {
   await page.goto("/changes");
   await page.getByText("Price tolerance: percent of line value").waitFor();
   await page.screenshot({ path: `/tmp/shots/changes-${tag}.png`, fullPage: true });
+  await page.request.get("http://127.0.0.1:4010/__reset");
+  await page.goto("/review");
+  await page.getByRole("article", { name: "Candidate review" }).waitFor();
+  await page.screenshot({ path: `/tmp/shots/review-${tag}.png`, fullPage: true });
+  await page.getByRole("tab", { name: "Found in sources" }).click();
+  await page.getByRole("button", { name: "Make it a rule" }).click();
+  await page.screenshot({ path: `/tmp/shots/proposals-${tag}.png`, fullPage: true });
+  await page.goto("/capture");
+  await page.getByText("Answered; waiting for the process owner").waitFor();
+  await page.screenshot({ path: `/tmp/shots/capture-${tag}.png`, fullPage: true });
 });

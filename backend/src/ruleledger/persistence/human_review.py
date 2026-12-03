@@ -54,6 +54,20 @@ def assign_candidate(connection, *, organization_id,workspace_id,identity,candid
         _event(cur,scope,candidate_id,owner,reviewer_id,'assigned',rationale)
 
 
+def _passages(cur,organization_id,evidence):
+    """The evidence text the reviewer must read (access already checked by the review snapshot); immutable, so the digest is stable."""
+    from ruleledger.ingestion.structure import citation_label
+    out=[]
+    for source_id,revision_id,locator in evidence:
+        cur.execute('''SELECT b.content,b.section_path,(SELECT value FROM revision_metadata m WHERE (m.organization_id,m.source_id,m.revision_id)=(b.organization_id,b.source_id,b.revision_id)
+                AND m.field='title') FROM canonical_blocks b WHERE b.organization_id=%s AND b.source_id=%s AND b.revision_id=%s AND b.locator=%s''',
+                    (organization_id,source_id,revision_id,locator))
+        row=cur.fetchone()
+        out.append(dict(source_id=source_id,revision_id=revision_id,locator=locator,text=row[0] if row else None,
+                        citation=citation_label(tuple(row[1] or ())) if row else None,title=row[2] if row else None))
+    return out
+
+
 def _preview(connection,cur,scope,identity,candidate_id):
     actor=_actor(cur,scope,identity,('owner','reviewer'))
     candidate,evidence,_,applicability=_review_snapshot(cur,scope,candidate_id,actor)
@@ -61,7 +75,7 @@ def _preview(connection,cur,scope,identity,candidate_id):
     if cur.fetchone()!=(actor,'pending'):
         raise PublicationRejected('Review unavailable')
     preview=inspect_candidate_conflicts(connection,organization_id=scope[0],workspace_id=scope[1],candidate_id=candidate_id,reviewer_id=actor)
-    preview.update(candidate=candidate,evidence=evidence,applicability=applicability,
+    preview.update(candidate=candidate,evidence=evidence,applicability=applicability,passages=_passages(cur,scope[0],evidence),
                    policy=evaluate_policy(cur,scope,candidate_id=candidate_id,reviewer_id=actor))
     digest=sha256(json.dumps(preview,sort_keys=True,default=str).encode()).hexdigest()
     return actor,preview,digest

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Menu, Search, Sparkles, X, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, ClipboardCheck, Menu, Search, Sparkles, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -13,13 +13,15 @@ interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  ownerOnly?: boolean;
+  roles?: ("employee" | "reviewer" | "owner")[];
 }
 
-// Owner pages (Review, Sources, Setup, Capture...) are added as they are built.
+// Sources and Setup (owners) come next.
 const NAV: NavItem[] = [
   { href: "/", label: "Ask", icon: Search },
   { href: "/changes", label: "Changes", icon: Bell },
+  { href: "/review", label: "Review", icon: ClipboardCheck, roles: ["reviewer", "owner"] },
+  { href: "/capture", label: "Capture", icon: BookOpen },
 ];
 
 const ROLE_LABEL = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
@@ -40,7 +42,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { me } = useMe();
   const [open, setOpen] = useState(false);
-  const items = NAV.filter((item) => !item.ownerOnly || me?.role === "owner");
+  const items = NAV.filter((item) => !item.roles || (me && item.roles.includes(me.role)));
   const who = me ? `${me.principal_id} · ${ROLE_LABEL[me.role]}` : "";
 
   return (
