@@ -71,7 +71,14 @@ def _roles(conn):
     read='rl_staging_read'; answer='rl_staging_answer'; governance='rl_staging_governance'; worker='rl_staging_worker'
     release='rl_staging_release'
     screening='rl_staging_screening'
-    urls={name:role(name) for name in (read,answer,governance,worker,release,screening)}
+    scim='rl_staging_scim'
+    urls={name:role(name) for name in (read,answer,governance,worker,release,screening,scim)}
+    from ruleledger.api import scim_database
+    grant(scim,'SELECT',scim_database.TABLES)
+    for action,grants in (('INSERT',scim_database.INSERT),('UPDATE',scim_database.UPDATE)):
+        for table,columns in grants.items():grant(scim,action,(table,),columns)
+    grant(scim,'DELETE',scim_database.DELETE)
+    conn.execute(sql.SQL('GRANT ruleledger_provisioning TO {}').format(sql.Identifier(scim)))
     grant(read,'SELECT',READ_TABLES)
     grant(answer,'SELECT',(*READ_TABLES,'answer_jobs'));grant(answer,'INSERT',('answer_jobs',),_REQUEST_COLUMNS)
     grant(answer,'SELECT',('teams_replies','answer_feedback'));grant(answer,'INSERT',('teams_replies',),TEAMS_REPLY_COLUMNS)

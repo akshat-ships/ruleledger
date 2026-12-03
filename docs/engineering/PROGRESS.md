@@ -163,3 +163,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: a legacy `MCP-Protocol-Version` header with modern `_meta` was served instead of rejected; Bot Framework retries would have conflicted because the question time came from the server clock (now the activity timestamp); a reply leased five times could break the attempts check; card citation text and the web feedback route's empty response.
 - Verified: all CI configurations (offline 353 with skips, database suites as CI runs them, API contract 49, full 353), restricted-role staging check for the answer and worker roles (identity fence, no status writes), 44 Playwright tests, build, type, lint, token and API-type checks.
 - Open: run against a real tenant (M7 gate); Teams/notification wiring in the AWS runtime; `typ: JWT` tokens from Entra (M8).
+
+## 2026-12-03 — M8a Entra sign-in, SCIM provisioning, roles from groups (branch `m8/identity`, on top of `m7/teams`)
+
+- API accepts Entra v2.0 user tokens for one tenant with the configured scope; people are identified by their object ID across web, Teams and agents. SCIM 2.0 Users/Groups for Entra provisioning with soft deletion, automatic bindings and contacts, group-to-role mappings set by an administrator, identity audit, and a least-privilege SCIM database role. Web: sign-out and re-sign-in when the session expires (ADR-078, IDENTITY_SETUP.md).
+- Fixed during the work: unmapping a group did not remove the role (the recompute skipped workspaces whose only mapping was inactive); the SCIM role check refused `workspaces`, which has no row security and which the role does not need.
+- Verified: Entra token tests (tenant, version, audience, scope, app-only, keys), SCIM flow against PostgreSQL in Entra's request order, restricted-role staging check (cannot delete people, read rules, map roles or erase audit; other organization sees nothing), 46 Playwright tests.
+- Next: M8b permission regression suite; M8c audit export and DPDP retention/deletion; M8d security pack.

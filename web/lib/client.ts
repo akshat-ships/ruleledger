@@ -30,8 +30,19 @@ export async function api<T>(path: string, init?: { method?: "GET" | "POST" | "P
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     cache: "no-store",
   });
+  if (response.status === 401) signInAgain();
   if (!response.ok) throw new ApiError(response.status);
   return (await response.json()) as T;
+}
+
+let redirecting = false;
+
+/** The session expired or could not be refreshed: sign in again, then come back to the same page. */
+function signInAgain() {
+  if (redirecting || typeof window === "undefined") return;
+  redirecting = true;
+  const back = window.location.pathname + window.location.search;
+  window.location.assign(`/api/auth/signin?callbackUrl=${encodeURIComponent(back)}`);
 }
 
 /** Saves a file the API returns as a download (the proxy only allows this for quarantined originals). */
