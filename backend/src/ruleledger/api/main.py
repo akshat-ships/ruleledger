@@ -43,7 +43,7 @@ class AnswerQuery(ClaimQuery):
 
 def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection,
                governance_connection_factory=governance_connection,release_object_store=None,quarantine_object_store=None,
-               microsoft_consent_binding=None,teams_binding=None):
+               microsoft_consent_binding=None,teams_binding=None,entra_keys=None,scim_connection_factory=None):
     settings = settings or Settings.from_environment()
     if settings.release_database_url and settings.release_requires_object_storage and release_object_store is None:
         raise ValueError('Approved release object storage required')
@@ -51,7 +51,11 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
         raise ValueError('Approved quarantine object storage required')
     if quarantine_object_store is not None and release_object_store is not None and quarantine_object_store.bucket==release_object_store.bucket:
         raise ValueError('Separate quarantine and approved evidence buckets required')
-    verifier = TokenVerifier(settings)
+    if settings.entra_tenant_id:
+        from ruleledger.api.entra_auth import EntraTokenVerifier
+        verifier = EntraTokenVerifier(settings, keys=entra_keys)
+    else:
+        verifier = TokenVerifier(settings)
     app = FastAPI(title='Ruleledger', version='0.1.0', docs_url=None, redoc_url=None, openapi_url=None)
     bearer = HTTPBearer(auto_error=False)
 
@@ -170,6 +174,10 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
         app.include_router(governance_router(settings,verified_identity,governance_connection_factory,release_object_store=release_object_store,quarantine_object_store=quarantine_object_store))
         from ruleledger.api.knowledge import knowledge_router
         app.include_router(knowledge_router(settings,verified_identity,governance_connection_factory,quarantine_object_store=quarantine_object_store))
+    if settings.scim_token_sha256:
+        from ruleledger.api.scim import scim_router
+        from ruleledger.api.scim_database import scim_connection
+        app.include_router(scim_router(settings, scim_connection_factory or scim_connection))
     if settings.enable_agent_api:
         from ruleledger.api.agent_mcp import agent_router
         from ruleledger.persistence.changes import change_feed

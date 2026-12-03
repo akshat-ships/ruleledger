@@ -58,6 +58,24 @@ test("an answer cites its sources and shows the older rule", async ({ page }) =>
   expect(sent.at(-1)?.auth).toBe("Bearer e2e-dev-token");  // the proxy attached the token; the page never had it
 });
 
+test("an expired session sends you to sign in and back; the account menu signs out", async ({ page }) => {
+  await page.goto("/changes");
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    await page.getByRole("button", { name: /^Account: owner/ }).click();
+    await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+  } else {
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  }
+  await page.request.get("http://127.0.0.1:4010/__role?role=expired");
+  try {
+    await page.goto("/changes");
+    await page.waitForURL(/\/api\/auth\/signin\?callbackUrl=%2Fchanges/);
+  } finally {
+    await page.request.get("http://127.0.0.1:4010/__role?role=owner");
+  }
+});
+
 test("an answer opened from a Teams link, with feedback", async ({ page }) => {
   await page.goto("/?job=from-teams");
   await expect(page.getByRole("heading", { name: "What is the price tolerance for Northwind?" })).toBeVisible();

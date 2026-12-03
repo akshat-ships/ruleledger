@@ -118,6 +118,7 @@ createServer(async (req, res) => {
   calls.push({ method: req.method, path: url.pathname + url.search, auth: req.headers.authorization ?? null, body: body ? JSON.parse(body) : null });
   if (req.headers.authorization !== TOKEN) return send(res, 401, { detail: "Not authenticated" });
   const p = url.pathname;
+  if (role === "expired") return send(res, 401, { detail: "Authentication required" });
   if (p === `${W}/me`) return send(res, 200, { principal_id: role === "owner" ? "owner" : "ravi", role, workspace_id: "ap" });
   if (p === `${W}/governance/pending`) return send(res, 200, { candidates: ["cand-1", "cand-2", "cand-3"].filter((c) => !decided.has(c)), questions: decided.has("q-1") ? [] : ["q-1"] });
   const corro = /\/governance\/candidates\/([^/]+)\/corroboration$/.exec(p);

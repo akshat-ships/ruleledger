@@ -32,11 +32,32 @@ class Settings:
     teams_tenant_id: str | None = None
     teams_workspace_id: str | None = None
     teams_service_hosts: tuple[str,...] = ()
+    # Entra ID sign-in (one tenant). When set, the API accepts Entra v2 access tokens with this delegated
+    # scope instead of pinned-key tokens; `issuer` must be that tenant's v2.0 issuer and `audience` the API's client ID.
+    entra_tenant_id: str | None = None
+    entra_scope: str | None = None
+    # SCIM provisioning: SHA-256 (hex) of the bearer token Entra sends, and the SCIM database role.
+    scim_token_sha256: str | None = field(default=None,repr=False)
+    scim_database_url: str | None = field(default=None,repr=False)
 
     def __post_init__(self):
-        if not all(v.strip() for v in (self.organization_id, self.issuer, self.audience,
-                                      self.public_key, self.database_url)):
+        required=(self.organization_id, self.issuer, self.audience, self.database_url)+(() if self.entra_tenant_id else (self.public_key,))
+        if not all(v.strip() for v in required):
             raise ValueError("All service settings are required")
+        if self.entra_tenant_id is not None:
+            from ruleledger.api.entra_auth import entra_issuer
+            try:
+                expected=entra_issuer(self.entra_tenant_id)
+            except (ValueError,TypeError,AttributeError):
+                raise ValueError('Entra tenant ID must be a GUID') from None
+            if self.issuer!=expected:
+                raise ValueError('Issuer must be the tenant v2.0 issuer, '+expected)
+            if not isinstance(self.entra_scope,str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,100}',self.entra_scope):
+                raise ValueError('Entra scope must be the delegated scope name, e.g. access_as_user')
+        if (self.scim_token_sha256 is None)!=(self.scim_database_url is None):
+            raise ValueError('SCIM needs both its token hash and its database')
+        if self.scim_token_sha256 is not None and not re.fullmatch(r'[0-9a-f]{64}',self.scim_token_sha256):
+            raise ValueError('SCIM token hash must be 64 lowercase hex characters')
         issuer = urlparse(self.issuer)
         if issuer.scheme != 'https' or not issuer.hostname or issuer.query or issuer.fragment:
             raise ValueError("Identity issuer must be an explicit HTTPS URL")
@@ -64,12 +85,13 @@ class Settings:
 
     @classmethod
     def from_environment(cls):
-        required = ('RULELEDGER_ORGANIZATION_ID', 'RULELEDGER_ISSUER', 'RULELEDGER_AUDIENCE',
-                    'RULELEDGER_PUBLIC_KEY_FILE', 'RULELEDGER_DATABASE_URL')
+        entra = os.environ.get('RULELEDGER_ENTRA_TENANT_ID') or None
+        required = ('RULELEDGER_ORGANIZATION_ID', 'RULELEDGER_ISSUER', 'RULELEDGER_AUDIENCE', 'RULELEDGER_DATABASE_URL') + (() if entra else ('RULELEDGER_PUBLIC_KEY_FILE',))
         if any(not os.environ.get(name, '').strip() for name in required):
             raise ValueError("Missing required Ruleledger service settings")
-        return cls(os.environ[required[0]], os.environ[required[1]], os.environ[required[2]],
-                   Path(os.environ[required[3]]).read_text(), os.environ[required[4]],
+        key_file = os.environ.get('RULELEDGER_PUBLIC_KEY_FILE')
+        return cls(os.environ['RULELEDGER_ORGANIZATION_ID'], os.environ['RULELEDGER_ISSUER'], os.environ['RULELEDGER_AUDIENCE'],
+                   Path(key_file).read_text() if key_file else '', os.environ['RULELEDGER_DATABASE_URL'],
                    os.environ.get('RULELEDGER_ANSWER_DATABASE_URL') or None,
                    os.environ.get('RULELEDGER_GOVERNANCE_DATABASE_URL') or None,
                    os.environ.get('RULELEDGER_RELEASE_DATABASE_URL') or None,
@@ -80,7 +102,10 @@ class Settings:
                    teams_bot_app_id=os.environ.get('RULELEDGER_TEAMS_BOT_APP_ID') or None,
                    teams_tenant_id=os.environ.get('RULELEDGER_TEAMS_TENANT_ID') or None,
                    teams_workspace_id=os.environ.get('RULELEDGER_TEAMS_WORKSPACE_ID') or None,
-                   teams_service_hosts=tuple(json.loads(os.environ.get('RULELEDGER_TEAMS_SERVICE_HOSTS','[]'))))
+                   teams_service_hosts=tuple(json.loads(os.environ.get('RULELEDGER_TEAMS_SERVICE_HOSTS','[]'))),
+                   entra_tenant_id=entra, entra_scope=os.environ.get('RULELEDGER_ENTRA_SCOPE') or None,
+                   scim_token_sha256=os.environ.get('RULELEDGER_SCIM_TOKEN_SHA256') or None,
+                   scim_database_url=os.environ.get('RULELEDGER_SCIM_DATABASE_URL') or None)
 
 
 def parse_admin_subjects(value):

@@ -3,11 +3,16 @@
     python -m ruleledger.admin link-teams --workspace ap --by admin-id --principal priya \\
         --tenant <entra-tenant-id> --object-id <entra-object-id>
     python -m ruleledger.admin unlink-teams --workspace ap --by admin-id --tenant <id> --object-id <id>
+    python -m ruleledger.admin map-group --workspace ap --by admin-id --group "AP Owners" --role owner
+    python -m ruleledger.admin unmap-group --workspace ap --by admin-id --group "AP Owners"
 
 Linking a Teams account lets that account act as the person in the Teams bot, so it is an
 administrator step (not a workspace owner's) and is audited. Uses the database owner connection in
-RULELEDGER_ADMIN_DATABASE_URL. Links are deactivated, never deleted. SCIM provisioning (M8) is
-expected to replace manual linking.
+RULELEDGER_ADMIN_DATABASE_URL. Links are deactivated, never deleted. With SCIM provisioning, Teams accounts
+are linked automatically from each user's Entra object ID; manual linking is for tenants without SCIM.
+
+Group mappings decide workspace roles for provisioned people: members of a mapped Entra group get that
+role (the highest mapped role wins); people in no mapped group lose access to that workspace.
 """
 
 from __future__ import annotations
@@ -74,6 +79,13 @@ def unlink_teams(connection, *, organization_id, workspace_id, actor, tenant_id,
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='python -m ruleledger.admin', description='Ruleledger administrator commands')
     commands = parser.add_subparsers(dest='command', required=True)
+    for name in ('map-group', 'unmap-group'):
+        cmd = commands.add_parser(name)
+        cmd.add_argument('--workspace', required=True)
+        cmd.add_argument('--by', required=True, help='principal ID of the administrator doing this')
+        cmd.add_argument('--group', required=True, help='Entra group display name, as provisioned')
+        if name == 'map-group':
+            cmd.add_argument('--role', required=True, choices=('employee', 'reviewer', 'owner'))
     for name in ('link-teams', 'unlink-teams'):
         cmd = commands.add_parser(name)
         cmd.add_argument('--workspace', required=True)
@@ -90,6 +102,18 @@ def main(argv=None):
     import psycopg
     try:
         with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+            if args.command in ('map-group', 'unmap-group'):
+                from ruleledger.persistence.provisioning import ScimError, map_group
+                tenant = os.environ.get('RULELEDGER_ENTRA_TENANT_ID') or None
+                try:
+                    with conn.cursor() as cur:
+                        _actor(cur, org, args.workspace, args.by)
+                    map_group(conn, organization_id=org, tenant_id=tenant, workspace_id=args.workspace, group_name=args.group,
+                              role=getattr(args, 'role', 'employee'), actor=args.by, active=args.command == 'map-group')
+                except ScimError as exc:
+                    raise AdminRejected(exc.detail) from None
+                print('Mapped.' if args.command == 'map-group' else 'Unmapped.')
+                return 0
             common = dict(organization_id=org, workspace_id=args.workspace, actor=args.by, tenant_id=args.tenant, object_id=args.object_id)
             if args.command == 'link-teams':
                 link_teams(conn, principal_id=args.principal, replace=args.replace, **common)
