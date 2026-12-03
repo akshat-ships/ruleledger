@@ -1,6 +1,6 @@
 # Ruleledger web app
 
-Next.js 14 (App Router), TypeScript and Tailwind, built to DESIGN.md (light, rose accent, Hanken Grotesk + Inter + JetBrains Mono; fonts are bundled, nothing is loaded from Google).
+Next.js 16 (App Router), React 19, TypeScript and Tailwind, built to DESIGN.md (light, rose accent, Hanken Grotesk + Inter + JetBrains Mono; fonts are bundled, nothing is loaded from Google).
 
 - The browser talks only to this app. `/api/rl/...` is a server-side proxy to the Ruleledger API that attaches the signed-in user's access token, accepts only the configured workspace's `/v1/workspaces/<id>/...` paths, JSON bodies and same-origin writes.
 - Sign-in is Microsoft Entra ID through Auth.js (next-auth v4, PKCE). Tokens stay in the encrypted session cookie and are never sent to the browser.

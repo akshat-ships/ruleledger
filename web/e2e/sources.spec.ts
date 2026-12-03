@@ -4,7 +4,8 @@ const MOCK = "http://127.0.0.1:4010";
 async function calls(page: Page): Promise<{ method: string; path: string; body: Record<string, unknown> | null }[]> {
   return (await page.request.get(`${MOCK}/__calls`)).json();
 }
-const last = async (page: Page, suffix: string) => (await calls(page)).filter((c) => c.path.endsWith(suffix)).pop();
+// The latest write to this path (a list refresh with GET can follow it immediately).
+const last = async (page: Page, suffix: string) => (await calls(page)).filter((c) => c.method !== "GET" && c.path.endsWith(suffix)).pop();
 
 test.describe.configure({ mode: "serial" });
 test.beforeEach(async ({ request }) => { await request.get(`${MOCK}/__reset`); });
@@ -34,7 +35,7 @@ test("upload, second-person check and release each need their own confirmation",
   const submit = page.getByRole("button", { name: "Submit to quarantine" });
   await expect(submit).toBeDisabled();
   await page.getByLabel("I am allowed to submit this document to this workspace").check();
-  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/governance/uploads")), submit.click()]);
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/governance/uploads") && r.request().method() === "POST"), submit.click()]);
   const sent = await last(page, "/governance/uploads");
   expect(sent?.body).toMatchObject({ title: "Contoso terms.md", media_type: "text/markdown", content: "# Terms\n\nNet 45 days.\n", authorized: true });
   expect(String(sent?.body?.request_key)).toMatch(/^[0-9a-f]{32}$/);

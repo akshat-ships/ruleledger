@@ -4,7 +4,8 @@ const MOCK = "http://127.0.0.1:4010";
 async function calls(page: Page): Promise<{ method: string; path: string; body: Record<string, unknown> | null }[]> {
   return (await page.request.get(`${MOCK}/__calls`)).json();
 }
-const last = async (page: Page, suffix: string) => (await calls(page)).filter((c) => c.path.endsWith(suffix)).pop();
+// The latest write to this path (the screen reloads the same path with GET right after).
+const last = async (page: Page, suffix: string) => (await calls(page)).filter((c) => c.method !== "GET" && c.path.endsWith(suffix)).pop();
 const saved = (page: Page, suffix: string) => page.waitForResponse((r) => r.url().endsWith(suffix) && r.request().method() !== "GET");
 
 test.describe.configure({ mode: "serial" });

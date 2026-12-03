@@ -183,3 +183,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Gate test: a unique phrase planted in a source and all derived locations, and a person's name and e-mail, are absent from every text/JSON/array/binary column of every table after erasure.
 - Found during the work: the purge read the wrong revision column (caught by the test); the access-matrix fixture now skips answering from a rule that no longer exists.
 - Open: principal ids derived from user names survive erasure (opaque ids planned); vacuum/backup horizon is documented, not enforced; the purge role and scheduled `apply-retention` are not wired in AWS.
+
+## 2026-12-03 — M8d security pack and security checks (branch `m8/security`, on top of `m8/retention`)
+
+- Security checks workflow (dependency audit for Python and web, Bandit, secret scan, CycloneDX SBOMs; every change and weekly) with two gates that pin reviewed findings to exact lines and audited secrets by hash; Dependabot. Threat model, questionnaire answers, penetration test scope and pack index; SECURITY.md updated (ADR-081).
+- Found by the scan: Next.js 14.2.35 had a critical and several high advisories with no fix on the 14 line. Web app upgraded to Next.js 16.5.0 and React 19 (async route params, proxy instead of middleware, ESLint 9 flat config, effect fixes). Also found: an effect returning the Promise from `scrollIntoView`, end-to-end helpers that could read a list refresh instead of the write, and Bandit's baseline letting a new SQL injection through in an already-baselined file.
+- Reviewed: 20 Bandit findings (all false positives, reasons recorded), 4 audited test secrets, full git history scanned clean, 0 Python and 0 web vulnerabilities.
+- Open: independent penetration test; container image scan; actions and base images pinned by digest; WAF and monitoring with the AWS runtime; adversarial prompt-injection tests (M9).

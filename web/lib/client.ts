@@ -42,6 +42,8 @@ function signInAgain() {
   if (redirecting || typeof window === "undefined") return;
   redirecting = true;
   const back = window.location.pathname + window.location.search;
+  // A full page load is intended: the sign-in route is served by next-auth, not a client-side page.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   window.location.assign(`/api/auth/signin?callbackUrl=${encodeURIComponent(back)}`);
 }
 

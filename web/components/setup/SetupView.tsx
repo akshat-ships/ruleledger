@@ -219,8 +219,13 @@ function Entities() {
   const [aliases, setAliases] = useState("");
   const [loadError, setLoadError] = useState("");
   const load = useCallback(() => {
-    setLoadError("");
-    api<{ entities: Entity[] }>(`/governance/entities?kind=${kind}`).then((r) => setList(r.entities), (e) => setLoadError(message(e, "Could not load names.")));
+    api<{ entities: Entity[] }>(`/governance/entities?kind=${kind}`).then(
+      (r) => {
+        setLoadError("");
+        setList(r.entities);
+      },
+      (e) => setLoadError(message(e, "Could not load names.")),
+    );
   }, [kind]);
   useEffect(load, [load]);
   const { error, busy, save } = useSave(load);

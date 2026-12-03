@@ -7,3 +7,11 @@ dependencies = []
 
 # Domain foundation is deliberately dependency-free. Packaging and external
 # dependencies will be locked when the service/persistence adapters land.
+
+# Static analysis (security CI). Findings are judged one by one with `# nosec <id> - <reason>` on the line.
+[tool.bandit]
+exclude_dirs = ["tests"]
+
+[tool.bandit.assert_used]
+# The synthetic staging smoke client checks results with assert; it never runs in a customer environment.
+skips = ["*/staging_smoke.py"]
