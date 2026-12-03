@@ -11,11 +11,12 @@ from time import monotonic
 
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
-from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,extraction_jobs,knowledge_scan
+from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,extraction_jobs,knowledge_scan,teams
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract','draft'),
-       'answer':('answer',),'governance':('scan','distribute','deliver'),'all':('connector','parse','discover','extract','draft','answer','scan','distribute','deliver')}
+       'answer':('answer','teams'),'governance':('scan','distribute','deliver'),
+       'all':('connector','parse','discover','extract','draft','answer','teams','scan','distribute','deliver')}
 SCAN_INTERVAL_SECONDS=900  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
@@ -31,6 +32,8 @@ class WorkerConfig:
     object_store: object = field(default=None,repr=False)
     notification_senders: dict | None = field(default=None,repr=False)  # {'email': EmailSender, 'teams': TeamsActivitySender}
     app_url: str | None = None
+    teams_client: object = field(default=None,repr=False)  # BotConnectorClient; Teams answers are not sent without it
+    teams_answer_detail: str | None = None  # 'full' or 'link' (see domain.teams_cards)
 
     def validate(self,lane):
         if lane not in LANES or not isinstance(self.organization_id,str) or not self.organization_id.strip() or not callable(self.connection_factory):
@@ -41,6 +44,8 @@ class WorkerConfig:
         if 'extract' in stages and (not isinstance(self.extraction_route,Route) or
                 getattr(self.extraction_model,'model_id',None)!=self.extraction_route.model_id or not self.extraction_route.max_output_tokens):
             raise ValueError('Approved extraction model required')
+        if self.teams_client is not None and (self.teams_answer_detail not in ('full','link') or not self.app_url):
+            raise ValueError('Teams replies need an answer detail level and the app URL')
         if 'answer' in stages:
             expected={'embedding','rerank','generate','verify'}
             if not isinstance(self.answer_routes,dict) or not isinstance(self.answer_models,dict) or set(self.answer_routes)!=expected or set(self.answer_models)!=expected:
@@ -96,6 +101,10 @@ class Worker:
             return document_edits.draft_edits(connection,org,route=c.extraction_route,model=c.extraction_model,limit=2)>0
         if stage=='answer':
             return answer_jobs.process_governed(connection,org,approved_routes=c.answer_routes,models=c.answer_models)
+        if stage=='teams':
+            if c.teams_client is None:
+                return False  # no bot configured
+            return teams.send_replies(connection,org,client=c.teams_client,app_url=c.app_url,detail=c.teams_answer_detail,limit=10)>0
         if stage=='scan':
             if self._last_scan is not None and self.clock()-self._last_scan<SCAN_INTERVAL_SECONDS:
                 return False

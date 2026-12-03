@@ -400,6 +400,20 @@
     "title": "Escalation",
     "type": "object"
    },
+   "Feedback": {
+    "additionalProperties": false,
+    "properties": {
+     "helpful": {
+      "title": "Helpful",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "helpful"
+    ],
+    "title": "Feedback",
+    "type": "object"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -1098,6 +1112,67 @@
      }
     ],
     "summary": "Poll Answer"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/answers/{job_id}/feedback": {
+   "post": {
+    "operationId": "answer_feedback_v1_workspaces__workspace_id__answers__job_id__feedback_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Feedback"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Answer Feedback"
    }
   },
   "/v1/workspaces/{workspace_id}/capture/know-how": {

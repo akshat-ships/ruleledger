@@ -205,6 +205,30 @@ function AsOf({ value, onChange }: { value: string; onChange: (v: string) => voi
   );
 }
 
+/** The asker marks the answer helpful or not; the process owner sees answers marked "Not right". */
+function Feedback({ jobId }: { jobId: string }) {
+  const [sent, setSent] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
+  if (sent !== null) return <p className="text-sm text-muted" role="status">{sent ? "Thanks, noted." : "Thanks for telling us. The process owner sees answers marked \u201cNot right\u201d."}</p>;
+  const send = async (helpful: boolean) => {
+    setFailed(false);
+    try {
+      await api(`/answers/${encodeURIComponent(jobId)}/feedback`, { method: "POST", body: { helpful } });
+      setSent(helpful);
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2" aria-label="Was this answer right?">
+      <span className="text-sm text-muted">Was this right?</span>
+      <Button variant="ghost" onClick={() => send(true)}>Helpful</Button>
+      <Button variant="ghost" onClick={() => send(false)}>Not right</Button>
+      {failed && <span className="text-sm text-rose">Could not save. Try again.</span>}
+    </div>
+  );
+}
+
 export function AskView() {
   const [question, setQuestion] = useState("");
   const [asOf, setAsOf] = useState("");
@@ -218,6 +242,23 @@ export function AskView() {
   useEffect(() => {
     cancelled.current = false; // React may mount twice (strict mode); polling stops only when really unmounted
     return () => { cancelled.current = true; };
+  }, []);
+
+  // Opened from a link (e.g. the Teams card): show that answer, re-checked by the API now.
+  useEffect(() => {
+    const job = new URLSearchParams(window.location.search).get("job");
+    if (!job || !/^[A-Za-z0-9_-]{1,200}$/.test(job)) return;
+    api<AnswerPoll>(`/answers/${encodeURIComponent(job)}`).then((poll) => {
+      if (poll.status === "answered") {
+        setAsked(poll.answer.card.question);
+        setResult({ jobId: job, card: poll.answer.card });
+      } else if (poll.status === "needs_review") {
+        setAsked(poll.not_covered.question);
+        setResult({ jobId: job, notCovered: poll.not_covered });
+      } else {
+        setError("That answer is still being prepared. Open the link again in a moment.");
+      }
+    }, () => setError("That answer is no longer available to you. Ask again to get the rules in force now."));
   }, []);
 
   const ask = useCallback(async (text: string) => {
@@ -285,6 +326,7 @@ export function AskView() {
             ? <Working calc={card.calculation} text={card.rule_text} active={active} onSelect={setActive} />
             : <CitedText text={card.rule_text} active={active} onSelect={setActive} />}
           <Older card={card} />
+          {result && <Feedback jobId={result.jobId} />}
         </article>
       )}
 
@@ -297,6 +339,7 @@ export function AskView() {
             {notCovered.route?.reason && <p className="text-sm text-muted">{notCovered.route.reason}</p>}
             <Escalate jobId={result.jobId} role={notCovered.route?.role ?? null} />
           </Card>
+          <Feedback jobId={result.jobId} />
         </article>
       )}
 

@@ -14,7 +14,7 @@ from ruleledger.api.config import Settings
 from ruleledger.api.database import read_connection, answer_connection
 from ruleledger.api.governance import governance_router
 from ruleledger.api.governance_database import governance_connection
-from ruleledger.persistence.answer_jobs import submit, get_result, list_jobs, JobUnavailable, RequestConflict, QueueLimit
+from ruleledger.persistence.answer_jobs import submit, get_result, list_jobs, record_feedback, JobUnavailable, RequestConflict, QueueLimit
 from ruleledger.persistence.knowledge_read import read_claim, search_claims
 from ruleledger.domain.answers import evidence_response
 
@@ -31,6 +31,11 @@ class SearchQuery(ClaimQuery):
     limit: int = Field(default=6,ge=1,le=10)
 
 
+class Feedback(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    helpful: bool
+
+
 class AnswerQuery(ClaimQuery):
     request_key: str = Field(min_length=1,max_length=128)
     question: str = Field(min_length=1,max_length=1000)
@@ -38,7 +43,7 @@ class AnswerQuery(ClaimQuery):
 
 def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection,
                governance_connection_factory=governance_connection,release_object_store=None,quarantine_object_store=None,
-               microsoft_consent_binding=None):
+               microsoft_consent_binding=None,teams_binding=None):
     settings = settings or Settings.from_environment()
     if settings.release_database_url and settings.release_requires_object_storage and release_object_store is None:
         raise ValueError('Approved release object storage required')
@@ -147,10 +152,36 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
                 raise HTTPException(404,'Answer unavailable')
             return result
 
+        @app.post('/v1/workspaces/{workspace_id}/answers/{job_id}/feedback')
+        def answer_feedback(workspace_id: str,job_id: str,body: Feedback,identity=Depends(verified_identity)):
+            try:
+                with job_connection_factory(settings,identity,write=True) as conn:
+                    record_feedback(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,
+                                    job_id=job_id,helpful=body.helpful,channel='web')
+            except JobUnavailable:
+                raise HTTPException(404,'Answer unavailable') from None
+            except ValueError:
+                raise HTTPException(422,'Invalid feedback') from None
+            except Exception:
+                raise HTTPException(503,'Answer service unavailable') from None
+            return {'status':'recorded'}
+
     if settings.governance_database_url:
         app.include_router(governance_router(settings,verified_identity,governance_connection_factory,release_object_store=release_object_store,quarantine_object_store=quarantine_object_store))
         from ruleledger.api.knowledge import knowledge_router
         app.include_router(knowledge_router(settings,verified_identity,governance_connection_factory,quarantine_object_store=quarantine_object_store))
+    if settings.enable_agent_api:
+        from ruleledger.api.agent_mcp import agent_router
+        from ruleledger.persistence.changes import change_feed
+        app.include_router(agent_router(settings, verifier.verify, connection_factory,
+            governance_connection_factory if settings.governance_database_url else None,
+            read_claim=read_claim, search_claims=search_claims, change_feed=change_feed if settings.governance_database_url else None))
+    if (teams_binding is None)!=(settings.teams_bot_app_id is None):
+        raise ValueError('Teams bot needs both its settings and its verifier and client')
+    if teams_binding is not None:
+        from ruleledger.api.teams import teams_router
+        app.include_router(teams_router(settings,teams_binding,answer_connection_factory=job_connection_factory,
+                                        governance_connection_factory=governance_connection_factory))
     if microsoft_consent_binding is not None:
         from ruleledger.api.microsoft_consent import consent_router
         app.include_router(consent_router(settings,verified_identity,microsoft_consent_binding))

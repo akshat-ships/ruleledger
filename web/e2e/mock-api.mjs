@@ -237,6 +237,8 @@ createServer(async (req, res) => {
     polls[id] = { question: JSON.parse(body).question, seen: 0 };
     return send(res, 202, { job_id: id });
   }
+  if (/^\/v1\/workspaces\/ap\/answers\/[^/]+\/feedback$/.test(p)) return send(res, 200, { status: "recorded" });
+  if (p === `${W}/answers/from-teams`) return send(res, 200, answered("What is the price tolerance for Northwind?"));
   const poll = /^\/v1\/workspaces\/ap\/answers\/([^/]+)$/.exec(p);
   if (poll && polls[poll[1]]) {
     const job = polls[poll[1]];

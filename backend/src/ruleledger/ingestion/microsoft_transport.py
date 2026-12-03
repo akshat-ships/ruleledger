@@ -93,15 +93,18 @@ def _object(data):
 
 class EntraApplicationToken:
     """Dedicated tenant/app credential source. Secret provider is deployment-owned."""
-    def __init__(self, *, tenant_id, client_id, secret_provider, enabled=False, request=https_request, clock=monotonic):
-        if enabled is not True or not callable(secret_provider):
+    SCOPES = ('https://graph.microsoft.com/.default', 'https://api.botframework.com/.default')
+
+    def __init__(self, *, tenant_id, client_id, secret_provider, enabled=False, request=https_request, clock=monotonic,
+                 scope='https://graph.microsoft.com/.default'):
+        if enabled is not True or not callable(secret_provider) or scope not in self.SCOPES:
             raise ConnectorRejected('Entra authentication disabled')
         try:
             self.tenant_id=str(UUID(tenant_id))
             self._client_id=str(UUID(client_id))
         except (ValueError,TypeError,AttributeError):
             raise ConnectorRejected('Invalid Entra tenant or app identity') from None
-        self._secret_provider,self._request,self._clock=secret_provider,request,clock
+        self._secret_provider,self._request,self._clock,self._scope=secret_provider,request,clock,scope
         self._lock=Lock()
         self._token,self._expiry=None,0
 
@@ -118,7 +121,7 @@ class EntraApplicationToken:
             if not isinstance(secret,str) or not secret or len(secret)>4096:
                 raise ConnectorRejected('Application credential unavailable')
             body=urlencode({'client_id':self._client_id,'client_secret':secret,'grant_type':'client_credentials',
-                            'scope':'https://graph.microsoft.com/.default'}).encode('ascii')
+                            'scope':self._scope}).encode('ascii')
             response=_call(self._request,'POST','https://login.microsoftonline.com/'+self.tenant_id+'/oauth2/v2.0/token',
                            headers={'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body=body,max_bytes=65536)
             if response.status!=200:

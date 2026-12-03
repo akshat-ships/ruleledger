@@ -248,3 +248,26 @@ def list_jobs(connection, *, organization_id,workspace_id,identity,limit=50):
     if _principal(connection,organization_id,workspace_id,identity)!=principal:
         raise JobUnavailable('Unavailable workspace')
     return [dict(zip(('job_id','question','valid_at','known_at','created_at','status'),row)) for row in rows]
+
+
+FEEDBACK_CHANNELS = ('web', 'teams', 'agent')
+
+
+def record_feedback(connection, *, organization_id, workspace_id, identity, job_id, helpful, channel):
+    """The asker marks their own answer helpful or not; a later click replaces the earlier one."""
+    _idle(connection)
+    if type(helpful) is not bool or channel not in FEEDBACK_CHANNELS or not isinstance(job_id, str) or not 0 < len(job_id) <= 200:
+        raise ValueError('Invalid feedback')
+    with connection.transaction():
+        principal = _principal(connection, organization_id, workspace_id, identity)
+        if principal is None:
+            raise JobUnavailable('Unavailable workspace')
+        row = connection.execute('''SELECT 1 FROM answer_jobs WHERE organization_id=%s AND workspace_id=%s AND id=%s AND principal_id=%s
+            AND issuer=%s AND subject=%s AND status IN ('answered','needs_review')''',
+            (organization_id, workspace_id, job_id, principal, identity.issuer, identity.subject)).fetchone()
+        if row is None:
+            raise JobUnavailable('Answer unavailable')
+        connection.execute('''INSERT INTO answer_feedback (organization_id,workspace_id,job_id,issuer,subject,helpful,channel)
+            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,job_id)
+            DO UPDATE SET helpful=EXCLUDED.helpful,channel=EXCLUDED.channel,recorded_at=clock_timestamp()''',
+            (organization_id, workspace_id, job_id, identity.issuer, identity.subject, helpful, channel))
