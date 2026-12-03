@@ -87,7 +87,7 @@ def _roles(conn):
     worker_tables=('source_resources','source_revisions','workspace_sources','revision_payloads','ingestion_jobs','canonical_blocks',
         'extraction_runs','extraction_proposals','extraction_jobs','connector_connections','connector_resources','connector_changes','connector_schedules',
         'revision_access_grants','inference_budgets','inference_usage','answer_jobs','claim_embeddings',
-        'revision_metadata','source_version_proposals','knowledge_findings','capability_calculations','message_triage','notifications','change_fanout')
+        'revision_metadata','source_version_proposals','knowledge_findings','capability_calculations','message_triage','notifications','change_fanout','document_edit_drafts','edit_draft_scans')
     grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies','source_authority','claim_catalog','workspace_capabilities','capability_bindings','entities','entity_aliases',
         'change_subscriptions','topic_policies','knowledge_topics','publications','claim_versions','version_evidence',
         'principal_contacts','notification_preferences'})))
