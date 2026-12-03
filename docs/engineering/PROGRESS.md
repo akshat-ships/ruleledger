@@ -170,3 +170,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: unmapping a group did not remove the role (the recompute skipped workspaces whose only mapping was inactive); the SCIM role check refused `workspaces`, which has no row security and which the role does not need.
 - Verified: Entra token tests (tenant, version, audience, scope, app-only, keys), SCIM flow against PostgreSQL in Entra's request order, restricted-role staging check (cannot delete people, read rules, map roles or erase audit; other organization sees nothing), 46 Playwright tests.
 - Next: M8b permission regression suite; M8c audit export and DPDP retention/deletion; M8d security pack.
+
+## 2026-12-03 — M8b permission regression suite (branch `m8/access-matrix`, on top of `m8/identity`)
+
+- Access matrix: 9 personas × 21 paths checked against PostgreSQL, plus five ways access ends across ten content paths, reviewer revocation and Entra deprovisioning; `docs/security/ACCESS_MATRIX.md` generated from the suite and kept in sync by a test (ADR-079).
+- Finding fixed: notifications were still sent to a person whose identity links were all turned off; delivery now requires an active identity link.
+- Verified: matrix under the superuser and the CI test role, full backend suite, offline configuration, restricted-role staging check (worker delivery still works).

@@ -40,8 +40,11 @@ def _readable(cur, organization_id, principal, version_id):
 
 
 def _active(cur, scope, principal):
+    """An active member who can still sign in somewhere: someone with no active identity link gets nothing sent."""
     cur.execute('''SELECT 1 FROM principals p JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
-        WHERE p.organization_id=%s AND m.workspace_id=%s AND p.id=%s AND p.active AND m.active''', (scope[0], scope[1], principal))
+        WHERE p.organization_id=%s AND m.workspace_id=%s AND p.id=%s AND p.active AND m.active
+          AND EXISTS (SELECT 1 FROM identity_bindings i WHERE (i.organization_id,i.principal_id)=(p.organization_id,p.id) AND i.active)''',
+                (scope[0], scope[1], principal))
     return cur.fetchone() is not None
 
 
