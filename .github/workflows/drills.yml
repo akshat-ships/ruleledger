@@ -1,0 +1,61 @@
+name: Drills
+# Load, worker-crash and backup/restore drills against a real local stack (ops/drills). Weekly, on demand, and on
+# changes to the worker, the job queues or the drills. Latency figures depend on the runner and are recorded, not
+# gated; correctness, errors, recovery and restore checks are gated. See docs/operations/DRILLS.md.
+on:
+  schedule:
+    - cron: '41 4 * * 3'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - backend/src/ruleledger/worker.py
+      - backend/src/ruleledger/persistence/answer_jobs.py
+      - backend/src/ruleledger/persistence/embedding_index.py
+      - backend/src/ruleledger/persistence/extraction_jobs.py
+      - backend/src/ruleledger/ingestion/intake.py
+      - backend/src/ruleledger/staging.py
+      - backend/migrations/**
+      - ops/drills/**
+permissions:
+  contents: read
+jobs:
+  drills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: drill_admin
+          POSTGRES_PASSWORD: local-ci-test-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PYTHONPATH: ops/drills:evaluation:backend/src
+      ADMIN_URL: postgresql://drill_admin:local-ci-test-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: PostgreSQL 16 client (pg_dump must match the server)
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client-16
+      - run: python -m pip install -r backend/requirements-db.txt -r backend/requirements-api.txt
+      - name: Load (20 people, 2 answer workers, concurrent ingestion)
+        run: python -m ruleledger_drills load --admin-url "$ADMIN_URL" --users 20 --seconds 60 --out drill-reports
+      - name: Worker crash and recovery
+        run: python -m ruleledger_drills crash --admin-url "$ADMIN_URL" --out drill-reports
+      - name: Backup, restore and serve from the restore
+        run: PATH=/usr/lib/postgresql/16/bin:$PATH python -m ruleledger_drills backup --admin-url "$ADMIN_URL" --out drill-reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drill-reports
+          path: drill-reports/
+          retention-days: 90

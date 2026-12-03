@@ -1,6 +1,6 @@
 """Build a suite's corpus in a fresh schema through the product's own publication path."""
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time
 import json
 from pathlib import Path
 import time as clock
@@ -107,15 +107,10 @@ class Corpus:
                                (cid,)).fetchone()[0]
 
     def _index(self):
-        """Embed every version as it is seen at each point in valid time, now and at the marker."""
-        from ruleledger.persistence.hybrid import index_claim
-        now = datetime.now(UTC)
-        for key, rule in self.suite['rules'].items():
-            for version in rule['versions']:
-                for known_at in filter(None, (now, self.marker)):
-                    index_claim(self.db, model=self.embedding, organization_id=ORG, workspace_id=WORKSPACE, identity=self.identity('owner'),
-                                claim_id=self.claims[key], valid_at=noon(version['valid_from']) + timedelta(days=1), known_at=known_at,
-                                context=rule.get('applicability', {}))
+        """Embeddings come from the product's own indexer (as in the worker), not from the harness."""
+        from ruleledger.persistence.embedding_index import index_pending
+        while index_pending(self.db, ORG, model=self.embedding):
+            pass
 
     def other_version_id(self, *, before_marker):
         """A real version ID that a question at this knowledge time can never retrieve."""

@@ -11,12 +11,12 @@ from time import monotonic
 
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
-from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,extraction_jobs,knowledge_scan,teams
+from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,teams
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract','draft'),
-       'answer':('answer','teams'),'governance':('scan','distribute','deliver'),
-       'all':('connector','parse','discover','extract','draft','answer','teams','scan','distribute','deliver')}
+       'answer':('index','answer','teams'),'governance':('scan','distribute','deliver'),
+       'all':('connector','parse','discover','extract','draft','index','answer','teams','scan','distribute','deliver')}
 SCAN_INTERVAL_SECONDS=900  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
@@ -99,6 +99,9 @@ class Worker:
         if stage=='draft':
             # Edit drafts for documents still stating a replaced rule; same approved model and budget as extraction.
             return document_edits.draft_edits(connection,org,route=c.extraction_route,model=c.extraction_model,limit=2)>0
+        if stage=='index':
+            # Embeddings for newly published versions, through the approved, metered embedding route.
+            return embedding_index.index_governed(connection,org,approved_routes=c.answer_routes,models=c.answer_models)>0
         if stage=='answer':
             return answer_jobs.process_governed(connection,org,approved_routes=c.answer_routes,models=c.answer_models)
         if stage=='teams':
