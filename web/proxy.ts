@@ -1,10 +1,10 @@
-/** Pages need a signed-in user, except in local development with a fixed token. */
+/** Pages need a signed-in user, except in local development with a fixed token (Next 16 "proxy", formerly middleware). */
 import { withAuth } from "next-auth/middleware";
 import { NextResponse } from "next/server";
 
 const auth = withAuth({ pages: {} });
 
-export default function middleware(...args: Parameters<typeof auth>) {
+export default function proxy(...args: Parameters<typeof auth>) {
   if (process.env.RULELEDGER_DEV_TOKEN && process.env.NODE_ENV !== "production") return NextResponse.next();
   return auth(...args);
 }

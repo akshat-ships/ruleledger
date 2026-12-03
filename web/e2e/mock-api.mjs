@@ -156,9 +156,10 @@ createServer(async (req, res) => {
   if (p === `${W}/governance/uploads` && req.method === "GET") return send(res, 200, { uploads: state.uploads, release_enabled: true, binary_enabled: true });
   if (p === `${W}/governance/uploads` || p === `${W}/governance/uploads/binary`) {
     const b = JSON.parse(body);
-    state.uploads.unshift({ upload_id: "up-new", title: b.title, media_type: b.media_type, size_bytes: (b.content ?? b.payload_base64).length, submitted_at: "2026-12-03T09:00:00+00:00",
+    const id = `up-new-${state.uploads.length}`; // unique per upload, like the real API
+    state.uploads.unshift({ upload_id: id, title: b.title, media_type: b.media_type, size_bytes: (b.content ?? b.payload_base64).length, submitted_at: "2026-12-03T09:00:00+00:00",
       status: "quarantined", screening_status: "pending", review_status: "not_assigned", receipt_id: null, scan_job_status: "queued", scan_attempts: 0 });
-    return send(res, 202, { upload_id: "up-new", status: "quarantined" });
+    return send(res, 202, { upload_id: id, status: "quarantined" });
   }
   if (p === `${W}/governance/uploads/up-1/assignment`) {
     state.uploads = state.uploads.map((u) => u.upload_id === "up-1" ? { ...u, review_status: "assigned" } : u);

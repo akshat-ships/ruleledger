@@ -150,8 +150,13 @@ export function ChangesView() {
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    setError("");
-    api<{ changes: Change[] }>("/changes?limit=50").then((r) => setChanges(r.changes), (e) => setError(e instanceof ApiError ? e.message : "Could not load changes."));
+    api<{ changes: Change[] }>("/changes?limit=50").then(
+      (r) => {
+        setError("");
+        setChanges(r.changes);
+      },
+      (e) => setError(e instanceof ApiError ? e.message : "Could not load changes."),
+    );
   }, []);
   useEffect(load, [load]);
   const open = changes?.filter((c) => !c.acknowledged_at).length ?? 0;

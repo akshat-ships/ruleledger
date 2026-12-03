@@ -141,7 +141,9 @@ function Escalate({ jobId, role }: { jobId: string; role: string | null }) {
 
 function SourcesRail({ card, active, onSelect }: { card: AnswerCard | null; active: number; onSelect: (n: number) => void }) {
   const refs = useRef<Record<number, HTMLLIElement | null>>({});
-  useEffect(() => refs.current[active]?.scrollIntoView({ block: "nearest" }), [active]);
+  useEffect(() => {
+    refs.current[active]?.scrollIntoView({ block: "nearest" }); // returns a Promise in newer browsers; an effect must not
+  }, [active]);
   if (!card) return <p className="hidden text-sm text-muted lg:block">Sources for an answer appear here.</p>;
   return (
     <div className="space-y-6">

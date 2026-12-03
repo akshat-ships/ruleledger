@@ -1,0 +1,126 @@
+{
+  "tool": "bandit",
+  "reviewed": "2026-12-03",
+  "accepted": [
+    {
+      "file": "backend/src/ruleledger/ingestion/screening.py",
+      "test_id": "B110",
+      "line": "except Exception:",
+      "reason": "Deliberate fail-closed: any scanner error leaves the verdict \"unavailable\", so the upload is never released."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/connector_scheduler.py",
+      "test_id": "B608",
+      "line": "cur.execute(f'''UPDATE connector_schedules SET next_{kind}_at=clock_timestamp()+%s*interval '1 second',",
+      "reason": "Column-name prefix is lease.kind, rejected unless it is sync or refresh a few lines above; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/erasure.py",
+      "test_id": "B608",
+      "line": "cur.execute(f'''UPDATE answer_jobs SET status='purged',result=NULL,manifest=NULL,not_covered=NULL,lease_token=NULL,lease_until=NULL",
+      "reason": "The WHERE fragment is one of two fixed strings chosen inside erasure.py; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "SELECT p.organization_id,p.workspace_id,j.source_id,j.revision_id,p.generation FROM extraction_policies p '''+_OWNER+'''",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "WHERE p.organization_id=%s AND '''+_ACTIVE+''' AND j.status='parsed' AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp()",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "cur.execute(\"\"\"UPDATE extraction_jobs SET status=CASE WHEN %s='queued' AND attempts>=3 THEN 'failed' ELSE %s END,",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "cur.execute(\"SELECT 1 FROM extraction_jobs WHERE \"+_KEY+\" AND status='running' AND lease_token=%s AND lease_until>clock_timestamp() FOR UPDATE\",(*lease.key,lease.token))",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "cur.execute(\"UPDATE extraction_jobs SET status='running',attempts=attempts+1,lease_token=%s,lease_until=clock_timestamp()+interval '5 minutes' WHERE \"+_KEY,(lease.token,*lease.key))",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "cur.execute('''SELECT 1 FROM extraction_policies p '''+_OWNER+''' WHERE p.organization_id=%s AND p.workspace_id=%s",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "cur.execute('''SELECT j.workspace_id,j.source_id,j.revision_id,j.policy_generation,p.owner_id,p.model_id FROM extraction_jobs j",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/extraction_jobs.py",
+      "test_id": "B608",
+      "line": "return requeued+connection.execute('''INSERT INTO extraction_jobs (organization_id,workspace_id,source_id,revision_id,policy_generation)",
+      "reason": "Concatenates the module constants _OWNER, _ACTIVE and _KEY only; values are bound parameters."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/provisioning.py",
+      "test_id": "B608",
+      "line": "ids = [r[0] for r in cur.execute(f'SELECT id FROM scim_groups WHERE organization_id=%s AND deleted_at IS NULL{where} ORDER BY created_at,id OFFSET %s LIMIT %s',",
+      "reason": "Fixed column list, optional FOR UPDATE, and one of three fixed SCIM filter fragments; the filter value is a bound parameter."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/provisioning.py",
+      "test_id": "B608",
+      "line": "row = cur.execute('SELECT id,display_name,external_id,version,created_at,updated_at FROM scim_groups WHERE organization_id=%s AND id=%s AND deleted_at IS NULL'",
+      "reason": "Fixed column list, optional FOR UPDATE, and one of three fixed SCIM filter fragments; the filter value is a bound parameter."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/provisioning.py",
+      "test_id": "B608",
+      "line": "row = cur.execute(f'SELECT {_USER_COLUMNS} FROM scim_users WHERE organization_id=%s AND id=%s AND deleted_at IS NULL' + (' FOR UPDATE' if lock else ''),",
+      "reason": "Fixed column list, optional FOR UPDATE, and one of three fixed SCIM filter fragments; the filter value is a bound parameter."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/provisioning.py",
+      "test_id": "B608",
+      "line": "rows = cur.execute(f'SELECT {_USER_COLUMNS} FROM scim_users WHERE organization_id=%s AND deleted_at IS NULL{where} '",
+      "reason": "Fixed column list, optional FOR UPDATE, and one of three fixed SCIM filter fragments; the filter value is a bound parameter."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/provisioning.py",
+      "test_id": "B608",
+      "line": "total = cur.execute('SELECT count(*) FROM scim_groups WHERE organization_id=%s AND deleted_at IS NULL' + where, (organization_id, *params)).fetchone()[0]",
+      "reason": "Fixed column list, optional FOR UPDATE, and one of three fixed SCIM filter fragments; the filter value is a bound parameter."
+    },
+    {
+      "file": "backend/src/ruleledger/persistence/provisioning.py",
+      "test_id": "B608",
+      "line": "total = cur.execute('SELECT count(*) FROM scim_users WHERE organization_id=%s AND deleted_at IS NULL' + where,",
+      "reason": "Fixed column list, optional FOR UPDATE, and one of three fixed SCIM filter fragments; the filter value is a bound parameter."
+    },
+    {
+      "file": "backend/src/ruleledger/staging_smoke.py",
+      "test_id": "B310",
+      "line": "with urlopen('http://127.0.0.1:8000/',timeout=5) as response:",
+      "reason": "Synthetic smoke client calling a fixed http://127.0.0.1 URL; not used in customer environments."
+    },
+    {
+      "file": "backend/src/ruleledger/staging_smoke.py",
+      "test_id": "B310",
+      "line": "with urlopen(req,timeout=15) as res:return json.load(res)",
+      "reason": "Synthetic smoke client calling a fixed http://127.0.0.1 URL; not used in customer environments."
+    },
+    {
+      "file": "backend/src/ruleledger/staging_smoke.py",
+      "test_id": "B310",
+      "line": "with urlopen(req,timeout=15) as res:return json.load(res)",
+      "reason": "Synthetic smoke client calling a fixed http://127.0.0.1 URL; not used in customer environments."
+    }
+  ]
+}

@@ -14,10 +14,10 @@ async function bearer(request: NextRequest): Promise<string | null> {
   return typeof token?.accessToken === "string" && !token.error ? token.accessToken : null;
 }
 
-async function forward(request: NextRequest, { params }: { params: { path: string[] } }) {
+async function forward(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const base = process.env.RULELEDGER_API_URL;
   const workspace = process.env.RULELEDGER_WORKSPACE_ID ?? "";
-  const path = apiPath(params.path, workspace);
+  const path = apiPath((await params).path, workspace);
   if (!base || !path) return NextResponse.json({ detail: "Not found" }, { status: 404 });
   if (!sameOrigin(request.method, request.headers.get("origin"), request.headers.get("host"))) {
     return NextResponse.json({ detail: "Cross-site request refused" }, { status: 403 });

@@ -17,6 +17,10 @@ const csp = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  devIndicators: false, // the dev badge sits over the sidebar's account button
+  // Agent instructions live in the repository's own AGENTS.md; don't let Next generate web/AGENTS.md.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       {

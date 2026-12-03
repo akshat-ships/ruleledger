@@ -29,8 +29,13 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
   const [busy, setBusy] = useState<"" | "approve" | "reject" | "corroborate">("");
   const [matched, setMatched] = useState("");
   const load = useCallback(() => {
-    setError("");
-    api<CandidatePreview>(`/governance/candidates/${encodeURIComponent(id)}`).then(setPreview, (e) => setError(message(e, "Could not load this review.")));
+    api<CandidatePreview>(`/governance/candidates/${encodeURIComponent(id)}`).then(
+      (r) => {
+        setError("");
+        setPreview(r);
+      },
+      (e) => setError(message(e, "Could not load this review.")),
+    );
   }, [id]);
   useEffect(load, [load]);
 
