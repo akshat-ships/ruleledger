@@ -123,6 +123,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_changes.py' -v
           python -m unittest discover -s tests -p 'test_delivery.py' -v
           python -m unittest discover -s tests -p 'test_capture.py' -v
+          python -m unittest discover -s tests -p 'test_teams.py' -v
   api-contract:
     runs-on: ubuntu-latest
     steps:
@@ -137,6 +138,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_api.py' -v
           python -m unittest discover -s tests -p 'test_api_knowledge.py' -v
+          python -m unittest discover -s tests -p 'test_agent_mcp.py' -v
+          python -m unittest discover -s tests -p 'test_teams.py' -v
   web:
     runs-on: ubuntu-latest
     defaults:

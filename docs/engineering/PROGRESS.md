@@ -154,3 +154,12 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: scoped topic ownership was unreachable through the API (string-only `applicability`); the triage view gave owners labels without the messages; Setup had no way to read current settings; the proxy would have corrupted downloaded originals and refused binary uploads; uploads showed raw media types; the no-owner note on high-risk topics described the wrong rule.
 - Verified: 42 Playwright tests (desktop and mobile) including byte-exact download through the proxy and body limits per path; production build, token, API-type, type and lint checks; screenshots reviewed; backend 321 tests; restricted-role staging check for the new reads.
 - Open: streaming and batch uploads in the new app; passage drawer from Ask.
+
+## 2026-12-03 — M7e Teams bot and agent API (branch `m7/teams`, on top of `m7/sources`)
+
+- Agent API: dual-era MCP server per workspace (2026-07-28 and 2025-11-25/06-18), read-only `search_rules`, `get_rule`, `list_rule_changes` under the caller's token, protected-resource metadata, origin allow-list, per-person rate limit.
+- Teams bot: Bot Connector token verification (issuer, audience, endorsement, serviceUrl, key refresh), personal chats from one tenant, Teams accounts mapped through audited admin-created identity bindings, answers as Adaptive Cards from a new worker stage that re-checks access when sending, feedback and consented expert escalation from the card, Teams app package declaring the bot and the `ruleChanged` notification type (ADR-077).
+- Answer feedback (`answer_feedback`) in the API, the web app and Teams; Ask opens an answer from `/?job=…`.
+- Fixed during the work: a legacy `MCP-Protocol-Version` header with modern `_meta` was served instead of rejected; Bot Framework retries would have conflicted because the question time came from the server clock (now the activity timestamp); a reply leased five times could break the attempts check; card citation text and the web feedback route's empty response.
+- Verified: all CI configurations (offline 353 with skips, database suites as CI runs them, API contract 49, full 353), restricted-role staging check for the answer and worker roles (identity fence, no status writes), 44 Playwright tests, build, type, lint, token and API-type checks.
+- Open: run against a real tenant (M7 gate); Teams/notification wiring in the AWS runtime; `typ: JWT` tokens from Entra (M8).

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.25/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.25",
+  "version": "{{VERSION}}",
+  "id": "{{APP_ID}}",
+  "developer": {
+    "name": "Ruleledger",
+    "websiteUrl": "{{WEB_URL}}",
+    "privacyUrl": "{{PRIVACY_URL}}",
+    "termsOfUseUrl": "{{TERMS_URL}}"
+  },
+  "name": { "short": "Ruleledger", "full": "Ruleledger approved rules" },
+  "description": {
+    "short": "Ask about your team's approved finance rules.",
+    "full": "Ask Ruleledger about your team's approved rules in a private chat. Answers come only from approved rules you are allowed to see, with their sources and the date they apply from. If nothing approved covers a question, you can send it to an expert. You are also notified when a rule you follow changes."
+  },
+  "icons": { "color": "color.png", "outline": "outline.png" },
+  "accentColor": "#E11D48",
+  "bots": [
+    {
+      "botId": "{{APP_ID}}",
+      "scopes": ["personal"],
+      "supportsFiles": false,
+      "isNotificationOnly": false,
+      "commandLists": [
+        { "scopes": ["personal"], "commands": [{ "title": "help", "description": "What you can ask Ruleledger" }] }
+      ]
+    }
+  ],
+  "validDomains": ["{{WEB_HOST}}"],
+  "webApplicationInfo": { "id": "{{APP_ID}}" },
+  "activities": {
+    "activityTypes": [
+      { "type": "{{ACTIVITY_TYPE}}", "description": "A rule you follow was added or changed", "templateText": "{topic}" }
+    ]
+  }
+}

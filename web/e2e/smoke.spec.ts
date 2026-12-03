@@ -58,6 +58,20 @@ test("an answer cites its sources and shows the older rule", async ({ page }) =>
   expect(sent.at(-1)?.auth).toBe("Bearer e2e-dev-token");  // the proxy attached the token; the page never had it
 });
 
+test("an answer opened from a Teams link, with feedback", async ({ page }) => {
+  await page.goto("/?job=from-teams");
+  await expect(page.getByRole("heading", { name: "What is the price tolerance for Northwind?" })).toBeVisible();
+  const answer = page.getByRole("article", { name: "Answer" });
+  await expect(answer).toContainText("Price tolerance is 2% of line value.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/answers/from-teams/feedback")),
+    answer.getByRole("button", { name: "Not right" }).click()]);
+  await expect(answer.getByRole("status")).toContainText("The process owner sees answers marked");
+  const feedback = (await calls(page)).filter((c) => c.path.endsWith("/answers/from-teams/feedback")).at(-1);
+  expect(feedback?.body).toEqual({ helpful: false });
+  await page.goto("/?job=gone");
+  await expect(page.getByText("That answer is no longer available to you.")).toBeVisible();
+});
+
 test("a calculation shows its working", async ({ page }) => {
   await ask(page, "Does this invoice line pass the price check?");
   const answer = page.getByRole("article", { name: "Answer" });
