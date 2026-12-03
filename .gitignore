@@ -27,3 +27,4 @@ data/
 logs/
 .cache/
 coverage/
+evaluation-report/

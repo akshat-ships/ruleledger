@@ -61,7 +61,7 @@ not deployed. **No** — not in place. Last reviewed 2026-12-03.
 | Do you produce an SBOM? | Yes, CycloneDX for backend and web on every change, kept as build artifacts. | Yes |
 | Do you scan container images? | Not yet for OS packages; Python packages in the image are covered by the dependency scan. | Planned |
 | How do you handle untrusted uploads? | Quarantine, malware scan, human review and explicit release before parsing; archive and size limits. | Yes |
-| How do you handle prompt injection? | Models only propose; answers use approved rule text chosen by ID and verified against citations; extracted rules need human approval. No adversarial test suite yet. | Partly |
+| How do you handle prompt injection? | Models only propose; answers use approved rule text chosen by ID and verified against citations; extracted rules need human approval. Every change runs injection questions and simulated compromised models; one documented gap remains when both generator and verifier are compromised (ADR-082). Not yet tested with live models. | Partly |
 | Are security headers set? | Yes: strict CSP, frame-ancestors none, nosniff, no-referrer, HSTS in production. | Yes |
 | Is there a WAF? | Designed into the AWS topology, not deployed. | Planned |
 

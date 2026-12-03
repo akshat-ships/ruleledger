@@ -190,3 +190,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Found by the scan: Next.js 14.2.35 had a critical and several high advisories with no fix on the 14 line. Web app upgraded to Next.js 16.5.0 and React 19 (async route params, proxy instead of middleware, ESLint 9 flat config, effect fixes). Also found: an effect returning the Promise from `scrollIntoView`, end-to-end helpers that could read a list refresh instead of the write, and Bandit's baseline letting a new SQL injection through in an already-baselined file.
 - Reviewed: 20 Bandit findings (all false positives, reasons recorded), 4 audited test secrets, full git history scanned clean, 0 Python and 0 web vulnerabilities.
 - Open: independent penetration test; container image scan; actions and base images pinned by digest; WAF and monitoring with the AWS runtime; adversarial prompt-injection tests (M9).
+
+## 2026-12-03 — M9a evaluation harness (branch `m9/evaluation`, on top of `m8/security`)
+
+- Own synthetic suite (Halden Instruments: 8 rules, 36 cases across answer, temporal, known-at, abstain, access, injection) and a harness that publishes through governance and answers through the real path with scripted models; independent oracle from the suite file; per-kind gates; seven hostile-model scenarios; CLI with JSON/Markdown reports; CI job *evaluation* with the report as an artifact (ADR-082).
+- PS-07 stays outside the repository as a local benchmark with file fingerprints (product owner's decision); not yet run, it needs live extraction.
+- Found: an overall accuracy floor hid a total time-travel regression (85% overall), so floors are per kind; my first runner fixed "now" before building the corpus; the Orion override is client-specific and must use applicability, not be a general rule.
+- Deliberate regressions (date ignored, access removed, number guard off) each fail the gates. Known gap, reported every run: generator and verifier both compromised and adding unsourced text without numbers.
+- Open: live-model runs (need the deployed worker); suite breadth; PS-07 run.
