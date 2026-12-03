@@ -1,0 +1,101 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const MOCK = "http://127.0.0.1:4010";
+
+async function calls(page: Page): Promise<{ method: string; path: string; body: Record<string, unknown> | null }[]> {
+  return (await page.request.get(`${MOCK}/__calls`)).json();
+}
+
+test.describe.configure({ mode: "serial" }); // shared mock state
+test.beforeAll(async ({ request }) => { await request.get(`${MOCK}/__reset`); });
+
+test("a reviewer reads the evidence and approves with the reviewed digest", async ({ page }) => {
+  await page.goto("/review");
+  const review = page.getByRole("article", { name: "Candidate review" });
+  await expect(review).toContainText("Price tolerance is 2% of line value.");
+  await expect(review).toContainText("From 1 May 2026 the price tolerance is 2% of line value.");  // the passage itself
+  await expect(review).toContainText("Replace the current rule");
+  await expect(review).toContainText("Price tolerance is 1% of line value.");
+  const approve = review.getByRole("button", { name: "Approve" });
+  await expect(approve).toBeDisabled();  // a reason is required
+  await review.getByLabel(/Why/).fill("Memo from the AP Controller confirms it.");
+  await approve.click();
+  await expect(page.getByRole("article", { name: "Candidate review" })).toContainText("call-back");  // moved on to the next one
+  const decision = (await calls(page)).find((c) => c.path.endsWith("/cand-1/decision"));
+  expect(decision?.body).toEqual({ decision_digest: "a".repeat(64), approve: true, rationale: "Memo from the AP Controller confirms it." });
+});
+
+test("policy blocks approval but allows rejection; an expert answers a question", async ({ page }) => {
+  await page.goto("/review");
+  const review = page.getByRole("article", { name: "Candidate review" });
+  await expect(review.getByRole("alert")).toContainText("You can't approve this");
+  await review.getByLabel(/Why/).fill("Needs the topic owner.");
+  await expect(review.getByRole("button", { name: "Approve" })).toBeDisabled();
+  await review.getByRole("button", { name: "Reject" }).click();
+  const question = page.getByRole("article", { name: "Question review" });
+  await expect(question).toContainText("Does the 2% tolerance apply to Contoso?");
+  await question.getByLabel(/Your answer/).fill("Yes, there is no client exception.");
+  await question.getByRole("button", { name: "Send answer" }).click();
+  await expect(page.getByText("Nothing waiting for you")).toBeVisible();
+  const reply = (await calls(page)).find((c) => c.path.endsWith("/questions/q-1/reply"));
+  expect(reply?.body).toEqual({ reply: "Yes, there is no client exception." });
+});
+
+test("an owner stages a proposal for someone else's review and takes in an expert answer", async ({ page }) => {
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Found in sources" }).click();
+  await expect(page.getByText("Payments are released in the Friday run.")).toBeVisible();
+  await page.getByRole("button", { name: "Make it a rule" }).click();
+  await page.getByLabel("Which rule does this set?").selectOption("claim-pay");
+  await expect(page.getByLabel("Effective from")).toHaveValue("2026-06-01");
+  await page.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await page.getByLabel(/Note for the reviewer/).fill("From the June SOP update.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/proposals/prop-1/candidate")),
+    page.getByRole("button", { name: "Send for review" }).click()]);
+  const staged = (await calls(page)).find((c) => c.path.endsWith("/proposals/prop-1/candidate"));
+  expect(staged?.body).toMatchObject({ claim_id: "claim-pay", confirmed_statement: "Payments run on Fridays.", reviewer_id: "priya" });
+
+  await page.getByRole("tab", { name: "Answers and know-how" }).click();
+  await expect(page.getByText("Yes, there is no client exception.")).toBeVisible();
+  await page.getByLabel(/Why/).fill("Worth reviewing into the rules.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/submissions/sub-1/decision")),
+    page.getByRole("button", { name: "Take it in" }).click()]);
+  const taken = (await calls(page)).find((c) => c.path.endsWith("/submissions/sub-1/decision"));
+  expect(taken?.body).toEqual({ accept: true, rationale: "Worth reviewing into the rules." });
+
+  await page.getByRole("tab", { name: "Deadlines" }).click();
+  await expect(page.getByText("Overdue")).toBeVisible();
+  await expect(page.getByText("cannot approve (topic_owner)")).toBeVisible();
+});
+
+test("capture: required answers, sent to the owner, and my escalated questions", async ({ page }) => {
+  await page.goto("/capture");
+  const send = page.getByRole("button", { name: "Send to the process owner" });
+  await page.getByLabel(/Who or what is this about/).fill("Northwind Infrastructure");
+  await page.getByLabel(/What do they do/).fill("Sends revised invoices without marking them revised.");
+  await expect(send).toBeDisabled();
+  await page.getByLabel(/What should someone do/).fill("Compare the invoice number with last month.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/capture/know-how")), send.click()]);
+  await expect(page.getByText("Your note is waiting for the process owner.")).toBeVisible();
+  const sent = (await calls(page)).find((c) => c.path.endsWith("/capture/know-how"));
+  expect(sent?.body).toEqual({ answers: { subject: "Northwind Infrastructure", habit: "Sends revised invoices without marking them revised.",
+    what_to_do: "Compare the invoice number with last month." } });
+  await expect(page.getByRole("complementary", { name: "Your questions" })).toContainText("Answered; waiting for the process owner");
+});
+
+test("team members see neither Review nor owner tabs", async ({ page }) => {
+  await page.request.get(`${MOCK}/__role?role=employee`);
+  try {
+    await page.goto("/capture");
+    await expect(page.getByRole("heading", { name: "Write down what you know" })).toBeVisible();
+    const width = page.viewportSize()?.width ?? 0;
+    if (width >= 768) {
+      await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Capture" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Review" })).toHaveCount(0);
+    }
+    await page.goto("/review");
+    await expect(page.getByText("Reviews are for reviewers and process owners")).toBeVisible();
+  } finally {
+    await page.request.get(`${MOCK}/__role?role=owner`);
+  }
+});

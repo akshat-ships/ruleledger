@@ -1139,6 +1139,11 @@ class PublicationTests(unittest.TestCase):
             confirmed_statement='Deadline is November 30.',valid_from=datetime(2026,11,1,tzinfo=UTC))
         assign_candidate(self.db,**owner,candidate_id=candidate,reviewer_id='submitter',rationale='Independent review')
         preview=preview_candidate(self.db,**reviewer,candidate_id=candidate)
+        passage=preview['passages'][0]
+        block=self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s AND revision_id=%s AND locator=%s',
+                              (passage['source_id'],passage['revision_id'],passage['locator'])).fetchone()[0]
+        self.assertEqual(passage['text'],block)  # the reviewer reads the actual passage, not just its location
+        self.assertEqual(preview_candidate(self.db,**reviewer,candidate_id=candidate)['decision_digest'],preview['decision_digest'])
         decide_candidate(self.db,**reviewer,candidate_id=candidate,decision_digest=preview['decision_digest'],approve=True,rationale='Confirmed')
         known=self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]
         job=submit(self.db,**employee,request_key='date',question='What is the deadline?',valid_at=datetime(2026,11,15,tzinfo=UTC),known_at=known,context={})

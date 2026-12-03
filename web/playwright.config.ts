@@ -7,6 +7,7 @@ export default defineConfig({
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   use: { baseURL: "http://127.0.0.1:3100", trace: "retain-on-failure", ...(executablePath ? { launchOptions: { executablePath } } : {}) },
+  workers: 1, // the mock API keeps review state shared by all tests
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     { name: "mobile", use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 } } },
