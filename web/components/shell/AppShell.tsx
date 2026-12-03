@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BookOpen, ClipboardCheck, Menu, Search, Sparkles, X, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, ClipboardCheck, FileStack, Menu, Search, Settings2, Sparkles, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -16,12 +16,13 @@ interface NavItem {
   roles?: ("employee" | "reviewer" | "owner")[];
 }
 
-// Sources and Setup (owners) come next.
 const NAV: NavItem[] = [
   { href: "/", label: "Ask", icon: Search },
   { href: "/changes", label: "Changes", icon: Bell },
   { href: "/review", label: "Review", icon: ClipboardCheck, roles: ["reviewer", "owner"] },
+  { href: "/sources", label: "Sources", icon: FileStack, roles: ["owner"] },
   { href: "/capture", label: "Capture", icon: BookOpen },
+  { href: "/setup", label: "Setup", icon: Settings2, roles: ["owner"] },
 ];
 
 const ROLE_LABEL = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;

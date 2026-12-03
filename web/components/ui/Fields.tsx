@@ -20,14 +20,16 @@ export function TextArea({ label, value, onChange, rows = 3, maxLength = 2000, r
   );
 }
 
-export function TextInput({ label, value, onChange, type = "text", required, maxLength = 200 }: {
-  label: string; value: string; onChange: (v: string) => void; type?: "text" | "date"; required?: boolean; maxLength?: number;
+export function TextInput({ label, value, onChange, type = "text", required, maxLength = 200, min, max }: {
+  label: string; value: string; onChange: (v: string) => void; type?: "text" | "date" | "number" | "email"; required?: boolean; maxLength?: number;
+  min?: number; max?: number;
 }) {
   const id = useId();
   return (
     <label htmlFor={id} className="block text-sm">
       <span className="mb-1 block text-muted">{label}{required && <span className="text-rose"> *</span>}</span>
-      <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} maxLength={maxLength} className={cx(BOX, "h-9")} />
+      <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} maxLength={type === "number" ? undefined : maxLength}
+        min={min} max={max} className={cx(BOX, "h-9")} />
     </label>
   );
 }

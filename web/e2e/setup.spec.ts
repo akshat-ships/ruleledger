@@ -1,0 +1,87 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const MOCK = "http://127.0.0.1:4010";
+async function calls(page: Page): Promise<{ method: string; path: string; body: Record<string, unknown> | null }[]> {
+  return (await page.request.get(`${MOCK}/__calls`)).json();
+}
+const last = async (page: Page, suffix: string) => (await calls(page)).filter((c) => c.path.endsWith(suffix)).pop();
+const saved = (page: Page, suffix: string) => page.waitForResponse((r) => r.url().endsWith(suffix) && r.request().method() !== "GET");
+
+test.describe.configure({ mode: "serial" });
+test.beforeEach(async ({ request }) => { await request.get(`${MOCK}/__reset`); });
+test.afterAll(async ({ request }) => { await request.get(`${MOCK}/__reset`); });  // later files expect the owner
+
+test("topic risk and scoped owners", async ({ page }) => {
+  await page.goto("/setup");
+  const price = page.getByRole("listitem").filter({ has: page.getByText("Price tolerance", { exact: true }) });
+  await expect(price.getByRole("list", { name: "Owners of Price tolerance" })).toContainText("priya · client: Northwind");
+  await price.getByRole("button", { name: "Change" }).click();
+  await price.getByLabel("Risk").selectOption("high");
+  await price.getByLabel(/Why/).fill("Client money");
+  await Promise.all([saved(page, "/topics/risk"), price.getByRole("button", { name: "Save risk" }).click()]);
+  expect((await last(page, "/topics/risk"))?.body).toEqual({ topic: "Price tolerance", risk: "high", rationale: "Client money" });
+  await expect(price).toContainText("High risk");
+  await price.getByLabel("Add an owner").selectOption("ravi");
+  await expect(price.getByLabel("Add an owner").locator("option", { hasText: "clerk" })).toHaveCount(0);  // employees can't own topics
+  await price.getByLabel("For").selectOption("general");
+  await Promise.all([saved(page, "/topic-owners"), price.getByRole("button", { name: "Add owner" }).click()]);
+  expect((await last(page, "/topic-owners"))?.body).toEqual({ topic: "Price tolerance", principal_id: "ravi", applicability: {} });
+  await expect(price).toContainText("ravi · general rule only");
+  await Promise.all([saved(page, "/topic-owners"), price.getByRole("button", { name: "Remove priya as owner (client: Northwind)" }).click()]);
+  expect((await last(page, "/topic-owners"))?.body).toEqual({ topic: "Price tolerance", principal_id: "priya", applicability: { client: "Northwind" }, active: false });
+});
+
+test("review deadlines and contact emails", async ({ page }) => {
+  await page.goto("/setup");
+  await page.getByRole("tab", { name: "Review deadlines" }).click();
+  await expect(page.getByLabel(/High-risk/)).toHaveValue("2");
+  await page.getByLabel(/High-risk/).fill("0");
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  await page.getByLabel(/High-risk/).fill("1");
+  await Promise.all([saved(page, "/review-targets"), page.getByRole("button", { name: "Save" }).click()]);
+  expect((await last(page, "/review-targets"))?.body).toEqual({ high_risk_days: 1, normal_days: 5 });
+
+  await page.getByRole("tab", { name: "People" }).click();
+  const priya = page.getByRole("listitem").filter({ hasText: "Email on file: p***@contoso.example" });
+  await expect(priya).toBeVisible();
+  const ravi = page.getByRole("listitem").filter({ hasText: "ravi" });
+  await expect(ravi).toContainText("No email on file");
+  await ravi.getByLabel("Email").fill("ravi@contoso.example");
+  await Promise.all([saved(page, "/contacts/ravi"), ravi.getByRole("button", { name: "Save" }).click()]);
+  expect((await last(page, "/contacts/ravi"))?.body).toEqual({ channel: "email", address: "ravi@contoso.example" });
+  await expect(ravi).toContainText("Email on file: r***@contoso.example");
+});
+
+test("client names, merging duplicates and catalogue suggestions", async ({ page }) => {
+  await page.goto("/setup");
+  await page.getByRole("tab", { name: "Clients and vendors" }).click();
+  const nw = page.getByRole("listitem").filter({ hasText: "Northwind Infrastructure" }).first();
+  await expect(nw).toContainText("Also written as: NW Infra");
+  await nw.getByLabel("Add another way it is written").fill("NWI");
+  await Promise.all([saved(page, "/entities/e1/aliases"), nw.getByRole("button", { name: "Add", exact: true }).click()]);
+  await expect(nw).toContainText("NW Infra, NWI");
+  await nw.getByLabel("Same as").selectOption("e2");
+  await nw.getByLabel("Why they are the same").fill("Same GSTIN on invoices");
+  await Promise.all([saved(page, "/entities/e1/merge"), nw.getByRole("button", { name: "Merge into Northwind Infrastructure" }).click()]);
+  expect((await last(page, "/entities/e1/merge"))?.body).toEqual({ merge_id: "e2", rationale: "Same GSTIN on invoices" });
+  await expect(page.getByText("Northwind Infra Ltd")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Catalogue suggestions" }).click();
+  await expect(page.getByText("Payment terms · standard days")).toBeVisible();
+  await Promise.all([saved(page, "/governance/catalog"), page.getByRole("button", { name: "Add to catalogue" }).click()]);
+  expect((await last(page, "/governance/catalog"))?.body).toEqual({ topic: "Payment terms", label: "standard days", applicability: {} });
+});
+
+test("non-owners see neither Sources nor Setup", async ({ page }) => {
+  await page.request.get(`${MOCK}/__role?role=reviewer`);
+  await page.goto("/setup");
+  await expect(page.getByText("Setup is for process owners")).toBeVisible();
+  await page.goto("/sources");
+  await expect(page.getByText("Sources are managed by process owners")).toBeVisible();
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: "Review" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Setup" })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Sources" })).toHaveCount(0);
+  }
+});

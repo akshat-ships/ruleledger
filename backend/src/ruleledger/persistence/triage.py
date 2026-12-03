@@ -108,6 +108,9 @@ def relabel_unit(connection, *, organization_id, workspace_id, identity, source_
               subject_id=f'{source_id}/{revision_id}/{unit}', previous=previous, label=label, rationale=rationale.strip())
 
 
+TEXT_PREVIEW = 1200
+
+
 def triage_overview(connection, *, organization_id, workspace_id, identity, source_id, revision_id):
     """Every unit of a revision with its label (None while untriaged), for the owner's review."""
     scope = (organization_id, workspace_id)
@@ -120,7 +123,9 @@ def triage_overview(connection, *, organization_id, workspace_id, identity, sour
     out = []
     for unit in found:
         label, reason, question, method, decided_by = rows.get(unit.id, (None,) * 5)
-        out.append(dict(unit=unit.id, blocks=len(unit.locators), label=label, reason=reason, question=question,
+        # The owner already passed the evidence check for this revision, so the message text is shown (bounded).
+        out.append(dict(unit=unit.id, blocks=len(unit.locators), text=unit.text[:TEXT_PREVIEW], truncated=len(unit.text) > TEXT_PREVIEW,
+                        sender=dict(unit.headers).get('from'), label=label, reason=reason, question=question,
                         method=method, decided_by=decided_by, extracted=label in EXTRACT))
     return out
 

@@ -185,3 +185,104 @@ export interface Escalated {
   escalated_at: string;
   reply: string;
 }
+
+/* ---------------------------------------------------------------- sources (owners) */
+
+export interface Revision {
+  source_id: string;
+  revision_id: string;
+  received_at: string;
+  parse_status: string;
+  parse_attempts: number;
+  error_code: string | null;
+  extraction_status: string;
+}
+
+export type TriageLabel = "decision" | "proposal" | "practice" | "discussion" | "question" | "noise" | "spoof";
+
+export interface TriageUnit {
+  unit: string;
+  blocks: number;
+  text: string;
+  truncated: boolean;
+  sender: string | null;
+  label: TriageLabel | null;
+  reason: string | null;
+  question: string | null;
+  method: "rule" | "model" | "owner" | null;
+  decided_by: string | null;
+  extracted: boolean;
+}
+
+export interface Upload {
+  upload_id: string;
+  title: string;
+  media_type: string;
+  size_bytes: number;
+  submitted_at: string;
+  status: string;
+  screening_status: "pending" | "clean" | "blocked" | "unavailable";
+  review_status: "not_assigned" | "assigned" | "approved_for_release" | "rejected";
+  receipt_id: string | null;
+  scan_job_status: string;
+  scan_attempts: number;
+}
+
+export interface UploadPreview {
+  upload_id: string;
+  receipt_id: string;
+  title: string;
+  media_type: string;
+  content: string | null;
+  binary: boolean;
+  size_bytes: number;
+  content_sha256: string;
+}
+
+export interface EditDraft {
+  change_id: string;
+  source_id: string;
+  revision_id: string;
+  locator: string;
+  original_text: string;
+  proposed_text: string;
+  summary: string;
+  problems: string[];
+  diff: ["equal" | "delete" | "insert", string][];
+  created_at: string;
+}
+
+/* ---------------------------------------------------------------- setup (owners) */
+
+export type Applicability = "*" | Record<string, string>;
+
+export interface SetupTopic {
+  topic_id: string;
+  label: string;
+  risk: "normal" | "high";
+  risk_basis: string;
+  rationale: string | null;
+  owners: { principal_id: string; applicability: Applicability }[];
+}
+
+export interface Setup {
+  topics: SetupTopic[];
+  review_targets: { high_risk_days: number; normal_days: number };
+  members: { principal_id: string; role: "employee" | "reviewer" | "owner"; contacts: { channel: string; address: string }[] }[];
+}
+
+export interface Entity {
+  id: string;
+  canonical_name: string;
+  aliases: string[];
+}
+
+export interface Suggestion {
+  parameter: string;
+  topic: string;
+  label: string;
+  proposals: number;
+  examples: string[];
+  suggested_scope: Record<string, string>;
+  existing: { claim_id: string; scope: Record<string, string> }[];
+}

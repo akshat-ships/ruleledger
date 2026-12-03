@@ -3,7 +3,7 @@ import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
 
 import { devToken } from "@/lib/auth";
-import { MAX_BODY, apiPath, query, sameOrigin } from "@/lib/proxy";
+import { apiPath, bodyLimit, isOriginalDownload, query, sameOrigin } from "@/lib/proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ async function forward(request: NextRequest, { params }: { params: { path: strin
       return NextResponse.json({ detail: "JSON required" }, { status: 415 });
     }
     body = await request.text();
-    if (body.length > MAX_BODY) return NextResponse.json({ detail: "Request too large" }, { status: 413 });
+    if (body.length > bodyLimit(path)) return NextResponse.json({ detail: "Request too large" }, { status: 413 });
   }
   let upstream: Response;
   try {
@@ -43,6 +43,16 @@ async function forward(request: NextRequest, { params }: { params: { path: strin
     });
   } catch {
     return NextResponse.json({ detail: "Ruleledger is unavailable" }, { status: 503 });
+  }
+  if (isOriginalDownload(request.method, path) && upstream.ok) {
+    // Never rendered in this origin: a forced download, no sniffing, sandboxed if opened anyway.
+    const disposition = /^attachment; filename="review-original\.[a-z]{2,5}"$/.test(upstream.headers.get("content-disposition") ?? "")
+      ? upstream.headers.get("content-disposition")! : 'attachment; filename="review-original"';
+    return new NextResponse(await upstream.arrayBuffer(), {
+      status: 200,
+      headers: { "Content-Type": "application/octet-stream", "Content-Disposition": disposition, "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox", "Cache-Control": "no-store" },
+    });
   }
   const text = await upstream.text();
   return new NextResponse(text, {

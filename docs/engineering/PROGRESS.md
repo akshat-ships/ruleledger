@@ -147,3 +147,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Fixed during the work: closing a question reused the answer text as the reason (now its own field); tests read the request log before requests finished; desktop and mobile runs shared the synthetic API's review state (single worker and a reset).
 - Verified: 24 Playwright tests (desktop and mobile), production build, token, API-type, type and lint checks, screenshots reviewed; backend 320 tests; restricted-role staging check including the governance role reading passages.
 - Open: Sources and Setup screens (M7d); no corroborate route in the API.
+
+## 2026-12-03 — M7d Sources and Setup screens; corroboration (branch `m7/sources`, on top of `m7/owner`)
+
+- Corroboration route and "Confirm it matches" in Review (closes the ADR-075 gap); second-person document checks in Review with a safe download of the original; Sources (documents, message sorting with message text, uploads through screening, review and release, documents to update) and Setup (topic risk and scoped owners, review deadlines, contacts with masked addresses, names and aliases, catalogue suggestions) (ADR-076).
+- Fixed during the work: scoped topic ownership was unreachable through the API (string-only `applicability`); the triage view gave owners labels without the messages; Setup had no way to read current settings; the proxy would have corrupted downloaded originals and refused binary uploads; uploads showed raw media types; the no-owner note on high-risk topics described the wrong rule.
+- Verified: 42 Playwright tests (desktop and mobile) including byte-exact download through the proxy and body limits per path; production build, token, API-type, type and lint checks; screenshots reviewed; backend 321 tests; restricted-role staging check for the new reads.
+- Open: streaming and batch uploads in the new app; passage drawer from Ask.

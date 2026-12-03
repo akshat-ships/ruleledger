@@ -165,6 +165,36 @@ class PolicyDatabaseTests(unittest.TestCase):
         with self.assertRaises(PolicyUnavailable):
             set_topic_risk(self.db, **self.scope, identity=self.who['owner'], topic='Price tolerance', risk='extreme', rationale='x')
 
+    def test_owners_read_settings_back_with_masked_contacts(self):
+        from ruleledger.persistence.capabilities import enable_capability
+        from ruleledger.persistence.delivery import set_contact
+        from ruleledger.persistence.publication import PublicationRejected
+        from ruleledger.persistence.review_operations import set_review_targets
+        from ruleledger.persistence.review_policy import revoke_topic_owner, set_topic_risk
+        from ruleledger.persistence.workspace_setup import workspace_setup
+        enable_capability(self.db, **self.scope, identity=self.who['owner'], capability='ap')
+        set_topic_risk(self.db, **self.scope, identity=self.who['owner'], topic='Price tolerance', risk='high', rationale='Client money')
+        self.grant('Price tolerance', 'priya', {'client': 'Northwind'})
+        self.grant('Vendor bank details', 'ravi')
+        revoke_topic_owner(self.db, **self.scope, identity=self.who['owner'], topic='Vendor bank details', applicability='*', principal_id='ravi')
+        set_review_targets(self.db, **self.scope, identity=self.who['owner'], high_risk_days=1, normal_days=4)
+        set_contact(self.db, **self.scope, identity=self.who['owner'], principal_id='priya', channel='email', address='priya.s@example.com')
+        view = workspace_setup(self.db, **self.scope, identity=self.who['owner'])
+        topics = {t['label']: t for t in view['topics']}
+        self.assertEqual((topics['Price tolerance']['risk'], topics['Price tolerance']['risk_basis'], topics['Price tolerance']['rationale']),
+                         ('high', 'set by an owner', 'Client money'))
+        self.assertEqual(topics['Price tolerance']['owners'], [{'principal_id': 'priya', 'applicability': {'client': 'Northwind'}}])
+        self.assertEqual((topics['Vendor bank details']['risk'], topics['Vendor bank details']['owners']), ('high', []))  # default; revoked owner gone
+        self.assertIn('default for', topics['Vendor bank details']['risk_basis'])
+        self.assertEqual(view['review_targets'], {'high_risk_days': 1, 'normal_days': 4})
+        members = {m['principal_id']: m for m in view['members']}
+        self.assertEqual(members['priya']['contacts'], [{'channel': 'email', 'address': 'p***@example.com'}])
+        self.assertNotIn('priya.s', str(view))
+        self.assertEqual(members['clerk']['role'], 'employee')
+        for outsider in ('priya', 'clerk'):
+            with self.subTest(outsider=outsider), self.assertRaises(PublicationRejected):
+                workspace_setup(self.db, **self.scope, identity=self.who[outsider])
+
 
 if __name__ == '__main__':
     unittest.main()

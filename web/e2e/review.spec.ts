@@ -32,13 +32,41 @@ test("policy blocks approval but allows rejection; an expert answers a question"
   await review.getByLabel(/Why/).fill("Needs the topic owner.");
   await expect(review.getByRole("button", { name: "Approve" })).toBeDisabled();
   await review.getByRole("button", { name: "Reject" }).click();
+  await expect(page.getByRole("article", { name: "Candidate review" })).toContainText("Friday run");  // next rule
+  await page.getByRole("list", { name: "Assigned to you" }).getByRole("button", { name: "Question 1" }).click();
   const question = page.getByRole("article", { name: "Question review" });
   await expect(question).toContainText("Does the 2% tolerance apply to Contoso?");
   await question.getByLabel(/Your answer/).fill("Yes, there is no client exception.");
-  await question.getByRole("button", { name: "Send answer" }).click();
-  await expect(page.getByText("Nothing waiting for you")).toBeVisible();
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/questions/q-1/reply")), question.getByRole("button", { name: "Send answer" }).click()]);
   const reply = (await calls(page)).find((c) => c.path.endsWith("/questions/q-1/reply"));
   expect(reply?.body).toEqual({ reply: "Yes, there is no client exception." });
+});
+
+test("a restated rule is confirmed against the current one; a document is checked before release", async ({ page }) => {
+  await page.goto("/review");
+  const review = page.getByRole("article", { name: "Candidate review" });
+  await expect(review).toContainText("Same as a current rule: keep that one");
+  await expect(review.getByRole("button", { name: "Publish as a separate rule" })).toBeVisible();
+  await review.getByLabel(/Why/).fill("The FAQ says the same as the SOP.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/cand-3/corroboration")),
+    review.getByRole("button", { name: "Confirm it matches" }).click()]);
+  const corroborated = (await calls(page)).find((c) => c.path.endsWith("/cand-3/corroboration"));
+  expect(corroborated?.body).toEqual({ decision_digest: "c".repeat(64), version_id: "v5", rationale: "The FAQ says the same as the SOP." });
+
+  const doc = page.getByRole("article", { name: "Document review" });
+  await expect(doc).toContainText("Contoso rate card.pdf");
+  await doc.getByLabel(/Why/).fill("Signed rate card from Contoso procurement.");
+  const approve = doc.getByRole("button", { name: "Approve for release" });
+  await expect(approve).toBeDisabled();  // the original must be inspected first
+  const [file] = await Promise.all([page.waitForEvent("download"), doc.getByRole("button", { name: "Download the original" }).click()]);
+  expect(file.suggestedFilename()).toBe("review-original.pdf");
+  const bytes = await (await file.createReadStream()).toArray();
+  expect(Buffer.concat(bytes).subarray(0, 5).toString()).toBe("%PDF-");  // bytes survive the proxy unchanged
+  await doc.getByLabel("I inspected the original in the approved environment").check();
+  await approve.click();
+  await expect(page.getByText("Nothing waiting for you")).toBeVisible();
+  const decision = (await calls(page)).find((c) => c.path.endsWith("/rc-9/decision"));
+  expect(decision?.body).toEqual({ approved: true, rationale: "Signed rate card from Contoso procurement.", reviewed_original: true });
 });
 
 test("an owner stages a proposal for someone else's review and takes in an expert answer", async ({ page }) => {

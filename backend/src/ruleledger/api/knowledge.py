@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from psycopg import IntegrityError
 
-from ruleledger.persistence import capture, changes, delivery, document_edits, entities, review_operations, review_policy, schema_suggestions, triage
+from ruleledger.persistence import capture, changes, delivery, document_edits, entities, review_operations, review_policy, schema_suggestions, triage, workspace_setup
 from ruleledger.persistence.publication import PublicationRejected
 
 Id = Annotated[str, Field(min_length=1, max_length=512)]
@@ -78,7 +78,9 @@ class TopicRisk(Body):
 
 class TopicOwner(Body):
     topic: Topic
-    applicability: Annotated[str, Field(min_length=1, max_length=200)] = '*'
+    # '*' for every scope, {} for the general rule, or e.g. {"client": "Northwind"} for one scope.
+    applicability: Literal['*'] | Annotated[dict[Annotated[str, Field(min_length=1, max_length=40)], Annotated[str, Field(min_length=1, max_length=200)]],
+                                            Field(max_length=5)] = '*'
     principal_id: Id
     active: StrictBool = True
 
@@ -180,6 +182,10 @@ def knowledge_router(settings, verified_identity, connection_factory, *, quarant
         return {'submission_id': invoke(capture.reply_to_question, workspace_id, identity, job_id=job_id, reply=body.reply)}
 
     # --- Owner work
+    @router.get('/governance/setup')
+    def setup(workspace_id: str, identity=Depends(verified_identity)):
+        return invoke(workspace_setup.workspace_setup, workspace_id, identity)
+
     @router.get('/governance/changes/{change_id}/acknowledgements')
     def acknowledgements(workspace_id: str, change_id: str, identity=Depends(verified_identity)):
         return invoke(changes.acknowledgement_report, workspace_id, identity, change_id=change_id)

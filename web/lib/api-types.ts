@@ -192,6 +192,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/governance/candidates/{candidate_id}/corroboration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corroborate
+         * @description Same rule as a current version: its evidence is added to that version; nothing new is published.
+         */
+        post: operations["corroborate_v1_workspaces__workspace_id__governance_candidates__candidate_id__corroboration_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/governance/candidates/{candidate_id}/decision": {
         parameters: {
             query?: never;
@@ -636,6 +656,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/governance/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Setup */
+        get: operations["setup_v1_workspaces__workspace_id__governance_setup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/governance/source-revisions": {
         parameters: {
             query?: never;
@@ -1061,6 +1098,15 @@ export interface components {
              */
             channel: "email" | "teams";
         };
+        /** Corroboration */
+        Corroboration: {
+            /** Decision Digest */
+            decision_digest: string;
+            /** Rationale */
+            rationale: string;
+            /** Version Id */
+            version_id: string;
+        };
         /** Decision */
         Decision: {
             /** Approve */
@@ -1248,7 +1294,9 @@ export interface components {
              * Applicability
              * @default *
              */
-            applicability: string;
+            applicability: "*" | {
+                [key: string]: string;
+            };
             /** Principal Id */
             principal_id: string;
             /** Topic */
@@ -1674,6 +1722,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Assignment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    corroborate_v1_workspaces__workspace_id__governance_candidates__candidate_id__corroboration_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Corroboration"];
             };
         };
         responses: {
@@ -2611,6 +2695,37 @@ export interface operations {
         };
     };
     reviewers_v1_workspaces__workspace_id__governance_reviewers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setup_v1_workspaces__workspace_id__governance_setup_get: {
         parameters: {
             query?: never;
             header?: never;
