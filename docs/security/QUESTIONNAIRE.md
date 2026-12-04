@@ -48,7 +48,7 @@ not deployed. **No** — not in place. Last reviewed 2026-12-03.
 | Is personal data minimised before AI processing? | Yes: PAN, bank account numbers, IFSC codes and phone numbers are redacted in one gateway before any model call. | Yes |
 | Can you delete a customer's or a person's data? | Yes: source erasure and person erasure (two-owner approval), verified by a test that scans every column; object versions deleted; backups expire on their cycle. | Yes — ADR-080 |
 | How long do you keep data? | Customer-set windows for answers, notifications and rejected uploads; rules kept until erased; audit logs at least one year. | Yes — DATA_RETENTION.md |
-| Are backups taken and tested? | Automated database backups (7 days in staging plan). Restore drills not yet run. | Partly |
+| Are backups taken and tested? | Automated database backups (7 days in staging plan). A backup-and-restore drill runs weekly in CI against a local stack: row security, grants, answers and the audit chain are checked and the restored copy serves answers. An RDS restore has not been drilled. | Partly |
 
 ## Application security
 
@@ -80,5 +80,5 @@ not deployed. **No** — not in place. Last reviewed 2026-12-03.
 
 | Question | Answer | Status |
 |---|---|---|
-| What are your RPO and RTO? | Proposed for a pilot: RPO ≤ 24 h, RTO ≤ 8 h. Not yet tested by a restore drill. | Planned |
+| What are your RPO and RTO? | Proposed for a pilot: RPO ≤ 24 h, RTO ≤ 8 h. The restore procedure is drilled locally (docs/operations/DRILLS.md); not yet in AWS. | Planned |
 | Is the service highly available? | Not in the pilot configuration (single instance, single-AZ database by default). Multi-AZ is the production design. | Planned |
