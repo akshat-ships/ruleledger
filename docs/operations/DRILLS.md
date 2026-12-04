@@ -13,6 +13,8 @@ PYTHONPATH=ops/drills:evaluation:backend/src python -m ruleledger_drills backup 
 
 The admin URL must point at a scratch cluster: the drills drop and create databases named `ruleledger_drill*` and
 create the `rl_staging_*` roles. Each writes `drill-<name>.json` and exits 1 if a check fails.
+The backup drill needs `pg_dump`/`pg_restore` of the server's major version; set
+`RULELEDGER_DRILL_PG_EXEC="docker exec -i <container>"` to use the database container's own tools (CI does this).
 
 ## What each drill checks
 

@@ -226,7 +226,8 @@ def backup(stack, *, users=4, seconds_before=15, seconds_after=10):
         answered_before = dict(db.execute("SELECT id,result::text FROM answer_jobs WHERE status='answered'").fetchall())
         dump_started = db.execute('SELECT clock_timestamp()').fetchone()[0]
     t = time.monotonic()
-    subprocess.run(['pg_dump', '--format=custom', '--file', str(dump), '--dbname', _url(stack.admin_url, stack.dbname)], check=True)
+    with open(dump, 'wb') as out:  # streamed, so the tools can run inside the database container
+        subprocess.run(_pg_tool('pg_dump') + ['--format=custom', '--dbname', _url(stack.admin_url, stack.dbname)], check=True, stdout=out)
     report['dump_seconds'] = round(time.monotonic() - t, 2)
     report['dump_bytes'] = dump.stat().st_size
     time.sleep(seconds_after)
@@ -245,7 +246,8 @@ def backup(stack, *, users=4, seconds_before=15, seconds_after=10):
     restored_name = stack.dbname + '_restore'
     create_database(stack.admin_url, restored_name)
     t = time.monotonic()
-    subprocess.run(['pg_restore', '--exit-on-error', '--dbname', _url(stack.admin_url, restored_name), str(dump)], check=True)
+    with open(dump, 'rb') as source:
+        subprocess.run(_pg_tool('pg_restore') + ['--exit-on-error', '--dbname', _url(stack.admin_url, restored_name)], check=True, stdin=source)
     report['restore_seconds'] = round(time.monotonic() - t, 2)
     import psycopg
     with psycopg.connect(_url(stack.admin_url, restored_name), autocommit=True) as db:
@@ -281,6 +283,14 @@ def backup(stack, *, users=4, seconds_before=15, seconds_after=10):
         failures.append('tables_larger_in_restore')
     report.update(passed=not failures, failures=failures)
     return report
+
+
+def _pg_tool(name):
+    """pg_dump/pg_restore must match the server's major version. RULELEDGER_DRILL_PG_EXEC runs them elsewhere,
+    e.g. "docker exec -i <container>" to use the database container's own tools (as CI does)."""
+    import os
+    import shlex
+    return shlex.split(os.environ.get('RULELEDGER_DRILL_PG_EXEC', '')) + [name]
 
 
 def _staging_urls(stack):
