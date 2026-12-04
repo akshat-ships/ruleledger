@@ -1,5 +1,6 @@
 # Dependency update PRs. Each one runs the full CI and security checks before anyone merges it.
-# Minor and patch updates are grouped per ecosystem to keep the queue short; majors arrive one by one.
+# Minor and patch updates are grouped per ecosystem; majors arrive one by one, except where held back below.
+# The weekly security workflow (npm audit, pip-audit) still fails on a vulnerable version even if its fix is a held-back major.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -20,10 +21,26 @@ updates:
     groups:
       web-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Type definitions must match the Node version the app runs on (22 in CI); move with the runtime.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+      # typescript-eslint supports TypeScript below 6.1; wait until it supports a newer major.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # Tailwind 4 is a rewrite (new configuration); a planned migration, not a dependency bump.
+      - dependency-name: tailwindcss
+        update-types: [version-update:semver-major]
+      # ESLint majors wait until the React lint plugins in eslint-config-next support them.
+      - dependency-name: eslint
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
   - package-ecosystem: docker
     directory: /infrastructure
     schedule:

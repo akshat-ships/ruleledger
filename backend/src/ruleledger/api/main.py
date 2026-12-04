@@ -1,6 +1,10 @@
 """Minimal read-only API. Run only with an explicitly configured trust boundary."""
 
 from datetime import datetime
+import logging
+import re
+import time
+from uuid import uuid4
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Response, Query
@@ -17,6 +21,10 @@ from ruleledger.api.governance_database import governance_connection
 from ruleledger.persistence.answer_jobs import submit, get_result, list_jobs, record_feedback, JobUnavailable, RequestConflict, QueueLimit
 from ruleledger.persistence.knowledge_read import read_claim, search_claims
 from ruleledger.domain.answers import evidence_response
+from ruleledger.observability import event
+
+ACCESS=logging.getLogger('ruleledger.api')
+REQUEST_ID=re.compile(r'[A-Za-z0-9-]{8,64}')
 
 
 class ClaimQuery(BaseModel):
@@ -71,6 +79,23 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
             response.headers['Cache-Control']='no-store'
         return response
 
+    @app.middleware('http')
+    async def access_log(request,call_next):
+        # One event per request: route template (not the path or query string), status and duration. No bodies.
+        incoming=request.headers.get('x-request-id','')
+        request_id=incoming if REQUEST_ID.fullmatch(incoming) else str(uuid4())
+        started=time.perf_counter()
+        status=500
+        try:
+            response=await call_next(request)
+            status=response.status_code
+            response.headers['X-Request-Id']=request_id
+            return response
+        finally:
+            route=request.scope.get('route')
+            event(ACCESS,'http.request',organization_id=settings.organization_id,request_id=request_id,method=request.method,
+                  route=getattr(route,'path','unmatched'),status=status,duration_ms=round((time.perf_counter()-started)*1000,1))
+
     def verified_identity(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
         try:
             if credentials is None:
@@ -82,6 +107,16 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
     @app.get('/health/live')
     def live():
         return {'status': 'ok'}
+
+    @app.get('/health/ready')
+    def ready():
+        # The load balancer's check: the read role can connect and row security is enforced. No details on failure.
+        try:
+            with connection_factory(settings) as conn:
+                conn.execute('SELECT 1')
+        except Exception:
+            return JSONResponse(status_code=503,content={'status':'unavailable'},headers={'Cache-Control':'no-store'})
+        return {'status': 'ready'}
 
     @app.post('/v1/workspaces/{workspace_id}/claims/{claim_id}/lookup')
     def lookup(workspace_id: str, claim_id: str, query: ClaimQuery, response: Response,

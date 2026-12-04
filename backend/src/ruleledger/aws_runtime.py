@@ -46,6 +46,8 @@ def create_app():
     from fastapi.staticfiles import StaticFiles
     from ruleledger.api.config import Settings,parse_admin_subjects
     from ruleledger.api.main import create_app as create_api
+    from ruleledger.observability import configure_logging
+    configure_logging()
     config = configuration('api')
     settings = Settings(config['organization_id'], config['issuer'], config['audience'], config['public_key'],
         database_url(config, 'read', 'rl_api_read'), database_url(config, 'answer', 'rl_api_answer'),

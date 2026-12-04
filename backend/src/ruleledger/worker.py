@@ -11,7 +11,11 @@ from time import monotonic
 
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
-from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,teams
+from ruleledger.observability import configure_logging,emit_metrics,event
+from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,ops_metrics,teams
+
+LOG=logging.getLogger('ruleledger.worker')
+NAMESPACE='Ruleledger'
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract','draft'),
@@ -79,7 +83,8 @@ def postgres_factory(database_url,organization_id):
 class Worker:
     def __init__(self,config,*,lane='all',clock=monotonic):
         config.validate(lane)
-        self.config,self.stages,self.clock=config,LANES[lane],clock
+        self.config,self.stages,self.clock,self.lane=config,LANES[lane],clock,lane
+        self._emitted={}
         self._retry_at={stage:0 for stage in self.stages}
         self._failures={stage:0 for stage in self.stages}
         self._metrics={stage:{'worked':0,'idle':0,'errors':0} for stage in self.stages}
@@ -138,12 +143,13 @@ class Worker:
                     if not connection.autocommit or connection.info.transaction_status.name!='IDLE':
                         raise RuntimeError('Worker requires idle autocommit connection')
                     worked=bool(self._step(stage,connection))
-            except Exception:
+            except Exception as exc:
                 self._failures[stage]=min(6,self._failures[stage]+1)
                 self._retry_at[stage]=self.clock()+min(60,2**self._failures[stage])
                 self._metrics[stage]['errors']+=1
-                # Never log exception text or traceback (may contain customer data).
-                logging.getLogger(__name__).warning('Worker stage failed: %s',stage)
+                # The exception class only: its text or traceback may contain customer data.
+                event(LOG,'worker.stage_failed',level=logging.WARNING,organization_id=self.config.organization_id,lane=self.lane,
+                      stage=stage,error=type(exc).__name__,attempts=self._failures[stage])
                 continue
             self._failures[stage]=0
             self._retry_at[stage]=0
@@ -154,12 +160,34 @@ class Worker:
     def metrics(self):
         return {stage:dict(counts) for stage,counts in self._metrics.items()}
 
-    def run(self,stop,*,idle_seconds=1.0):
+    def emit_metrics(self,stream=None):
+        """Stage counters since the last emission, and the organization's queue snapshot, as metric lines."""
+        org=self.config.organization_id
+        values={}
+        for stage,counts in self._metrics.items():
+            last=self._emitted.get(stage,{})
+            for outcome in ('worked','idle','errors'):
+                values[f'stage_{stage}_{outcome}']=(counts[outcome]-last.get(outcome,0),'Count')
+            self._emitted[stage]=dict(counts)
+        emit_metrics(NAMESPACE,{'Organization':org,'Lane':self.lane},values,stream=stream)
+        try:
+            with self.config.connection_factory() as connection:
+                current=ops_metrics.snapshot(connection,org)
+        except Exception as exc:
+            event(LOG,'worker.metrics_failed',level=logging.WARNING,organization_id=org,lane=self.lane,error=type(exc).__name__)
+            return
+        emit_metrics(NAMESPACE,{'Organization':org},{k:(v,ops_metrics.UNITS[k]) for k,v in current.items()},stream=stream)
+
+    def run(self,stop,*,idle_seconds=1.0,metrics_seconds=60.0):
         if not 0.1<=idle_seconds<=30:
             raise ValueError('Invalid worker idle interval')
+        next_metrics=self.clock()+metrics_seconds if metrics_seconds else None
         while not stop.is_set():
             if not self.pass_once(stop):
                 stop.wait(idle_seconds)
+            if next_metrics is not None and self.clock()>=next_metrics:
+                self.emit_metrics()
+                next_metrics=self.clock()+metrics_seconds
 
 
 def main(argv=None):
@@ -167,7 +195,9 @@ def main(argv=None):
     parser.add_argument('--factory',required=True,help='Trusted deployment module:function returning WorkerConfig')
     parser.add_argument('--lane',choices=tuple(LANES),required=True)
     parser.add_argument('--once',action='store_true',help='Run one bounded pass and exit')
+    parser.add_argument('--metrics-seconds',type=float,default=60.0,help='Metric line interval; 0 turns metrics off')
     args=parser.parse_args(argv)
+    configure_logging()
     module,sep,name=args.factory.partition(':')
     if not sep or not module or not name:
         parser.error('Factory must be module:function')
@@ -186,7 +216,7 @@ def main(argv=None):
         return int(any(stage['errors'] for stage in worker.metrics().values()))
     previous={s:signal.signal(s,shutdown) for s in (signal.SIGTERM,signal.SIGINT)}
     try:
-        worker.run(stop)
+        worker.run(stop,metrics_seconds=args.metrics_seconds)
     finally:
         for s,handler in previous.items():
             signal.signal(s,handler)
