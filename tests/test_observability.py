@@ -11,6 +11,11 @@ import os
 import unittest
 from unittest.mock import patch
 
+try:
+    from test_changes import ChangeFixture
+except ImportError:
+    from tests.test_changes import ChangeFixture
+
 CANARY = 'ZEBRA-9182 vendor bank 0012345678'
 
 
@@ -115,16 +120,13 @@ class Model:
 
 
 @unittest.skipUnless(os.environ.get('RULELEDGER_TEST_DATABASE_URL'), 'isolated PostgreSQL not configured')
-class WorkerMetricsTests(unittest.TestCase):
-    def setUp(self):
-        try:
-            from test_changes import ChangeFixture
-        except ImportError:
-            from tests.test_changes import ChangeFixture
-        self.fixture = type('F', (ChangeFixture, unittest.TestCase), {'runTest': lambda self: None})()
-        self.fixture.setUp()
-        self.addCleanup(self.fixture.tearDown)
-        self.db = self.fixture.db
+class WorkerMetricsTests(ChangeFixture, unittest.TestCase):
+    """A normal fixture subclass, so its cleanups (dropping the test schema) run. Driving the fixture by hand skipped
+    them, and on a fresh database the next test then could not see the vector type (CI, 2026-12-04)."""
+
+    @property
+    def fixture(self):
+        return self
 
     def test_snapshot_counts_queues_backlog_and_spend(self):
         from ruleledger.persistence.answer_jobs import submit
