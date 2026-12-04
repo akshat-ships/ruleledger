@@ -10,6 +10,7 @@
     python -m ruleledger.admin erase-person --principal <id> --by owner-a --approved-by owner-b --reason "..."
     python -m ruleledger.admin set-retention --by owner-a --answer-days 365 --notification-days 365 --rejected-upload-days 30
     python -m ruleledger.admin apply-retention         # daily, from the deployment scheduler
+    python -m ruleledger.admin ops-status              # queue depths, failures, backlog, spend
     python -m ruleledger.admin export-audit --since 2026-01-01 --until 2027-01-01 --out audit.jsonl
     python -m ruleledger.admin verify-audit audit.jsonl
 
@@ -119,6 +120,7 @@ def main(argv=None):
     for name, low, high in (('answer-days', 30, 3650), ('notification-days', 30, 3650), ('rejected-upload-days', 7, 3650)):
         retention.add_argument('--' + name, type=int, required=True, help=f'{low}-{high}')
     commands.add_parser('apply-retention')
+    commands.add_parser('ops-status', help='Queue depths, failures, index backlog and model spend (counts only)')
     export = commands.add_parser('export-audit')
     export.add_argument('--since', required=True, help='YYYY-MM-DD (UTC)')
     export.add_argument('--until', required=True, help='YYYY-MM-DD (UTC), exclusive')
@@ -141,6 +143,11 @@ def main(argv=None):
     import psycopg
     try:
         with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+            if args.command == 'ops-status':
+                import json
+                from ruleledger.persistence.ops_metrics import snapshot
+                print(json.dumps(snapshot(conn, org), indent=2))
+                return 0
             if args.command in ('purge-source', 'erase-person', 'delete-objects', 'set-retention', 'apply-retention', 'export-audit'):
                 return _data_command(conn, org, args)
             if args.command in ('map-group', 'unmap-group'):

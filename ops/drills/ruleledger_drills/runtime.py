@@ -60,6 +60,8 @@ class Extractor:
 def create_app():
     from ruleledger.api.config import Settings
     from ruleledger.api.main import create_app as build
+    from ruleledger.observability import configure_logging
+    configure_logging()
     root = _dir()
     urls = json.loads((root / 'database.json').read_text())
     return build(Settings(ORG, ISSUER, AUDIENCE, (root / 'public.pem').read_text(), urls['read'], urls['answer'],

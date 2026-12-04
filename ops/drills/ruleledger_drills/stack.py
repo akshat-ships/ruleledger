@@ -179,7 +179,7 @@ class Stack:
     def start_worker(self, name, lane):
         log = open(self.dir / f'{name}.log', 'ab')
         self.processes[name] = subprocess.Popen([sys.executable, '-m', 'ruleledger.worker', '--factory', 'ruleledger_drills.runtime:build_worker',
-                                                 '--lane', lane], env=self._env(), stdout=log, stderr=subprocess.STDOUT)
+                                                 '--lane', lane, '--metrics-seconds', '10'], env=self._env(), stdout=log, stderr=subprocess.STDOUT)
         return self.processes[name]
 
     def stop(self, name, sig=signal.SIGTERM, timeout=60):
@@ -208,6 +208,17 @@ class Stack:
                 return response.status, json.load(response)
         except HTTPError as exc:
             return exc.code, None
+
+    def log_lines(self):
+        """Every JSON line the API and workers wrote, with the file it came from."""
+        out = []
+        for path in sorted(self.dir.glob('*.log')):
+            for line in path.read_text(errors='ignore').splitlines():
+                try:
+                    out.append((path.stem, json.loads(line), line))
+                except ValueError:
+                    out.append((path.stem, None, line))
+        return out
 
     def admin(self):
         import psycopg

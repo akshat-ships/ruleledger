@@ -959,6 +959,22 @@
     "summary": "Live"
    }
   },
+  "/health/ready": {
+   "get": {
+    "operationId": "ready_health_ready_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Ready"
+   }
+  },
   "/v1/workspaces/{workspace_id}/answers": {
    "get": {
     "operationId": "answer_history_v1_workspaces__workspace_id__answers_get",
