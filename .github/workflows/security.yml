@@ -106,7 +106,7 @@ jobs:
               assert data['bomFormat'] == 'CycloneDX' and len(data['components']) > 10, name
               print(name, len(data['components']), 'components')
           EOF
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: sbom/

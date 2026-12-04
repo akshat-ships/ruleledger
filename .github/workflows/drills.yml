@@ -54,7 +54,7 @@ jobs:
           # pg_dump/pg_restore from the database container itself, so their version always matches the server
           RULELEDGER_DRILL_PG_EXEC: docker exec -i ${{ job.services.postgres.id }}
         run: python -m ruleledger_drills backup --admin-url "$ADMIN_URL" --out drill-reports
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: drill-reports

@@ -160,7 +160,7 @@ jobs:
         env:
           PYTHONPATH: evaluation:backend/src
         run: python -m ruleledger_eval run --database-url postgresql://ruleledger_test:local-ci-test-only@localhost:5432/ruleledger_test --out evaluation-report
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: evaluation-report
