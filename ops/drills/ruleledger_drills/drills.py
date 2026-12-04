@@ -123,10 +123,39 @@ def load(stack, *, users=20, seconds=60, documents=40, answer_workers=2):
         'db_connections_max': max(samples) if samples else None,
         'ingestion_jobs': ingestion, 'extraction_jobs': extraction, 'extraction_proposals': proposals,
     }
+    report.update(observability(stack))
     failures = [f"{k} = {report[k]}" for k in ('wrong', 'not_answered', 'unfinished') if report[k]]
     failures += [f'HTTP {code}: {n}' for code, n in http.items() if code != '200']
+    failures += [f"logs: {problem}" for problem in report['log_problems']]
     report.update(passed=not failures, failures=failures)
     return report
+
+
+def observability(stack):
+    """What the processes logged: the latest metric snapshot, failures, and any content that should never be there."""
+    lines = stack.log_lines()
+    content = [q['question'] for q in questions(stack.suite)] + [v['statement'] for r in stack.suite['rules'].values() for v in r['versions']]
+    snapshots = [doc for _, doc, _ in lines if doc and 'answers_queued' in doc]
+    events = {}
+    for _, doc, _ in lines:
+        if doc and 'event' in doc:
+            events[doc['event']] = events.get(doc['event'], 0) + 1
+    problems = []
+    if not snapshots:
+        problems.append('no metric snapshot from the workers')
+    if not events.get('http.request'):
+        problems.append('no API access events')
+    for name in ('worker.stage_failed', 'worker.metrics_failed'):
+        if events.get(name):
+            problems.append(f'{name}: {events[name]}')
+    leaked = sorted({source for source, _, raw in lines for text in content if text in raw})
+    if leaked:
+        problems.append(f'question or rule text in logs: {leaked}')
+    unstructured = sum(doc is None for _, doc, _ in lines)
+    if unstructured:
+        problems.append(f'{unstructured} log lines are not JSON')
+    return {'log_events': events, 'last_snapshot': {k: v for k, v in (snapshots[-1] if snapshots else {}).items() if k != '_aws'},
+            'log_problems': problems}
 
 
 def _job_states(stack, ids):

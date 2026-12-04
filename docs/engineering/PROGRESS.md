@@ -206,3 +206,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Answer leases: 90 s, renewed before each model call; hard-kill recovery 304 s → 94 s.
 - Measured (2-vCPU container, simulated 0.2 s model calls): throughput scales almost linearly with answer workers (48 → 288 answers/min for 1 → 8 workers); all answers correct under load; backup restored with policies, grants, answers and audit chain intact.
 - Open: live-model latency and production sizing; RDS restore drill; connection pooling for several API tasks.
+
+## 2026-12-04 — M9c observability and runbooks (branch `m9/observability`, on top of `m9/drills`)
+
+- Content-free JSON logs (allow-listed fields only; error class, never message), an access event per API request with route template and request id, `/health/ready` checking the read role and row security, worker metrics in CloudWatch Embedded Metric Format (stage counters and an organization snapshot of queues, retries, failures, embedding backlog, notifications, Teams, model calls and budget), and `admin ops-status` (ADR-084).
+- MONITORING.md (signals, alarm set with thresholds) and RUNBOOKS.md (R1–R11). Writing the runbooks against the code found a missing capability: no command disables one person immediately; recorded as a gap.
+- The load drill now checks the real processes' logs: a snapshot under the worker role, no stage failures, JSON only, and no question or rule text anywhere.
+- Dependabot: majors that cannot work yet are held back; Actions grouped.
+- Open: deploying alarms (AWS runtime), tracing, screening metrics, an immediate disable command.

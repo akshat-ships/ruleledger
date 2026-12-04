@@ -72,8 +72,8 @@ not deployed. **No** — not in place. Last reviewed 2026-12-03.
 | Are administrative and governance actions logged? | Yes: governance and identity audit logs; application roles cannot change them. | Yes |
 | Can we export audit logs? | Yes, as hash-chained JSON Lines with a manifest; tampering is detectable. | Yes |
 | Do logs contain customer content? | No raw documents, prompts or tokens in application logs; model calls logged redacted. | Yes |
-| Do you monitor and alert on security events? | Not yet; CloudWatch alarms come with the AWS runtime. | Planned |
-| Do you have an incident response plan? | Breach notification commitment in the DPA (48 hours to the customer); a written, rehearsed plan is not yet in place. | Partly |
+| Do you monitor and alert on security events? | Structured, content-free logs (every request with a request id, every worker failure by error class) and queue, failure and spend metrics are built and tested; the alarm set and runbooks are written (MONITORING.md, RUNBOOKS.md). Alarms are not deployed yet (AWS runtime). | Partly |
+| Do you have an incident response plan? | Runbooks cover containment, evidence and customer notice (RUNBOOKS.md R10), with the DPA's 48-hour commitment. Not yet rehearsed. | Partly |
 | How are vulnerabilities reported? | Privately to the repository owner (SECURITY.md). No bug bounty. | Partly |
 
 ## Business continuity
