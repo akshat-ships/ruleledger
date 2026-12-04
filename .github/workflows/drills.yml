@@ -41,7 +41,7 @@ jobs:
       ADMIN_URL: postgresql://drill_admin:local-ci-test-only@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements-db.txt -r backend/requirements-api.txt
