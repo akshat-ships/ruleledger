@@ -32,4 +32,4 @@ spend. Logs are also a classic leak path for the content this product exists to 
   runtime excluded so far). No tracing.
 - Upload screening runs under its own role and is not in the snapshot.
 - Access logs grow with polling: about one line per second per question being answered.
-- No single command disables a person immediately (RUNBOOKS R10); deprovisioning goes through Entra.
+- Writing the runbooks found that no command disabled a person immediately; added as ADR-085.

@@ -83,10 +83,12 @@ Treat the first as a possible security incident (R10) until shown otherwise.
 
 ## R10 — Security incident
 
-1. Contain first. To cut one person off: deactivate them in Entra and use Entra's "provision on demand" for that user
-   rather than waiting for the next provisioning cycle (once deprovisioned, access ends on every path, ACCESS_MATRIX.md), and `unlink-teams` if they use the bot. To cut a group off: `unmap-group`.
-   Revoke source grants as needed. Rotate the affected secret (SCIM bearer, bot secret, database role password).
-   There is no single command that disables a person immediately without waiting for SCIM; that is a gap to close.
+1. Contain first. To cut one person off now: `python -m ruleledger.admin suspend-person --principal <id> --by <you>
+   --reason "..." --reference <incident>`. It turns off the person, every identity link (sign-in, Teams, agent API) and
+   every membership in one step; access ends on every path (ACCESS_MATRIX.md) and an Entra sync cannot undo it. Also
+   deactivate them in Entra if the account itself is compromised. `lift-suspension` restores exactly what was active
+   before (unless Entra has since deactivated them). To cut a group off: `unmap-group`. Revoke source grants as needed.
+   Rotate the affected secret (SCIM bearer, bot secret, database role password).
 2. Preserve evidence: `export-audit` for the window, keep the logs, note request ids. Do not delete anything.
 3. Notify the customer within the contractual window (DPA: 48 hours, template) with what is known.
 4. Erasure requests that arise are handled by `purge-source` / `erase-person` (DATA_RETENTION.md), two owners.

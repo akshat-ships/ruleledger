@@ -33,6 +33,7 @@ not deployed. **No** — not in place. Last reviewed 2026-12-03.
 |---|---|---|
 | Do you support SSO? | Yes, Microsoft Entra ID (OpenID Connect, PKCE). Other identity providers are not supported yet. | Yes |
 | Do you support automated provisioning and deprovisioning? | Yes, SCIM 2.0 from Entra; deprovisioned people lose access on every path. | Yes |
+| How quickly can you revoke one person's access? | Immediately, with one administrator command that turns off the person, all identity links and memberships; an Entra sync cannot re-enable them until the suspension is lifted. Tested on every access path. | Yes |
 | Is MFA enforced? | Through the customer's Entra Conditional Access; Ruleledger has no passwords of its own. | Yes (customer-controlled) |
 | How is access to content controlled? | Per source, per person, with expiry. A rule is visible only if the person may read all of its evidence. Enforced in the database, checked again before delivery. | Yes — ACCESS_MATRIX.md |
 | How do you prove access control works? | A permission regression suite checks 9 personas × 21 paths and five ways access ends on every change; the matrix document is generated from it. | Yes |

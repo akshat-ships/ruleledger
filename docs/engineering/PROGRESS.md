@@ -214,3 +214,8 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - The load drill now checks the real processes' logs: a snapshot under the worker role, no stage failures, JSON only, and no question or rule text anywhere.
 - Dependabot: majors that cannot work yet are held back; Actions grouped.
 - Open: deploying alarms (AWS runtime), tracing, screening metrics, an immediate disable command.
+
+## 2026-12-04 — M9d immediate suspension (branch `m9/suspend`, on top of `m9/observability`)
+
+- `admin suspend-person` / `lift-suspension` (migration 0057, ADR-085): one step turns off the person, every identity link and every membership; SCIM cannot re-enable a suspended person; lifting restores exactly what was active unless Entra deactivated them meanwhile. Added to the access matrix's "when access ends" table (all ten paths). Closes the gap found in M9c's runbooks.
+- The SCIM role check now also refuses a role missing a required read grant. **Upgrade note:** existing deployments run `GRANT SELECT ON principal_suspensions TO <scim role>;`.

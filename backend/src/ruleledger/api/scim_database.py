@@ -10,7 +10,7 @@ from contextlib import contextmanager
 import psycopg
 
 TABLES = ('principals', 'identity_bindings', 'workspace_memberships', 'principal_contacts',
-          'scim_users', 'scim_groups', 'scim_group_members', 'group_role_mappings', 'identity_audit')
+          'scim_users', 'scim_groups', 'scim_group_members', 'group_role_mappings', 'identity_audit', 'principal_suspensions')
 INSERT = {
     'principals': ('organization_id', 'id', 'active'),
     'identity_bindings': ('organization_id', 'issuer', 'subject', 'principal_id', 'active'),
@@ -41,6 +41,8 @@ def check_scim_role(conn):
     if not conn.execute("SELECT pg_has_role(current_user,'ruleledger_provisioning','MEMBER')").fetchone()[0]:
         raise RuntimeError('SCIM role must be a member of ruleledger_provisioning')
     for name in TABLES:
+        if not conn.execute("SELECT has_table_privilege(%s,'SELECT')", (name,)).fetchone()[0]:
+            raise RuntimeError('SCIM role cannot read a required table; apply the grants in scim_database')  # e.g. after an upgrade
         if not conn.execute('SELECT row_security_active(%s::regclass)', (name,)).fetchone()[0]:
             raise RuntimeError('Database role does not enforce required row security')
     for name in FORBIDDEN:

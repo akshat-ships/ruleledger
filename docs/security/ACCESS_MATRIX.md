@@ -58,4 +58,5 @@ deactivating the person and turning off their identity links, so the other paths
 | Workspace membership ended | — | — | — | — | — | — | — | — | — | — |
 | Person deactivated | — | — | — | — | — | — | — | — | — | — |
 | Identity link turned off | — | — | — | — | — | — | — | — | — | — |
+| Person suspended by an administrator (admin suspend-person) | — | — | — | — | — | — | — | — | — | — |
 | Disabled in Entra (SCIM) | — | — | — | — | as deactivated | as deactivated | — | — | as deactivated | as deactivated |

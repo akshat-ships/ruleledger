@@ -82,6 +82,9 @@ def sync_user(cur, organization_id, user_id, *, tenant_id, actor=ACTOR):
     cur.execute('''SELECT principal_id,external_id,email,active AND deleted_at IS NULL FROM scim_users
         WHERE organization_id=%s AND id=%s FOR UPDATE''', (organization_id, user_id))
     principal, external_id, email, live = cur.fetchone()
+    # A suspended person stays inactive whatever Entra says, until the suspension is lifted (persistence/suspension.py).
+    live = live and cur.execute('''SELECT 1 FROM principal_suspensions WHERE organization_id=%s AND principal_id=%s AND lifted_at IS NULL''',
+                                (organization_id, principal)).fetchone() is None
     cur.execute('UPDATE principals SET active=%s WHERE organization_id=%s AND id=%s AND active<>%s', (live, organization_id, principal, live))
     # Bindings: this user's object ID under each issuer; anything else bound to this principal by SCIM is retired.
     issuers = _issuers(tenant_id)

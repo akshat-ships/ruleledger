@@ -125,4 +125,4 @@ dedicated automated test. **Open** = not done; tracked below.
 | O6 | Erased content persists in backups and WAL until expiry | Documented in DATA_RETENTION.md; contract states the backup horizon |
 | O7 | If generator and verifier are both compromised, unsourced text without numbers passes (measured every run, ADR-082); no live-model red team yet | Stricter span check or a verifier from a different provider; live red-team run once staging exists |
 | O8 | Principal ids derived from user names survive erasure | Opaque ids (ADR-080) |
-| O9 | Logs, metrics and alarm definitions exist (ADR-084) but no alarms are deployed; no single command to disable a person immediately | Deploy alarms with the AWS runtime; add an immediate disable command |
+| O9 | Logs, metrics and alarm definitions exist (ADR-084) but no alarms are deployed | Deploy alarms with the AWS runtime |
