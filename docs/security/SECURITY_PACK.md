@@ -51,8 +51,8 @@ to the exact flagged line. `detect-secrets-hook` rewrites its baseline and fails
   fragments with bound values, 3 `urlopen` calls to a fixed localhost URL in the staging smoke client, 1
   deliberate fail-closed `except` in malware screening. Bandit's `assert` check is skipped only for the staging
   smoke client.
-- Secrets: 4 audited test values (the CI-only database password, a fake PAN in the redaction test, the
-  Playwright-only NextAuth secret). History: every version of every text file scanned; only those values and
+- Secrets: 6 audited test values (the CI-only database password in the CI and drill workflows, a fake PAN in the
+  redaction test, the Playwright-only NextAuth secret). History: every version of every text file scanned; only those values and
   placeholders found.
 - Web: Next.js 14.2.35 had a critical and several high advisories (Server Components denial of service, image
   optimiser remote code execution, request smuggling, server-side request forgery). Next 14 receives no further

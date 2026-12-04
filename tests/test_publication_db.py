@@ -1152,7 +1152,9 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(response['status'],'answered')
         self.assertEqual(response['answer']['sentences'][0]['text'],'November 30.')
         self.assertEqual(sum(s['errors'] for s in worker.metrics().values()),0)
-        self.assertEqual(self.db.execute("SELECT count(*) FROM inference_usage WHERE status='completed'").fetchone()[0],5)
+        # extraction, the index stage embedding the published rule, and the four answer stages
+        self.assertEqual(self.db.execute("SELECT count(*) FROM inference_usage WHERE status='completed'").fetchone()[0],6)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM claim_embeddings').fetchone()[0],1)
         self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='employee'")
         self.assertEqual(get_result(self.db,**employee,job_id=job),{'status':'unavailable'})
 

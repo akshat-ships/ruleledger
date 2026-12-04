@@ -24,6 +24,7 @@ import json
 from uuid import uuid4
 
 from ruleledger.persistence.audit import record
+from ruleledger.persistence.embedding_index import EMBEDDING_LOCK_EXCLUSIVE
 
 REMOVED = '[removed]'
 REMOVED_JSON = json.dumps({'removed': True})
@@ -60,6 +61,8 @@ def purge_source(connection, *, organization_id, source_id, requested_by, approv
     if not isinstance(reason, str) or not reason.strip():
         raise ErasureRejected('A reason is required')
     with connection.transaction(), connection.cursor() as cur:
+        # Wait for any embedding write in flight, and hold new ones until this commits (embedding_index).
+        cur.execute(EMBEDDING_LOCK_EXCLUSIVE, (organization_id,))
         _owners(cur, organization_id, requested_by, approved_by)
         known = {r[0]: r[1] for r in cur.execute('SELECT id,content_sha256 FROM source_revisions WHERE organization_id=%s AND source_id=%s FOR UPDATE',
                                                  (organization_id, source_id)).fetchall()}

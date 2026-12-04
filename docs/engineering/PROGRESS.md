@@ -198,3 +198,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Found: an overall accuracy floor hid a total time-travel regression (85% overall), so floors are per kind; my first runner fixed "now" before building the corpus; the Orion override is client-specific and must use applicability, not be a general rule.
 - Deliberate regressions (date ignored, access removed, number guard off) each fail the gates. Known gap, reported every run: generator and verifier both compromised and adding unsourced text without numbers.
 - Open: live-model runs (need the deployed worker); suite breadth; PS-07 run.
+
+## 2026-12-03 — M9b drills, automatic embedding indexing, shorter answer leases (branch `m9/drills`, on top of `m9/evaluation`)
+
+- Drills (`ops/drills`) against a real local stack with least-privilege roles: load with concurrent ingestion, worker crash (graceful and hard kill), backup/restore and serve from the restore. Weekly CI workflow *Drills*; results and capacity guidance in docs/operations/DRILLS.md (ADR-083).
+- Found by building the drills: nothing in the application created embeddings, so vector search and the knowledge scan's disagreement check were inert in any deployment (pending since ADR-011/022; the M9a harness hid it). Added a governed, metered `index` worker stage; the evaluation now uses it. Its first version used a row lock the worker role may not take; replaced with an advisory lock shared with source purges so erased text is never embedded after a purge.
+- Answer leases: 90 s, renewed before each model call; hard-kill recovery 304 s → 94 s.
+- Measured (2-vCPU container, simulated 0.2 s model calls): throughput scales almost linearly with answer workers (48 → 288 answers/min for 1 → 8 workers); all answers correct under load; backup restored with policies, grants, answers and audit chain intact.
+- Open: live-model latency and production sizing; RDS restore drill; connection pooling for several API tasks.

@@ -85,6 +85,9 @@ class Lease:
     token: str
 
 
+LEASE_SECONDS = 90  # renewed by _live; was a fixed 5 minutes (crash drill, M9b)
+
+
 def claim(connection, organization_id):
     _idle(connection)
     token = str(uuid4())
@@ -97,14 +100,17 @@ def claim(connection, organization_id):
         if not row:
             return None
         connection.execute("""UPDATE answer_jobs SET status='running',attempts=attempts+1,lease_token=%s,
-            lease_until=clock_timestamp()+interval '5 minutes' WHERE organization_id=%s AND id=%s""", (token,organization_id,row[0]))
+            lease_until=clock_timestamp()+make_interval(secs=>%s) WHERE organization_id=%s AND id=%s""", (token,LEASE_SECONDS,organization_id,row[0]))
         return Lease(organization_id,row[0],token)
 
 
 def _live(connection, lease):
-    return connection.execute("""SELECT workspace_id,principal_id,issuer,subject,question,valid_at,known_at,context FROM answer_jobs
-        WHERE organization_id=%s AND id=%s AND lease_token=%s AND status='running' AND lease_until>clock_timestamp()""",
-        (lease.organization_id,lease.job_id,lease.token)).fetchone()
+    """Still ours? Checked before every model call, and each check renews the lease, so a crashed worker's question
+    is picked up within LEASE_SECONDS rather than minutes later; that outlasts the longest model call (5 s connect + 45 s read)."""
+    return connection.execute("""UPDATE answer_jobs SET lease_until=clock_timestamp()+make_interval(secs=>%s)
+        WHERE organization_id=%s AND id=%s AND lease_token=%s AND status='running' AND lease_until>clock_timestamp()
+        RETURNING workspace_id,principal_id,issuer,subject,question,valid_at,known_at,context""",
+        (LEASE_SECONDS,lease.organization_id,lease.job_id,lease.token)).fetchone()
 
 
 def _scope(org,row):
