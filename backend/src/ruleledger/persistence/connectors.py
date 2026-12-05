@@ -86,7 +86,8 @@ def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generat
     if previous!=(resource.revision_id,resource.status):
         cur.execute('INSERT INTO connector_changes VALUES (%s,%s,%s,%s,%s,%s,%s)',
                     (org,connection_id,resource.resource_id,generation,resource.status,resource.revision_id,observed))
-    # Never infer historical-revision permission from the current provider ACL.
+    # Never infer historical-revision permission from the current provider ACL. Microsoft activations also need each
+    # person's live consent; a Slack activation has no consent broker (provider_binding constraint, 0064).
     cur.execute('UPDATE revision_access_grants SET revoked_at=clock_timestamp() WHERE organization_id=%s AND source_id=%s AND revoked_at IS NULL',(org,source))
     if resource.status!='active' or not resource.subjects:
         return
@@ -96,7 +97,7 @@ def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generat
         LEFT JOIN connector_activations a ON a.organization_id=i.organization_id AND a.connection_id=%s
         LEFT JOIN microsoft_employee_consents e ON (e.organization_id,e.registration_id,e.subject)=(a.organization_id,a.broker_registration_id,i.subject)
         WHERE i.organization_id=%s AND i.issuer=%s AND i.subject=ANY(%s) AND i.active AND p.active
-        AND (a.connection_id IS NULL OR (e.revoked_at IS NULL AND e.expires_at>clock_timestamp()))
+        AND (a.connection_id IS NULL OR a.broker_registration_id IS NULL OR (e.revoked_at IS NULL AND e.expires_at>clock_timestamp()))
         GROUP BY i.principal_id
         ON CONFLICT (organization_id,source_id,revision_id,principal_id) DO UPDATE SET expires_at=EXCLUDED.expires_at,revoked_at=NULL''',
         (org,source,resource.revision_id,observed,connection_id,org,issuer,list(resource.subjects)))

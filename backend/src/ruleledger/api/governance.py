@@ -55,7 +55,7 @@ class Assignment(Body):
 class MicrosoftConnectionRequest(Body):
     collection_id: Annotated[str,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]
     authorized: StrictBool
-    provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox']='microsoft-drive'
+    provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox','slack-channel']='microsoft-drive'
 
 
 class MicrosoftAdminDecision(Body):

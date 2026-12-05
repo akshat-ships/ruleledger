@@ -1555,7 +1555,7 @@ export interface components {
              * @default microsoft-drive
              * @enum {string}
              */
-            provider: "microsoft-drive" | "microsoft-teams-channel" | "microsoft-teams-transcripts" | "microsoft-mailbox";
+            provider: "microsoft-drive" | "microsoft-teams-channel" | "microsoft-teams-transcripts" | "microsoft-mailbox" | "slack-channel";
         };
         /** Preference */
         Preference: {

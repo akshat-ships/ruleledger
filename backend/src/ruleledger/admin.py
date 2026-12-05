@@ -86,6 +86,39 @@ def unlink_teams(connection, *, organization_id, workspace_id, actor, tenant_id,
                tenant_id=_guid(tenant_id), object_id=subject)
 
 
+def link_slack(connection, *, organization_id, workspace_id, actor, principal_id, team, user, replace=False, active=True):
+    """Map a Slack account to a person (or, with active=False, unmap it). Unmapped Slack users never get access."""
+    from ruleledger.ingestion.connector_contract import ConnectorRejected
+    from ruleledger.ingestion.slack import slack_issuer, user_id
+    try:
+        issuer, subject = slack_issuer(team), user_id(user)
+    except ConnectorRejected:
+        raise AdminRejected('Slack workspace IDs start with T, user IDs with U or W') from None
+    with connection.transaction(), connection.cursor() as cur:
+        _actor(cur, organization_id, workspace_id, actor)
+        if not active:
+            row = cur.execute('''UPDATE identity_bindings SET active=false WHERE organization_id=%s AND issuer=%s AND subject=%s AND active
+                RETURNING principal_id''', (organization_id, issuer, subject)).fetchone()
+            if row is None:
+                raise AdminRejected('No active link for that Slack account')
+            record(cur, (organization_id, workspace_id), actor=actor, action='slack_account_unlinked', subject_type='principal', subject_id=row[0],
+                   team=team, user=subject)
+            return
+        if not cur.execute('''SELECT 1 FROM principals p JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
+                WHERE p.organization_id=%s AND p.id=%s AND p.active AND m.workspace_id=%s AND m.active''',
+                           (organization_id, principal_id, workspace_id)).fetchone():
+            raise AdminRejected('That person is not an active member of the workspace')
+        existing = cur.execute('SELECT principal_id FROM identity_bindings WHERE organization_id=%s AND issuer=%s AND subject=%s FOR UPDATE',
+                               (organization_id, issuer, subject)).fetchone()
+        if existing and existing[0] != principal_id and not replace:
+            raise AdminRejected('That Slack account is linked to someone else; pass --replace to move it')
+        cur.execute('''INSERT INTO identity_bindings (organization_id,issuer,subject,principal_id,active) VALUES (%s,%s,%s,%s,true)
+            ON CONFLICT (organization_id,issuer,subject) DO UPDATE SET principal_id=EXCLUDED.principal_id,active=true''',
+                    (organization_id, issuer, subject, principal_id))
+        record(cur, (organization_id, workspace_id), actor=actor, action='slack_account_linked', subject_type='principal', subject_id=principal_id,
+               team=team, user=subject, replaced=existing[0] if existing and existing[0] != principal_id else None)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='python -m ruleledger.admin', description='Ruleledger administrator commands')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -105,6 +138,18 @@ def main(argv=None):
         if name == 'link-teams':
             cmd.add_argument('--principal', required=True, help='Ruleledger principal ID to link')
             cmd.add_argument('--replace', action='store_true', help='move a Teams account already linked to someone else')
+    for name in ('link-slack', 'unlink-slack'):
+        cmd = commands.add_parser(name)
+        cmd.add_argument('--workspace', required=True)
+        cmd.add_argument('--by', required=True, help='principal ID of the administrator doing this (a workspace owner)')
+        cmd.add_argument('--team', required=True, help='Slack workspace ID (T...)')
+        cmd.add_argument('--user', required=True, help="the person's Slack user ID (U...)")
+        if name == 'link-slack':
+            cmd.add_argument('--principal', required=True, help='Ruleledger principal ID to link')
+            cmd.add_argument('--replace', action='store_true')
+    cmd = commands.add_parser('activate-slack', help='activate an approved Slack channel request (needs RULELEDGER_SLACK_BOT_TOKEN)')
+    cmd.add_argument('--workspace', required=True)
+    cmd.add_argument('--request', required=True, help='onboarding request ID, approved by an administrator')
     purge = commands.add_parser('purge-source', help='remove a source and everything derived from it (cannot be undone)')
     purge.add_argument('--source', required=True)
     purge.add_argument('--revision', action='append', help='only these revisions (repeatable); default all')
@@ -187,6 +232,22 @@ def main(argv=None):
                 except ScimError as exc:
                     raise AdminRejected(exc.detail) from None
                 print('Mapped.' if args.command == 'map-group' else 'Unmapped.')
+                return 0
+            if args.command in ('link-slack', 'unlink-slack'):
+                link_slack(conn, organization_id=org, workspace_id=args.workspace, actor=args.by, principal_id=getattr(args, 'principal', None),
+                           team=args.team, user=args.user, replace=getattr(args, 'replace', False), active=args.command == 'link-slack')
+                print('Linked the Slack account.' if args.command == 'link-slack' else 'Unlinked the Slack account.')
+                return 0
+            if args.command == 'activate-slack':
+                from ruleledger.ingestion.slack import SlackClient
+                from ruleledger.persistence.slack_activation import activate_slack
+                token = os.environ.get('RULELEDGER_SLACK_BOT_TOKEN')
+                try:
+                    client = SlackClient(token_provider=lambda: token, enabled=bool(token))
+                    result = activate_slack(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request, client=client)
+                except Exception as exc:
+                    raise AdminRejected(f'Slack activation failed: {exc}'[:300]) from None
+                print(f"Activated: connection {result['connection_id']}, {result['members']} channel members.")
                 return 0
             common = dict(organization_id=org, workspace_id=args.workspace, actor=args.by, tenant_id=args.tenant, object_id=args.object_id)
             if args.command == 'link-teams':

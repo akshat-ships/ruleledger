@@ -805,7 +805,8 @@
        "microsoft-drive",
        "microsoft-teams-channel",
        "microsoft-teams-transcripts",
-       "microsoft-mailbox"
+       "microsoft-mailbox",
+       "slack-channel"
       ],
       "title": "Provider",
       "type": "string"

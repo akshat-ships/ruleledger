@@ -10,7 +10,7 @@ def _status(approved):
     return 'awaiting_admin_validation' if approved is None else 'awaiting_broker_validation' if approved else 'rejected'
 
 
-PROVIDERS = ('microsoft-drive', 'microsoft-teams-channel', 'microsoft-teams-transcripts', 'microsoft-mailbox')
+PROVIDERS = ('microsoft-drive', 'microsoft-teams-channel', 'microsoft-teams-transcripts', 'microsoft-mailbox', 'slack-channel')
 
 
 def request_microsoft_collection(connection, *, organization_id, workspace_id, identity, provider, collection_id, authorized):
@@ -18,7 +18,15 @@ def request_microsoft_collection(connection, *, organization_id, workspace_id, i
     if authorized is not True or provider not in PROVIDERS or not isinstance(collection_id, str) \
             or not re.fullmatch(r'[A-Za-z0-9_!.-]{1,512}', collection_id) or collection_id in ('.', '..'):
         raise ValueError('Explicit authorization, a supported provider and a collection identifier required')
-    if provider != 'microsoft-drive':
+    if provider == 'slack-channel':
+        from ruleledger.ingestion.connector_contract import ConnectorRejected
+        from ruleledger.ingestion.slack import SlackChannelAdapter, parse_collection as slack_collection
+        try:
+            if SlackChannelAdapter(**slack_collection(collection_id)).collection_id != collection_id:
+                raise ConnectorRejected('Non-canonical collection identifier')
+        except ConnectorRejected:
+            raise ValueError('Invalid collection identifier for provider') from None
+    elif provider != 'microsoft-drive':
         from ruleledger.ingestion.connector_contract import ConnectorRejected
         from ruleledger.ingestion.microsoft_conversations import ADAPTERS, parse_collection
         try:

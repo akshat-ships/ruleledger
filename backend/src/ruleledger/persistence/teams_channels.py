@@ -20,33 +20,17 @@ def teams_issuer(tenant_id: str) -> str:
     """The identity-binding issuer for Teams users of one tenant (bindings are created by an administrator)."""
     return f'urn:ruleledger:teams:{UUID(tenant_id)}'
 
-_SOONER_SYNC = """UPDATE connector_schedules SET next_sync_at=LEAST(next_sync_at,clock_timestamp())
-    WHERE organization_id=%s AND connection_id=%s"""
-_SOONER_REFRESH = """UPDATE connector_schedules SET next_refresh_at=LEAST(next_refresh_at,clock_timestamp())
-    WHERE organization_id=%s AND connection_id=%s"""
 
 
 def signal_channel_message(connection, *, organization_id, team_id, channel, root_message_id, reply):
     """Governance role. Returns how many connected collections were asked to look now (0 when not connected)."""
+    from ruleledger.persistence.connector_signals import signal
     try:
         collection = f'{guid(team_id)}!!{encode_part(channel_id(channel))}'
         root = message_id(root_message_id)
     except ConnectorRejected:
         return 0
-    signalled = 0
-    with connection.transaction(), connection.cursor() as cur:
-        cur.execute("""SELECT id FROM connector_connections WHERE organization_id=%s AND provider=%s AND collection_id=%s
-            AND status IN ('active','degraded')""", (organization_id, PROVIDER, collection))
-        for (connection_id,) in cur.fetchall():
-            known = False
-            if reply:
-                cur.execute("""UPDATE connector_resources SET refresh_requested_at=clock_timestamp() WHERE organization_id=%s
-                    AND connection_id=%s AND provider_resource_id=%s AND status<>'deleted' RETURNING 1""", (organization_id, connection_id, root))
-                known = cur.fetchone() is not None
-            # Only ever earlier: a signal never postpones work or overrides a throttling block (claim checks blocked_until).
-            cur.execute(_SOONER_REFRESH if known else _SOONER_SYNC, (organization_id, connection_id))
-            signalled += 1
-    return signalled
+    return signal(connection, organization_id=organization_id, provider=PROVIDER, collection_id=collection, resource_id=root, reply=reply)
 
 
 def remember_conversation(connection, *, organization_id, workspace_id, identity, service_url, conversation_id):
