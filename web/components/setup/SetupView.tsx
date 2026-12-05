@@ -4,6 +4,7 @@ import { Lightbulb, Shield, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApprovalChains } from "@/components/setup/ApprovalChains";
+import { ClientApprovers } from "@/components/setup/ClientApprovers";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
@@ -289,7 +290,7 @@ function Suggestions() {
   );
 }
 
-type Tab = "topics" | "chains" | "deadlines" | "people" | "names" | "suggestions";
+type Tab = "topics" | "chains" | "clients" | "deadlines" | "people" | "names" | "suggestions";
 
 export function SetupView() {
   const { me } = useMe();
@@ -307,7 +308,7 @@ export function SetupView() {
       <div className="mx-auto max-w-[960px]">
         <PageHeader eyebrow="Setup" title="How changes are reviewed" />
         <Tabs value={tab} onChange={setTab} tabs={[
-          { value: "topics", label: "Topics and owners" }, { value: "chains", label: "Approval chains" }, { value: "deadlines", label: "Review deadlines" },
+          { value: "topics", label: "Topics and owners" }, { value: "chains", label: "Approval chains" }, { value: "clients", label: "Client approvers" }, { value: "deadlines", label: "Review deadlines" },
           { value: "people", label: "People" },
           { value: "names", label: "Clients and vendors" }, { value: "suggestions", label: "Catalogue suggestions" },
         ]} />
@@ -315,6 +316,7 @@ export function SetupView() {
         {needsSetup && !setup && !error && <SkeletonRows rows={4} height="h-16" />}
         {tab === "topics" && setup && <Topics setup={setup} reload={load} />}
         {tab === "chains" && setup && <ApprovalChains setup={setup} />}
+        {tab === "clients" && <ClientApprovers />}
         {tab === "deadlines" && setup && <Deadlines key={JSON.stringify(setup.review_targets)} setup={setup} reload={load} />}
         {tab === "people" && setup && <People setup={setup} reload={load} />}
         {tab === "names" && <Entities />}

@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, Timer, XCircle } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Approvals, ChainProgress } from "@/components/review/Approvals";
@@ -128,7 +129,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
         </div>
       )}
 
-      {preview.chain && <ChainProgress chain={preview.chain} />}
+      {preview.chain && <ChainProgress chain={preview.chain} candidateId={id} />}
       {preview.chain && preview.chain.status !== "approved" && (
         <div role="alert" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
@@ -559,7 +560,8 @@ type Tab = "assigned" | "approvals" | "proposals" | "submissions" | "queue";
 
 export function ReviewView() {
   const { me } = useMe();
-  const [tab, setTab] = useState<Tab>("assigned");
+  // E-mailed approval reminders link to ?tab=approvals.
+  const [tab, setTab] = useState<Tab>(useSearchParams().get("tab") === "approvals" ? "approvals" : "assigned");
   const owner = me?.role === "owner";
   if (me && me.role === "employee") return <div className="w-full px-4 py-6 md:px-10"><Empty icon={ClipboardCheck} title="Reviews are for reviewers and process owners" /></div>;
   return (

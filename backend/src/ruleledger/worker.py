@@ -12,7 +12,7 @@ from time import monotonic
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
 from ruleledger.observability import configure_logging,emit_metrics,event
-from ruleledger.persistence import answer_jobs,approval_chains,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,ops_metrics,teams
+from ruleledger.persistence import answer_jobs,approval_chains,approval_delivery,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,ops_metrics,teams
 
 LOG=logging.getLogger('ruleledger.worker')
 NAMESPACE='Ruleledger'
@@ -122,7 +122,7 @@ class Worker:
             self._last_scan=self.clock()
             return False  # periodic work: do not keep the loop busy
         if stage=='approvals':
-            # Approval deadlines: reminders at half time, escalations once passed. Periodic and idempotent.
+            # Approval steps: opened, reminder at half time, escalation once passed. Periodic and idempotent; sent by 'deliver'.
             if self._last_alerts is not None and self.clock()-self._last_alerts<ALERT_INTERVAL_SECONDS:
                 return False
             approval_chains.process_alerts(connection,org)
@@ -136,7 +136,8 @@ class Worker:
                 return False  # no channel configured: notifications stay in the app
             done=delivery.deliver_notifications(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
             digests=delivery.send_digests(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
-            return bool(done['sent'] or done['suppressed'] or digests)
+            alerts=approval_delivery.deliver_alerts(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
+            return bool(done['sent'] or done['suppressed'] or digests or alerts)
         raise ValueError('Unknown worker stage')
 
     def pass_once(self,stop=None):

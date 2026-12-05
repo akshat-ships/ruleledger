@@ -6,6 +6,8 @@ const auth = withAuth({ pages: {} });
 
 export default function proxy(...args: Parameters<typeof auth>) {
   if (process.env.RULELEDGER_DEV_TOKEN && process.env.NODE_ENV !== "production") return NextResponse.next();
+  // Client approvers have no account: their single-change link is checked by the API, not by a sign-in.
+  if (args[0].nextUrl.pathname === "/approve") return NextResponse.next();
   return auth(...args);
 }
 

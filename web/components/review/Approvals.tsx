@@ -1,8 +1,9 @@
 "use client";
 
-import { CheckCircle2, Circle, Clock, FileText, Stamp, Timer, UserRound, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, Clock, Copy, FileText, Link2, Stamp, Timer, UserRound, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { useMe } from "@/components/shell/Me";
 import { Select, TextArea } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
@@ -14,8 +15,52 @@ const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
 const STEP_ICON = { waiting: Circle, active: Clock, approved: CheckCircle2, rejected: XCircle };
 const STEP_TEXT = { waiting: "Waiting", active: "In progress", approved: "Approved", rejected: "Rejected" };
 
+const VIA = { app: "", link: " by e-mailed link", shared_link: " by a link an owner shared" };
+
+/** Owner: a link for a client approver, for when e-mail is not set up or the message went astray. Shown once. */
+function ShareLink({ candidateId, step, person, name }: { candidateId: string; step: string; person: string; name: string }) {
+  const [link, setLink] = useState<{ url: string; expires: string } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const make = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ token: string; expires_at: string }>(`/governance/approvals/${encodeURIComponent(candidateId)}/links`, {
+        method: "POST", body: { step, principal_id: person } });
+      setLink({ url: `${window.location.origin}/approve#t=${r.token}`, expires: r.expires_at });
+    } catch (e) {
+      setError(message(e, "Could not make a link."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (link) {
+    return (
+      <div className="mt-2 space-y-1 rounded-xl bg-canvas p-2 text-xs text-ink">
+        <p>Send this to {name} yourself. It works once, until {fmtDateTime(link.expires)}, and replaces any earlier link. Their decision is recorded as made through a link you shared.</p>
+        <div className="flex items-center gap-2">
+          <code className="min-w-0 flex-1 truncate font-mono text-[11px]" aria-label={`Approval link for ${name}`}>{link.url}</code>
+          <Button variant="outline" icon={Copy} onClick={() => navigator.clipboard?.writeText(link.url).then(() => setCopied(true), () => setCopied(false))}>
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2">
+      <Button variant="outline" icon={Link2} busy={busy} onClick={make}>Get a link for {name}</Button>
+      {error && <ErrorNote message={error} />}
+    </div>
+  );
+}
+
 /** Where a change is in its approval chain: each step in order, parallel steps side by side, with votes and due times. */
-export function ChainProgress({ chain }: { chain: Progress }) {
+export function ChainProgress({ chain, candidateId }: { chain: Progress; candidateId?: string }) {
+  const { me } = useMe();
+  const name = (id: string) => chain.people?.[id] ?? id;
   const positions = [...new Set(chain.steps.map((s) => s.position))].sort((a, b) => a - b);
   return (
     <div aria-label="Approval chain">
@@ -40,11 +85,15 @@ export function ChainProgress({ chain }: { chain: Progress }) {
                     <ul className="mt-1 space-y-0.5 text-xs text-muted">
                       {s.votes.map((v) => (
                         <li key={v.principal_id}>
-                          {v.approve ? "Approved" : "Rejected"} by {v.principal_id}{v.on_behalf_of ? ` for ${v.on_behalf_of}` : ""} · {fmtDateTime(v.at)}
+                          {v.approve ? "Approved" : "Rejected"} by {name(v.principal_id)}{v.on_behalf_of ? ` for ${name(v.on_behalf_of)}` : ""}
+                          {VIA[v.via ?? "app"]} · {fmtDateTime(v.at)}
                         </li>
                       ))}
                     </ul>
                   )}
+                  {candidateId && me?.role === "owner" && s.status === "active" && s.external && s.members
+                    .filter((m) => chain.people?.[m] && !s.votes.some((v) => v.principal_id === m))
+                    .map((m) => <ShareLink key={m} candidateId={candidateId} step={s.name} person={m} name={name(m)} />)}
                 </Card>
               );
             })}
@@ -114,7 +163,7 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
           ))}
         </ul>
       </div>
-      <ChainProgress chain={preview.chain} />
+      <ChainProgress chain={preview.chain} candidateId={id} />
       <div className="space-y-3">
         <TextArea label="Why (kept in the audit trail)" value={rationale} onChange={setRationale} required maxLength={2000} />
         {error && <ErrorNote message={error} />}

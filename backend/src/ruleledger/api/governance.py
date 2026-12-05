@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import approval_chains
+from ruleledger.persistence import approval_chains, approval_delivery
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -89,6 +89,7 @@ class ChainStep(Body):
     deadline_days: Annotated[int,Field(ge=1,le=30)]=1
     escalate_to: Id | None=None
     external: StrictBool=False
+    share_evidence: StrictBool=False
 
 
 class ChainRequest(Body):
@@ -105,6 +106,17 @@ class ApprovalVote(Body):
     decision_digest: Annotated[str,Field(pattern='^[0-9a-f]{64}$')]
     approve: StrictBool
     rationale: Reason
+
+
+class ClientApprover(Body):
+    display_name: Annotated[str,Field(min_length=1,max_length=120)]
+    company: Annotated[str,Field(min_length=1,max_length=120)]
+    email: Annotated[str,Field(min_length=3,max_length=320)]
+
+
+class LinkRequest(Body):
+    step: Annotated[str,Field(min_length=1,max_length=60)]
+    principal_id: Id
 
 
 class ApprovalDelegation(Body):
@@ -261,6 +273,24 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     def approval_delegate(workspace_id:str,candidate_id:str,body:ApprovalDelegation,identity=Depends(verified_identity)):
         invoke(approval_chains.delegate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
         return {'status':'delegated'}
+
+    @router.get('/client-approvers')
+    def client_approvers(workspace_id:str,identity=Depends(verified_identity)):
+        return {'approvers':invoke(approval_delivery.list_client_approvers,workspace_id,identity)}
+
+    @router.post('/client-approvers',status_code=201)
+    def add_client_approver(workspace_id:str,body:ClientApprover,identity=Depends(verified_identity)):
+        return {'principal_id':invoke(approval_delivery.add_client_approver,workspace_id,identity,**body.model_dump())}
+
+    @router.post('/client-approvers/{principal_id}/removal')
+    def remove_client_approver(workspace_id:str,principal_id:str,body:RetireChain,identity=Depends(verified_identity)):
+        invoke(approval_delivery.remove_client_approver,workspace_id,identity,principal_id=principal_id,rationale=body.rationale)
+        return {'status':'removed'}
+
+    @router.post('/approvals/{candidate_id}/links',status_code=201)
+    def share_approval_link(workspace_id:str,candidate_id:str,body:LinkRequest,identity=Depends(verified_identity)):
+        # The token is returned once and never stored in clear; the web app puts it after '#' so it is never sent to a server.
+        return invoke(approval_delivery.share_link,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
 
     @router.get('/approval-alerts')
     def approval_alerts(workspace_id:str,identity=Depends(verified_identity)):

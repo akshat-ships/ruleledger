@@ -2,9 +2,12 @@
 export const WORKSPACE = process.env.NEXT_PUBLIC_WORKSPACE_ID ?? "ap";
 
 export class ApiError extends Error {
-  constructor(public status: number) {
+  /** `detail`: the API's own explanation, used for conflicts (409), which the API words for people (an approval step, an edited change). */
+  constructor(public status: number, detail?: string) {
     super(
-      status === 401
+      status === 409 && detail
+        ? detail
+        : status === 401
         ? "Please sign in again."
         : status === 404
           ? "This isn't available to you, or it no longer exists."
@@ -31,8 +34,18 @@ export async function api<T>(path: string, init?: { method?: "GET" | "POST" | "P
     cache: "no-store",
   });
   if (response.status === 401) signInAgain();
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) throw new ApiError(response.status, await conflictDetail(response));
   return (await response.json()) as T;
+}
+
+export async function conflictDetail(response: Response): Promise<string | undefined> {
+  if (response.status !== 409) return undefined;
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+    return typeof body.detail === "string" && body.detail.length <= 300 ? body.detail : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 let redirecting = false;

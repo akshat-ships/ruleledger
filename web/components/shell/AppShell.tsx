@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import { cx } from "@/lib/format";
 
-import { useMe } from "./Me";
+import { isPublicPath, useMe } from "./Me";
 
 interface NavItem {
   href: string;
@@ -32,7 +32,7 @@ function active(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-function Brand() {
+export function Brand() {
   return (
     <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-tint text-rose">
       <Sparkles className="h-[18px] w-[18px]" aria-hidden />
@@ -45,6 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { me } = useMe();
   const [open, setOpen] = useState(false);
   const [account, setAccount] = useState(false);
+  if (isPublicPath(pathname)) return <>{children}</>;
   const items = NAV.filter((item) => !item.roles || (me && item.roles.includes(me.role)));
   const who = me ? `${me.principal_id} · ${ROLE_LABEL[me.role]}` : "";
 

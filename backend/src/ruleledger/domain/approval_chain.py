@@ -35,7 +35,8 @@ class Step:
     required: int = 1
     deadline_days: int = 1
     escalate_to: str | None = None
-    external: bool = False  # a client-side step
+    external: bool = False  # a client-side step: may include client approvers, who act only through a link
+    share_evidence: bool = False  # client approvers may read the evidence passages, not just the statement
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +88,17 @@ def validate(steps: list[Step] | tuple[Step, ...]) -> tuple[Step, ...]:
         if type(s.deadline_days) is not int or not 1 <= s.deadline_days <= 30:
             raise ChainInvalid('Deadlines are 1 to 30 working days')
     return steps
+
+
+def check_people(steps: tuple[Step, ...], clients: frozenset[str]) -> None:
+    """Client approvers (no sign-in) only in client steps, and never the person a late step escalates to."""
+    for s in steps:
+        if not s.external and s.members & clients:
+            raise ChainInvalid(f'"{s.name}" is not a client step, so it cannot include client approvers')
+        if s.escalate_to in clients:
+            raise ChainInvalid('A late step escalates to someone in this workspace, not to a client approver')
+        if s.share_evidence and not s.external:
+            raise ChainInvalid('Only a client step can choose to share evidence')
 
 
 def evaluate(steps: tuple[Step, ...], votes: tuple[Vote, ...], started_at: datetime,

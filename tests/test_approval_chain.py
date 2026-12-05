@@ -228,12 +228,12 @@ class ApprovalChainDatabaseTests(unittest.TestCase):
         self.define()
         self.assign()
         started = self.db.execute('SELECT started_at FROM candidate_chains').fetchone()[0]
-        self.assertEqual(process_alerts(self.db, 'a', now=started + timedelta(minutes=5)), 0)
+        self.assertEqual(process_alerts(self.db, 'a', now=started + timedelta(minutes=5)), 1)  # the step opened
         later = started + timedelta(days=5)
         self.assertEqual(process_alerts(self.db, 'a', now=later), 2)
         self.assertEqual(process_alerts(self.db, 'a', now=later), 0)  # idempotent
         alerts = {a['kind']: a['notify'] for a in pending_alerts(self.db, **self.as_('owner'))}
-        self.assertEqual(alerts, {'reminder': ['lead'], 'escalation': ['manager']})
+        self.assertEqual(alerts, {'opened': ['lead'], 'reminder': ['lead'], 'escalation': ['manager']})
         with self.db.cursor() as cur:
             step = progress(cur, ('a', 'ap'), self.candidate, now=later)['steps'][0]
         self.assertEqual((step['name'], step['status'], step['overdue']), ('Team lead', 'active', True))
