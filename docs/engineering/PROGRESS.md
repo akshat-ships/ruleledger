@@ -280,3 +280,8 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Slack connector (ADR-093, migration 0064): threads as chat transcripts, channel members (mapped to people) as access, read-only bot token, Events API endpoint with signature checks as a fetch signal. Owner request, separate-administrator approval, `activate-slack` admin command; `link-slack` / `unlink-slack`. Setup in `integrations/slack/README.md` with an app manifest.
 - Found while testing: grants for any activated connection required a Microsoft consent record, which would have given Slack members no access; now only activations with a consent broker require it (every Microsoft one must).
 - Not done: Slack files, a web screen for requesting connections (API only, as for Microsoft), a run against a real Slack workspace.
+
+## 2026-12-05 — M14 Connections screen (branch `m14/connections`)
+
+- Sources → Connections (ADR-094): request a Teams or Slack channel by pasting its link, name it, and see every connection's status, size, freshness and failures; administrators approve in the same place after three explicit checks. `GET/POST /governance/connections`; requests carry a label (migration 0065).
+- Not done: switching a connection off from the app; mailbox/library pickers (identifiers still come from an administrator).

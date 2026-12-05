@@ -137,6 +137,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_teams_channels.py' -v
           python -m unittest discover -s tests -p 'test_lead_time.py' -v
           python -m unittest discover -s tests -p 'test_slack.py' -v
+          python -m unittest discover -s tests -p 'test_connections.py' -v
   evaluation:
     runs-on: ubuntu-latest
     services:

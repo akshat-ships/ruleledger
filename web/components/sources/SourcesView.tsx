@@ -4,6 +4,7 @@ import { FileStack, FileUp, MessagesSquare, PencilLine, Send, ShieldCheck } from
 import { useCallback, useEffect, useState } from "react";
 
 import { useMe } from "@/components/shell/Me";
+import { Connections } from "@/components/sources/Connections";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
@@ -384,7 +385,7 @@ function Edits() {
   );
 }
 
-type Tab = "documents" | "uploads" | "edits";
+type Tab = "documents" | "uploads" | "connections" | "edits";
 
 export function SourcesView() {
   const { me } = useMe();
@@ -395,10 +396,11 @@ export function SourcesView() {
       <div className="mx-auto max-w-[960px]">
         <PageHeader eyebrow="Sources" title="Where the rules come from" />
         <Tabs value={tab} onChange={setTab} tabs={[
-          { value: "documents", label: "Documents" }, { value: "uploads", label: "Add and release" }, { value: "edits", label: "Documents to update" },
+          { value: "documents", label: "Documents" }, { value: "uploads", label: "Add and release" }, { value: "connections", label: "Connections" }, { value: "edits", label: "Documents to update" },
         ]} />
         {tab === "documents" && <Documents />}
         {tab === "uploads" && <Uploads />}
+        {tab === "connections" && <Connections />}
         {tab === "edits" && <Edits />}
       </div>
     </main>

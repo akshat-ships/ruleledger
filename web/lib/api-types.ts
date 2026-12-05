@@ -536,6 +536,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/governance/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connections */
+        get: operations["connections_v1_workspaces__workspace_id__governance_connections_get"];
+        put?: never;
+        /** Request Connection */
+        post: operations["request_connection_v1_workspaces__workspace_id__governance_connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/governance/connector-health": {
         parameters: {
             query?: never;
@@ -1426,6 +1444,22 @@ export interface components {
             display_name: string;
             /** Email */
             email: string;
+        };
+        /** ConnectionRequest */
+        ConnectionRequest: {
+            /** Authorized */
+            authorized: boolean;
+            /** Collection Id */
+            collection_id?: string | null;
+            /** Label */
+            label: string;
+            /** Link */
+            link?: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "microsoft-drive" | "microsoft-teams-channel" | "microsoft-teams-transcripts" | "microsoft-mailbox" | "slack-channel";
         };
         /** Contact */
         Contact: {
@@ -2800,6 +2834,72 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connections_v1_workspaces__workspace_id__governance_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_connection_v1_workspaces__workspace_id__governance_connections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
