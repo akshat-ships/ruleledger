@@ -3,6 +3,7 @@
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, Timer, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Approvals, ChainProgress } from "@/components/review/Approvals";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
@@ -43,6 +44,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
   if (!preview) return <SkeletonRows rows={3} height="h-24" />;
   const [, , from, to] = preview.candidate;
   const rec = preview.recommendation;
+  const chainOpen = !!preview.chain && preview.chain.status !== "approved";
 
   // A corroborating candidate restates a current rule: its evidence can be added to that rule instead of publishing a duplicate.
   const current = rec.action === "corroborate"
@@ -126,6 +128,14 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
         </div>
       )}
 
+      {preview.chain && <ChainProgress chain={preview.chain} />}
+      {preview.chain && preview.chain.status !== "approved" && (
+        <div role="alert" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+          <span>{preview.chain.status === "rejected" ? "The approval chain rejected this change." : "The approval chain has not finished, so you can't publish yet. You can still reject it."}</span>
+        </div>
+      )}
+
       {!preview.policy.allowed && (
         <div role="alert" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
@@ -142,11 +152,11 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
         )}
         <div className="flex flex-wrap gap-2">
           {current.length > 0 && (
-            <Button variant="primary" icon={Link2} busy={busy === "corroborate"} disabled={!rationale.trim() || !target || !preview.policy.allowed || !!busy}
+            <Button variant="primary" icon={Link2} busy={busy === "corroborate"} disabled={!rationale.trim() || !target || !preview.policy.allowed || chainOpen || !!busy}
               onClick={() => decide("corroborate")}>Confirm it matches</Button>
           )}
           <Button variant={current.length ? "outline" : "primary"} icon={CheckCircle2} busy={busy === "approve"}
-            disabled={!rationale.trim() || !preview.policy.allowed || !!busy} onClick={() => decide("approve")}>
+            disabled={!rationale.trim() || !preview.policy.allowed || chainOpen || !!busy} onClick={() => decide("approve")}>
             {current.length ? "Publish as a separate rule" : "Approve"}
           </Button>
           <Button variant="outline" icon={XCircle} busy={busy === "reject"} disabled={!rationale.trim() || !!busy} onClick={() => decide("reject")}>Reject</Button>
@@ -545,7 +555,7 @@ function Queue() {
   );
 }
 
-type Tab = "assigned" | "proposals" | "submissions" | "queue";
+type Tab = "assigned" | "approvals" | "proposals" | "submissions" | "queue";
 
 export function ReviewView() {
   const { me } = useMe();
@@ -558,10 +568,12 @@ export function ReviewView() {
         <PageHeader eyebrow="Review" title="Decide what becomes a rule" />
         <Tabs value={tab} onChange={setTab} tabs={[
           { value: "assigned", label: "Assigned to you" },
+          { value: "approvals", label: "Approvals" },
           ...(owner ? [{ value: "proposals" as Tab, label: "Found in sources" }, { value: "submissions" as Tab, label: "Answers and know-how" },
             { value: "queue" as Tab, label: "Deadlines" }] : []),
         ]} />
         {tab === "assigned" && <Assigned />}
+        {tab === "approvals" && <Approvals />}
         {tab === "proposals" && owner && <Proposals />}
         {tab === "submissions" && owner && <Submissions />}
         {tab === "queue" && owner && <Queue />}

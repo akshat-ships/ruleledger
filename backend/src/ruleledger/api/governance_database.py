@@ -43,14 +43,20 @@ INSERT={
     'notification_preferences':('organization_id','workspace_id','principal_id','mode','channel'),
     'change_acknowledgements':('organization_id','workspace_id','publication_id','principal_id'),
     'knowledge_conflicts':('organization_id','workspace_id','id','claim_id','candidate_id','version_id','kind','authoritative','reason','opened_by'),
+    'approval_chains':('organization_id','workspace_id','id','risk','name','created_by'),
+    'approval_chain_steps':('organization_id','workspace_id','chain_id','name','position','required','deadline_days','escalate_to','external'),
+    'approval_chain_members':('organization_id','workspace_id','chain_id','step_name','principal_id'),
+    'candidate_chains':('organization_id','workspace_id','candidate_id','chain_id'),
+    'candidate_approval_votes':('organization_id','workspace_id','candidate_id','principal_id','step_name','approve','on_behalf_of','rationale','review_digest'),
+    'candidate_approval_delegations':('organization_id','workspace_id','candidate_id','step_name','principal_id','delegate_id','rationale'),
 }
 UPDATE={name:('organization_id',) for name in ('identity_bindings','principals','workspace_memberships','revision_access_grants',
     'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}
-UPDATE.update(extraction_proposals=('candidate_id',),change_cases=('status','candidate_id','staged_at'),candidate_reviews=('reviewer_id','status','publication_id','corroborated_version_id'),
+UPDATE.update(extraction_proposals=('candidate_id',),change_cases=('status','candidate_id','staged_at'),approval_chains=('retired_at',),candidate_chains=('status','closed_at'),candidate_reviews=('reviewer_id','status','publication_id','corroborated_version_id'),
               claim_versions=('retracted_at',),source_version_proposals=('status','decided_by','decided_at','rationale'),knowledge_findings=('status','decided_by','decided_at','rationale'),capability_bindings=('topic_id','normalized_label','bound_by','bound_at'),topic_policies=('risk','rationale','set_by','set_at'),topic_owners=('granted_by','granted_at','revoked_by','revoked_at'),entities=('merged_into','merged_by','merged_at'),review_targets=('high_risk_days','normal_days','set_by','set_at'),change_subscriptions=('active',),knowledge_submissions=('status','upload_id','decided_by','decided_at','rationale'),document_edit_drafts=('status','decided_by','decided_at','rationale'),principal_contacts=('address','active','set_by','set_at'),notification_preferences=('mode','channel','updated_at'),message_triage=('label','reason','question','method','model_id','decided_by','prompt_version','decided_at'),entity_aliases=('alias','added_by','added_at','removed_by','removed_at'),source_authority=('rank','rationale','approved_by','approved_at','status'),question_reviews=('status','resolution','resolved_at'))
 TABLES=tuple(sorted(set(INSERT)|set(UPDATE)|{'extraction_proposals','source_authority','answer_jobs','connector_connections','connector_schedules','connector_resources','connector_activations',
     'workspace_sources','source_revisions','ingestion_jobs','revision_metadata','extraction_policies','extraction_jobs','quarantine_scan_receipts','quarantine_releases',
-    'notifications','change_fanout','edit_draft_scans'}))
+    'notifications','change_fanout','edit_draft_scans','candidate_step_alerts','workspaces'}))
 
 
 def check_governance_role(conn):

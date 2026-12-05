@@ -28,7 +28,9 @@ test("a reviewer reads the evidence and approves with the reviewed digest", asyn
 test("policy blocks approval but allows rejection; an expert answers a question", async ({ page }) => {
   await page.goto("/review");
   const review = page.getByRole("article", { name: "Candidate review" });
-  await expect(review.getByRole("alert")).toContainText("You can't approve this");
+  await expect(review.getByRole("alert").filter({ hasText: "You can't approve this" })).toBeVisible();
+  await expect(review.getByLabel("Approval chain")).toContainText("Team lead");
+  await expect(review.getByRole("alert").filter({ hasText: "approval chain has not finished" })).toBeVisible();
   await review.getByLabel(/Why/).fill("Needs the topic owner.");
   await expect(review.getByRole("button", { name: "Approve" })).toBeDisabled();
   await review.getByRole("button", { name: "Reject" }).click();
@@ -150,4 +152,36 @@ test("a date with two readings must be checked before it is sent for review", as
     card.getByRole("button", { name: "Send for review" }).click()]);
   const staged = (await calls(page)).find((c) => c.path.endsWith("/proposals/prop-2/candidate"));
   expect(staged?.body).toMatchObject({ claim_id: "claim-tol", valid_from_date: "2026-12-07" });
+});
+
+test("an approver reads the change and the chain, then approves their step", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Approvals" }).click();
+  const list = page.getByRole("list", { name: "Waiting for your approval" });
+  await expect(list).toContainText("Change 1 · Team lead");
+  await expect(list).toContainText("overdue");
+  const approval = page.getByRole("article", { name: "Approval" });
+  await expect(approval).toContainText("Vendor bank changes need a call-back to the number on file.");
+  await expect(approval).toContainText("Call back on the number on file before changing bank details.");
+  await expect(approval.getByLabel("Approval chain")).toContainText("Client");
+  await expect(approval.getByRole("button", { name: "Approve" })).toBeDisabled();  // a reason is required
+  await approval.getByLabel(/Why/).fill("Matches the controller memo.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/approvals/cand-2/vote")), approval.getByRole("button", { name: "Approve" }).click()]);
+  const vote = (await calls(page)).find((c) => c.path.endsWith("/approvals/cand-2/vote"));
+  expect(vote?.body).toEqual({ step: "Team lead", decision_digest: "d".repeat(64), approve: true, rationale: "Matches the controller memo." });
+  await expect(page.getByText("No approvals waiting")).toBeVisible();
+});
+
+test("an approver who is away hands their step to someone else", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Approvals" }).click();
+  const approval = page.getByRole("article", { name: "Approval" });
+  await expect(approval.getByLabel("Away? Hand this decision to").locator("option", { hasText: "priya" })).toHaveCount(0);  // already in the chain
+  await approval.getByLabel("Away? Hand this decision to").selectOption("meena");
+  await approval.getByLabel(/Why/).fill("On leave until Monday.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/approvals/cand-2/delegation")), approval.getByRole("button", { name: "Hand it on" }).click()]);
+  const handed = (await calls(page)).find((c) => c.path.endsWith("/approvals/cand-2/delegation"));
+  expect(handed?.body).toEqual({ step: "Team lead", delegate_id: "meena", rationale: "On leave until Monday." });
 });

@@ -216,6 +216,45 @@ class ApiTests(unittest.TestCase):
             self.assertNotIn('private',result.text)
             self.assertEqual(result.headers['Cache-Control'],'no-store')
 
+    def test_approval_chain_routes(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.persistence.approval_chains import ChainUnavailable
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        path='/v1/workspaces/admissions/governance'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        steps=[{'position':1,'name':'Team lead','members':['lead']},{'position':2,'name':'Client','members':['c1','c2'],'required':2,
+                'deadline_days':2,'escalate_to':'manager','external':True}]
+        with patch('ruleledger.persistence.approval_chains.define_chain',return_value='chain-1') as define:
+            result=client.put(path+'/approval-chains/normal',json={'name':'Standard','steps':steps},headers=headers)
+            self.assertEqual((result.status_code,result.json()),(200,{'chain_id':'chain-1'}))
+            self.assertEqual((define.call_args.kwargs['risk'],define.call_args.kwargs['identity'].subject),('normal','staff'))
+            self.assertEqual(define.call_args.kwargs['steps'][1]['required'],2)
+            for bad in ({'name':'x','steps':[]},{'name':'x','steps':[{**steps[0],'required':0}]},{'name':'x','steps':steps,'extra':1}):
+                self.assertEqual(client.put(path+'/approval-chains/normal',json=bad,headers=headers).status_code,422)
+            self.assertEqual(client.put(path+'/approval-chains/urgent',json={'name':'x','steps':steps},headers=headers).status_code,422)
+        vote={'step':'Team lead','decision_digest':'a'*64,'approve':True,'rationale':'Checked'}
+        with patch('ruleledger.persistence.approval_chains.vote',return_value='in_progress') as cast:
+            result=client.post(path+'/approvals/cand-1/vote',json=vote,headers=headers)
+            self.assertEqual((result.status_code,result.json()),(200,{'chain_status':'in_progress'}))
+            self.assertEqual((cast.call_args.kwargs['candidate_id'],cast.call_args.kwargs['step']),('cand-1','Team lead'))
+            self.assertEqual(client.post(path+'/approvals/cand-1/vote',json={**vote,'approve':'yes'},headers=headers).status_code,422)
+        with patch('ruleledger.persistence.approval_chains.vote',side_effect=ChainUnavailable('You have already voted on this change')):
+            result=client.post(path+'/approvals/cand-1/vote',json=vote,headers=headers)
+            self.assertEqual((result.status_code,result.json()['detail']),(409,'You have already voted on this change'))
+        with patch('ruleledger.persistence.approval_chains.my_approvals',return_value=[]) as mine:
+            self.assertEqual(client.get(path+'/approvals',headers=headers).json(),{'approvals':[]})
+            self.assertEqual(client.get(path+'/approvals').status_code,401)
+            self.assertEqual(mine.call_count,1)
+        with patch('ruleledger.persistence.approval_chains.delegate') as hand:
+            body={'step':'Client','delegate_id':'deputy','rationale':'On leave'}
+            self.assertEqual(client.post(path+'/approvals/cand-1/delegation',json=body,headers=headers).json(),{'status':'delegated'})
+            self.assertEqual(hand.call_args.kwargs['delegate_id'],'deputy')
+
     def test_connector_admin_decisions_use_only_deployment_authority(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

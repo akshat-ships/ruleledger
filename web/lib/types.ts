@@ -119,6 +119,7 @@ export interface CandidatePreview {
     conflicts: { kind: string; version_id: string; reason: string; authoritative: string }[];
   };
   policy: { allowed: boolean; requires: string; risk: string; reasons: string[] };
+  chain?: ChainProgress | null;
 }
 
 export interface QuestionPreview {
@@ -308,4 +309,67 @@ export interface Suggestion {
   examples: string[];
   suggested_scope: Record<string, string>;
   existing: { claim_id: string; scope: Record<string, string> }[];
+}
+
+/** Approval chains (who must agree before the final reviewer publishes). */
+export interface ChainStepProgress {
+  position: number;
+  name: string;
+  status: "waiting" | "active" | "approved" | "rejected";
+  required: number;
+  approvals: number;
+  members: string[];
+  external: boolean;
+  delegates: Record<string, string>;
+  due_at?: string | null;
+  overdue?: boolean;
+  votes: { principal_id: string; approve: boolean; at: string; on_behalf_of: string | null }[];
+}
+
+export interface ChainProgress {
+  chain_id: string;
+  status: "in_progress" | "approved" | "rejected";
+  started_at: string;
+  steps: ChainStepProgress[];
+}
+
+export interface ApprovalItem {
+  candidate_id: string;
+  step: string;
+  acting_for: string | null;
+  due_at: string | null;
+  overdue: boolean;
+}
+
+export interface ApprovalPreview {
+  candidate_id: string;
+  step: string;
+  acting_for: string | null;
+  statement: string;
+  valid_from: string;
+  valid_to: string | null;
+  submitted_by: string;
+  applicability: Record<string, string>;
+  passages: CandidatePreview["passages"];
+  chain: ChainProgress;
+  decision_digest: string;
+}
+
+export interface ChainStepDefinition {
+  position: number;
+  name: string;
+  members: string[];
+  required: number;
+  deadline_days: number;
+  escalate_to: string | null;
+  external: boolean;
+}
+
+export interface ChainDefinition {
+  chain_id: string;
+  risk: "normal" | "high";
+  name: string;
+  created_by: string;
+  created_at: string;
+  steps: ChainStepDefinition[];
 }

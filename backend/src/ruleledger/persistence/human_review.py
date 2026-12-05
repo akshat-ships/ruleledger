@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
+from ruleledger.persistence.approval_chains import ChainUnavailable, chain_gate, progress as chain_progress, start_chain
 from ruleledger.persistence.authority import record_conflicts
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.catalog import inspect_candidate_conflicts
@@ -52,6 +53,7 @@ def assign_candidate(connection, *, organization_id,workspace_id,identity,candid
         if not cur.fetchone():
             raise PublicationRejected('Review already closed')
         _event(cur,scope,candidate_id,owner,reviewer_id,'assigned',rationale)
+        start_chain(cur,scope,candidate_id,verdict.get('risk','normal'))
 
 
 def _passages(cur,organization_id,evidence):
@@ -76,7 +78,8 @@ def _preview(connection,cur,scope,identity,candidate_id):
         raise PublicationRejected('Review unavailable')
     preview=inspect_candidate_conflicts(connection,organization_id=scope[0],workspace_id=scope[1],candidate_id=candidate_id,reviewer_id=actor)
     preview.update(candidate=candidate,evidence=evidence,applicability=applicability,passages=_passages(cur,scope[0],evidence),
-                   policy=evaluate_policy(cur,scope,candidate_id=candidate_id,reviewer_id=actor))
+                   policy=evaluate_policy(cur,scope,candidate_id=candidate_id,reviewer_id=actor),
+                   chain=chain_progress(cur,scope,candidate_id,timeless=True))
     digest=sha256(json.dumps(preview,sort_keys=True,default=str).encode()).hexdigest()
     return actor,preview,digest
 
@@ -99,6 +102,8 @@ def decide_candidate(connection, *, organization_id,workspace_id,identity,candid
         publication=None
         if approve and not preview['policy']['allowed']:
             raise PublicationRejected('Review policy does not allow you to approve this change')
+        if approve and (waiting:=chain_gate(cur,scope,candidate_id)):
+            raise ChainUnavailable(waiting)
         if approve:
             publication=_publish_candidate(connection,organization_id=scope[0],workspace_id=scope[1],candidate_id=candidate_id,
                                            reviewer_id=actor,reviewed_digest=preview['review_digest'],governed=True)
@@ -127,6 +132,8 @@ def corroborate_candidate(connection, *, organization_id,workspace_id,identity,c
             raise PublicationRejected('Review changed; inspect again')
         if not preview['policy']['allowed']:
             raise PublicationRejected('Review policy does not allow you to approve this change')
+        if waiting:=chain_gate(cur,scope,candidate_id):
+            raise ChainUnavailable(waiting)
         recommendation=preview['recommendation']
         current={a['version_id'] for a in recommendation['assessments'] if a['status']=='current'}
         if recommendation['action']!='corroborate' or version_id not in current or version_id not in {o['version_id'] for o in preview['overlaps']}:

@@ -65,6 +65,70 @@
     "title": "AnswerQuery",
     "type": "object"
    },
+   "ApprovalDelegation": {
+    "additionalProperties": false,
+    "properties": {
+     "delegate_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Delegate Id",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "step": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Step",
+      "type": "string"
+     }
+    },
+    "required": [
+     "step",
+     "delegate_id",
+     "rationale"
+    ],
+    "title": "ApprovalDelegation",
+    "type": "object"
+   },
+   "ApprovalVote": {
+    "additionalProperties": false,
+    "properties": {
+     "approve": {
+      "title": "Approve",
+      "type": "boolean"
+     },
+     "decision_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Decision Digest",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "step": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Step",
+      "type": "string"
+     }
+    },
+    "required": [
+     "step",
+     "decision_digest",
+     "approve",
+     "rationale"
+    ],
+    "title": "ApprovalVote",
+    "type": "object"
+   },
    "Assignment": {
     "additionalProperties": false,
     "properties": {
@@ -203,6 +267,99 @@
      "label"
     ],
     "title": "CatalogRequest",
+    "type": "object"
+   },
+   "ChainRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/ChainStep"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "steps"
+    ],
+    "title": "ChainRequest",
+    "type": "object"
+   },
+   "ChainStep": {
+    "additionalProperties": false,
+    "properties": {
+     "deadline_days": {
+      "default": 1,
+      "maximum": 30.0,
+      "minimum": 1.0,
+      "title": "Deadline Days",
+      "type": "integer"
+     },
+     "escalate_to": {
+      "anyOf": [
+       {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Escalate To"
+     },
+     "external": {
+      "default": false,
+      "title": "External",
+      "type": "boolean"
+     },
+     "members": {
+      "items": {
+       "maxLength": 512,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Members",
+      "type": "array"
+     },
+     "name": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "position": {
+      "maximum": 8.0,
+      "minimum": 1.0,
+      "title": "Position",
+      "type": "integer"
+     },
+     "required": {
+      "default": 1,
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "Required",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "position",
+     "name",
+     "members"
+    ],
+    "title": "ChainStep",
     "type": "object"
    },
    "ClaimQuery": {
@@ -669,6 +826,22 @@
      "rationale"
     ],
     "title": "Resolution",
+    "type": "object"
+   },
+   "RetireChain": {
+    "additionalProperties": false,
+    "properties": {
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "rationale"
+    ],
+    "title": "RetireChain",
     "type": "object"
    },
    "SearchQuery": {
@@ -1484,6 +1657,435 @@
      }
     ],
     "summary": "Lookup"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approval-alerts": {
+   "get": {
+    "operationId": "approval_alerts_v1_workspaces__workspace_id__governance_approval_alerts_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Approval Alerts"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approval-chains": {
+   "get": {
+    "operationId": "chains_v1_workspaces__workspace_id__governance_approval_chains_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Chains"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approval-chains/{risk}": {
+   "put": {
+    "operationId": "define_v1_workspaces__workspace_id__governance_approval_chains__risk__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "risk",
+      "required": true,
+      "schema": {
+       "enum": [
+        "normal",
+        "high"
+       ],
+       "title": "Risk",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChainRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Define"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approval-chains/{risk}/retirement": {
+   "post": {
+    "operationId": "retire_v1_workspaces__workspace_id__governance_approval_chains__risk__retirement_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "risk",
+      "required": true,
+      "schema": {
+       "enum": [
+        "normal",
+        "high"
+       ],
+       "title": "Risk",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RetireChain"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Retire"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approvals": {
+   "get": {
+    "operationId": "approvals_v1_workspaces__workspace_id__governance_approvals_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Approvals"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approvals/{candidate_id}": {
+   "get": {
+    "operationId": "approval_preview_v1_workspaces__workspace_id__governance_approvals__candidate_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Approval Preview"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approvals/{candidate_id}/delegation": {
+   "post": {
+    "operationId": "approval_delegate_v1_workspaces__workspace_id__governance_approvals__candidate_id__delegation_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApprovalDelegation"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Approval Delegate"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/approvals/{candidate_id}/vote": {
+   "post": {
+    "operationId": "approval_vote_v1_workspaces__workspace_id__governance_approvals__candidate_id__vote_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApprovalVote"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Approval Vote"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/audit-export": {

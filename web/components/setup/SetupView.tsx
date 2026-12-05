@@ -3,6 +3,7 @@
 import { Lightbulb, Shield, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { ApprovalChains } from "@/components/setup/ApprovalChains";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
@@ -288,7 +289,7 @@ function Suggestions() {
   );
 }
 
-type Tab = "topics" | "deadlines" | "people" | "names" | "suggestions";
+type Tab = "topics" | "chains" | "deadlines" | "people" | "names" | "suggestions";
 
 export function SetupView() {
   const { me } = useMe();
@@ -300,18 +301,20 @@ export function SetupView() {
   }, []);
   useEffect(() => { if (me?.role === "owner") load(); }, [me, load]);
   if (me && me.role !== "owner") return <div className="w-full px-4 py-6 md:px-10"><Empty icon={Shield} title="Setup is for process owners" /></div>;
-  const needsSetup = tab === "topics" || tab === "deadlines" || tab === "people";
+  const needsSetup = tab === "topics" || tab === "chains" || tab === "deadlines" || tab === "people";
   return (
     <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
       <div className="mx-auto max-w-[960px]">
         <PageHeader eyebrow="Setup" title="How changes are reviewed" />
         <Tabs value={tab} onChange={setTab} tabs={[
-          { value: "topics", label: "Topics and owners" }, { value: "deadlines", label: "Review deadlines" }, { value: "people", label: "People" },
+          { value: "topics", label: "Topics and owners" }, { value: "chains", label: "Approval chains" }, { value: "deadlines", label: "Review deadlines" },
+          { value: "people", label: "People" },
           { value: "names", label: "Clients and vendors" }, { value: "suggestions", label: "Catalogue suggestions" },
         ]} />
         {needsSetup && error && <ErrorNote message={error} onRetry={() => { setError(""); load(); }} />}
         {needsSetup && !setup && !error && <SkeletonRows rows={4} height="h-16" />}
         {tab === "topics" && setup && <Topics setup={setup} reload={load} />}
+        {tab === "chains" && setup && <ApprovalChains setup={setup} />}
         {tab === "deadlines" && setup && <Deadlines key={JSON.stringify(setup.review_targets)} setup={setup} reload={load} />}
         {tab === "people" && setup && <People setup={setup} reload={load} />}
         {tab === "names" && <Entities />}

@@ -96,10 +96,12 @@ def _roles(conn):
     worker_tables=('source_resources','source_revisions','workspace_sources','revision_payloads','ingestion_jobs','canonical_blocks',
         'extraction_runs','extraction_proposals','change_cases','extraction_jobs','connector_connections','connector_resources','connector_changes','connector_schedules',
         'revision_access_grants','inference_budgets','inference_usage','answer_jobs','claim_embeddings',
-        'revision_metadata','source_version_proposals','knowledge_findings','capability_calculations','message_triage','notifications','change_fanout','document_edit_drafts','edit_draft_scans')
+        'revision_metadata','source_version_proposals','knowledge_findings','capability_calculations','message_triage','notifications','change_fanout','document_edit_drafts','edit_draft_scans',
+        'candidate_step_alerts')
     grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies','source_authority','claim_catalog','workspace_capabilities','capability_bindings','entities','entity_aliases',
         'change_subscriptions','topic_policies','knowledge_topics','publications','claim_versions','version_evidence',
-        'principal_contacts','notification_preferences'})))
+        'principal_contacts','notification_preferences','workspaces','candidates','approval_chains','approval_chain_steps',
+        'approval_chain_members','candidate_chains','candidate_approval_votes','candidate_approval_delegations'})))
     grant(worker,'UPDATE',('notification_preferences',),('last_digest_at',))
     grant(worker,'SELECT',('teams_replies',));grant(worker,'UPDATE',('teams_replies',),TEAMS_WORKER_COLUMNS)
     # Connector grant persistence needs consent metadata, never credential references.

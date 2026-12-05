@@ -233,3 +233,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Found while testing: the triage fixture gave every rule the same parameter, which would have merged unrelated changes; fixture fixed. A pure-word rule missed "PO price tolerance" vs "price tolerance - percent of line value"; matching now requires two shared words covering half the shorter subject plus the same kind of value.
 - Tests: 424 backend (matching rules, database round trip across chat and email with an alias and a contradiction, access-revoked mention neither shown nor used as evidence); review end-to-end on desktop and mobile.
 - Next: configurable approval chains with a client approver and deadlines; Teams bot in team scope.
+
+## 2026-12-05 — M10c approval chains (branch `m10/core-loop`)
+
+- Configurable approval chains (ADR-088, migration 0060): owners define a versioned chain per risk level with ordered and parallel steps, k-of-n approvals, working-day deadlines, escalation and a client step. Votes are bound to the reviewed digest; the submitter never votes; one rejection rejects; delegation is recorded. The final reviewer cannot approve until the chain has approved. The worker records reminders and escalations; it never approves.
+- Web: an Approvals tab (evidence, chain progress, approve/reject with a reason, hand on to someone else), chain progress and a blocking note on the final review, and an Approval chains editor in Setup.
+- Found while testing: `workspaces` had no row-level security, which the governance role check requires now that it reads the time zone; added. The expired-session e2e test aborted on the sign-in redirect on mobile (also on the previous commit); it now tolerates the aborted first load.
+- Not done yet: delivering reminders by Teams or email; client approvers who are not workspace members.
+- Next: M10d client approver (signed link, email-reply approval), reminder delivery, Teams bot in team scope.

@@ -132,6 +132,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_observability.py' -v
           python -m unittest discover -s tests -p 'test_suspension.py' -v
           python -m unittest discover -s tests -p 'test_change_cases.py' -v
+          python -m unittest discover -s tests -p 'test_approval_chain.py' -v
   evaluation:
     runs-on: ubuntu-latest
     services:
