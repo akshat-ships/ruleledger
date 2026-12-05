@@ -219,3 +219,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 
 - `admin suspend-person` / `lift-suspension` (migration 0057, ADR-085): one step turns off the person, every identity link and every membership; SCIM cannot re-enable a suspended person; lifting restores exactly what was active unless Entra deactivated them meanwhile. Added to the access matrix's "when access ends" table (all ten paths). Closes the gap found in M9c's runbooks.
 - The SCIM role check now also refuses a role missing a required read grant. **Upgrade note:** existing deployments run `GRANT SELECT ON principal_suspensions TO <scim role>;`.
+
+## 2026-12-05 — M10a effective dates and two bug fixes (branch `m10/core-loop`, on top of `m9/suspend`)
+
+- Bugs: entity creation returned the persistence tuple inside `entity_id` (now `entity_id` plus `similar`); the AWS runtime left a new CA file on disk per database role (now one 0600 file per process, removed at exit).
+- Effective dates (ADR-086, migration 0058): the model copies the words that say when; code resolves them against the message's sent time in the workspace's time zone, with a basis (stated, resolved, ambiguous, unresolved). Reviewers see the words and the basis; an unresolved date is no longer silently set to today, and an ambiguous one must be checked. The API takes a calendar date read as midnight in the workspace's zone (previously UTC midnight, 5:30 am in India).
+- Tests: 417 backend (date resolver with Indian and Hinglish forms, day boundaries across zones, chat and email sent times, phrase verification, database round trip); 14 review end-to-end cases on desktop and mobile.
+- Next: change cases (one change across channels), configurable approval chains with a client approver, Teams bot in team scope.

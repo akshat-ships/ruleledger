@@ -27,7 +27,7 @@ test("screens", async ({ page }, info) => {
   await page.getByRole("article", { name: "Candidate review" }).waitFor();
   await page.screenshot({ path: `/tmp/shots/review-${tag}.png`, fullPage: true });
   await page.getByRole("tab", { name: "Found in sources" }).click();
-  await page.getByRole("button", { name: "Make it a rule" }).click();
+  await page.getByRole("button", { name: "Make it a rule" }).first().click();
   await page.screenshot({ path: `/tmp/shots/proposals-${tag}.png`, fullPage: true });
   await page.goto("/capture");
   await page.getByText("Answered; waiting for the process owner").waitFor();

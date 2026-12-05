@@ -193,6 +193,11 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(stage.call_args.kwargs['organization_id'],'a')
             self.assertEqual(stage.call_args.kwargs['identity'].subject,'staff')
             self.assertEqual(client.post(path+'/proposals/p1/candidate',json={**body,'owner_id':'spoof'},headers=headers).status_code,422)
+            by_date={k:v for k,v in body.items() if k!='valid_from'}|{'valid_from_date':'2026-12-07'}
+            self.assertEqual(client.post(path+'/proposals/p1/candidate',json=by_date,headers=headers).status_code,201)
+            self.assertEqual(str(stage.call_args.kwargs['valid_from_date']),'2026-12-07')
+            for wrong in ({**body,'valid_from_date':'2026-12-07'},{k:v for k,v in body.items() if k!='valid_from'}):
+                self.assertEqual(client.post(path+'/proposals/p1/candidate',json=wrong,headers=headers).status_code,422)
         corroboration={'decision_digest':'a'*64,'version_id':'v1','rationale':'Same rule as the SOP'}
         with patch('ruleledger.api.governance.corroborate_candidate',return_value='v1') as corroborate:
             result=client.post(path+'/candidates/candidate/corroboration',json=corroboration,headers=headers)

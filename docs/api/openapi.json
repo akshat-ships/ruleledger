@@ -129,9 +129,28 @@
       "type": "string"
      },
      "valid_from": {
-      "format": "date-time",
-      "title": "Valid From",
-      "type": "string"
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Valid From"
+     },
+     "valid_from_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Valid From Date"
      },
      "valid_to": {
       "anyOf": [
@@ -150,8 +169,7 @@
      "reviewer_id",
      "rationale",
      "claim_id",
-     "confirmed_statement",
-     "valid_from"
+     "confirmed_statement"
     ],
     "title": "CandidateRequest",
     "type": "object"

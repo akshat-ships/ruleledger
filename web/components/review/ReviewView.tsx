@@ -7,7 +7,7 @@ import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api, download } from "@/lib/client";
-import { cx, fmtDate } from "@/lib/format";
+import { cx, fmtDate, fmtDateTime } from "@/lib/format";
 import type { Action, CandidatePreview, Hint, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
 
 const ACTION: Record<Action, string> = {
@@ -329,6 +329,26 @@ function Assigned() {
   );
 }
 
+const BASIS_TEXT: Record<string, string> = {
+  stated: "Date written in the message",
+  resolved: "Worked out from the message",
+  ambiguous: "Two readings are possible: check it",
+  unresolved: "No date in the message: enter one",
+};
+
+/** How the effective date was read: the words, when they were written, and how sure the reading is. */
+function EffectiveDateNote({ proposal }: { proposal: Proposal }) {
+  const basis = proposal.effective_basis ?? (proposal.effective_date_hint ? "stated" : "unresolved");
+  return (
+    <p className={`text-xs ${basis === "ambiguous" || basis === "unresolved" ? "text-rose" : "text-muted"}`}>
+      {BASIS_TEXT[basis]}
+      {proposal.effective_phrase ? <> · said &ldquo;{proposal.effective_phrase}&rdquo;</> : null}
+      {proposal.effective_reference ? <> on {fmtDateTime(proposal.effective_reference)}</> : null}
+      {proposal.effective_note ? <> · {proposal.effective_note}</> : null}
+    </p>
+  );
+}
+
 /** Owner: turn an extracted proposal into a candidate for an independent reviewer. */
 function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; reviewers: Reviewer[]; onDone: () => void }) {
   const [hints, setHints] = useState<Hint[] | null>(null);
@@ -336,7 +356,10 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
   const [topic, setTopic] = useState("");
   const [label, setLabel] = useState("");
   const [statement, setStatement] = useState(proposal.statement);
-  const [from, setFrom] = useState((proposal.effective_date_hint ?? new Date().toISOString()).slice(0, 10));
+  // Never default to today: an unread date stays empty, and a date with two readings must be confirmed.
+  const [from, setFrom] = useState(proposal.effective_date_hint?.slice(0, 10) ?? "");
+  const unsure = proposal.effective_basis === "ambiguous";
+  const [dateChecked, setDateChecked] = useState(!unsure);
   const [reviewer, setReviewer] = useState("");
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState("");
@@ -345,7 +368,7 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
     api<{ hints: Hint[] }>(`/governance/proposals/${encodeURIComponent(proposal.proposal_id)}/mapping-hints`).then((r) => setHints(r.hints), () => setHints([]));
   }, [proposal.proposal_id]);
   const isNew = claim === "__new";
-  const ready = statement.trim() && from && reviewer && rationale.trim() && (isNew ? topic.trim() && label.trim() : claim);
+  const ready = statement.trim() && from && dateChecked && reviewer && rationale.trim() && (isNew ? topic.trim() && label.trim() : claim);
   return (
     <div className="mt-4 space-y-3 border-t border-hairline pt-4">
       <Select label="Which rule does this set?" value={claim} onChange={setClaim} placeholder={hints === null ? "Loading…" : "Choose a rule"}
@@ -358,10 +381,17 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
       )}
       <TextArea label="The rule, as it will be published" value={statement} onChange={setStatement} required />
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Effective from" type="date" value={from} onChange={setFrom} required />
+        <TextInput label="Effective from" type="date" value={from} onChange={(v) => { setFrom(v); setDateChecked(true); }} required />
         <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
           options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
       </div>
+      <EffectiveDateNote proposal={proposal} />
+      {unsure && (
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={dateChecked} onChange={(e) => setDateChecked(e.target.checked)} />
+          I have checked the effective date
+        </label>
+      )}
       <TextArea label="Note for the reviewer" value={rationale} onChange={setRationale} rows={2} required />
       {error && <ErrorNote message={error} />}
       <Button variant="primary" busy={busy} disabled={!ready} onClick={async () => {
@@ -372,7 +402,7 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
           if (isNew) claimId = (await api<{ claim_id: string }>("/governance/catalog", { method: "POST", body: { topic: topic.trim(), label: label.trim(), applicability: {} } })).claim_id;
           await api(`/governance/proposals/${encodeURIComponent(proposal.proposal_id)}/candidate`, {
             method: "POST",
-            body: { claim_id: claimId, confirmed_statement: statement.trim(), valid_from: new Date(`${from}T00:00:00Z`).toISOString(), reviewer_id: reviewer, rationale: rationale.trim() },
+            body: { claim_id: claimId, confirmed_statement: statement.trim(), valid_from_date: from, reviewer_id: reviewer, rationale: rationale.trim() },
           });
           onDone();
         } catch (e) {
@@ -409,7 +439,7 @@ function Proposals() {
             <Pill>{p.kind}</Pill>
           </div>
           <p className="mt-2 border-l-2 border-hairline pl-3 text-sm text-muted">&ldquo;{p.quote}&rdquo;</p>
-          <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : ""}</p>
+          <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
           {open === p.proposal_id
             ? <StageForm proposal={p} reviewers={reviewers} onDone={() => { setOpen(null); load(); }} />
             : <div className="mt-3"><Button variant="rose-outline" onClick={() => setOpen(p.proposal_id)}>Make it a rule</Button></div>}

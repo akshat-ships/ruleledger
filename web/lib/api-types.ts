@@ -1086,11 +1086,10 @@ export interface components {
             replaces_version_id?: string | null;
             /** Reviewer Id */
             reviewer_id: string;
-            /**
-             * Valid From
-             * Format: date-time
-             */
-            valid_from: string;
+            /** Valid From */
+            valid_from?: string | null;
+            /** Valid From Date */
+            valid_from_date?: string | null;
             /** Valid To */
             valid_to?: string | null;
         };

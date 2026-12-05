@@ -136,6 +136,11 @@ export interface Proposal {
   locator: string;
   quote: string;
   effective_date_hint: string | null;
+  /** The words that said when, e.g. "from Monday"; resolved to effective_date_hint against the sent time. */
+  effective_phrase?: string | null;
+  effective_basis?: "stated" | "resolved" | "ambiguous" | "unresolved";
+  effective_note?: string | null;
+  effective_reference?: string | null;
 }
 
 export interface Hint {

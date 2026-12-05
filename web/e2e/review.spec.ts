@@ -73,7 +73,7 @@ test("an owner stages a proposal for someone else's review and takes in an exper
   await page.goto("/review");
   await page.getByRole("tab", { name: "Found in sources" }).click();
   await expect(page.getByText("Payments are released in the Friday run.")).toBeVisible();
-  await page.getByRole("button", { name: "Make it a rule" }).click();
+  await page.getByRole("listitem").filter({ hasText: "Friday run" }).getByRole("button", { name: "Make it a rule" }).click();
   await page.getByLabel("Which rule does this set?").selectOption("claim-pay");
   await expect(page.getByLabel("Effective from")).toHaveValue("2026-06-01");
   await page.getByLabel("Reviewer (someone else)").selectOption("priya");
@@ -81,7 +81,8 @@ test("an owner stages a proposal for someone else's review and takes in an exper
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/proposals/prop-1/candidate")),
     page.getByRole("button", { name: "Send for review" }).click()]);
   const staged = (await calls(page)).find((c) => c.path.endsWith("/proposals/prop-1/candidate"));
-  expect(staged?.body).toMatchObject({ claim_id: "claim-pay", confirmed_statement: "Payments run on Fridays.", reviewer_id: "priya" });
+  expect(staged?.body).toMatchObject({ claim_id: "claim-pay", confirmed_statement: "Payments run on Fridays.", reviewer_id: "priya",
+    valid_from_date: "2026-06-01" });
 
   await page.getByRole("tab", { name: "Answers and know-how" }).click();
   await expect(page.getByText("Yes, there is no client exception.")).toBeVisible();
@@ -126,4 +127,23 @@ test("team members see neither Review nor owner tabs", async ({ page }) => {
   } finally {
     await page.request.get(`${MOCK}/__role?role=owner`);
   }
+});
+
+test("a date with two readings must be checked before it is sent for review", async ({ page }) => {
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Found in sources" }).click();
+  const card = page.getByRole("listitem").filter({ hasText: "3% tak chalega" });
+  await expect(card.getByText(/date needed|\(check\)/)).toBeVisible();
+  await card.getByRole("button", { name: "Make it a rule" }).click();
+  await expect(card.getByText(/Two readings are possible/)).toBeVisible();
+  await expect(card.getByText(/said .From next Monday./)).toBeVisible();
+  await card.getByLabel("Which rule does this set?").selectOption("claim-tol");
+  await card.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await card.getByLabel(/Note for the reviewer/).fill("Client confirmed in the channel.");
+  await expect(card.getByRole("button", { name: "Send for review" })).toBeDisabled();
+  await card.getByLabel("I have checked the effective date").check();
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/proposals/prop-2/candidate")),
+    card.getByRole("button", { name: "Send for review" }).click()]);
+  const staged = (await calls(page)).find((c) => c.path.endsWith("/proposals/prop-2/candidate"));
+  expect(staged?.body).toMatchObject({ claim_id: "claim-tol", valid_from_date: "2026-12-07" });
 });

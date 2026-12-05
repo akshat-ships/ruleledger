@@ -215,7 +215,13 @@ createServer(async (req, res) => {
   if (p === `${W}/governance/questions/q-1`) return send(res, 200, { question: "Does the 2% tolerance apply to Contoso?", valid_at: "x", known_at: "x", context: {} });
   if (/\/governance\/questions\/q-1\/(reply|resolution)$/.test(p)) { decided.add("q-1"); return send(res, 201, { submission_id: "s-9" }); }
   if (p === `${W}/governance/proposals`) return send(res, 200, { proposals: [{ proposal_id: "prop-1", kind: "rule", statement: "Payments run on Fridays.",
-    source_id: "manual:sop", revision_id: "r1", locator: "line:12", quote: "Payments are released in the Friday run.", effective_date_hint: "2026-06-01" }] });
+    source_id: "manual:sop", revision_id: "r1", locator: "line:12", quote: "Payments are released in the Friday run.", effective_date_hint: "2026-06-01", effective_basis: "stated" },
+    { proposal_id: "prop-2", kind: "proposed_change", statement: "Northwind invoices up to 3% over the PO are accepted.",
+      source_id: "teams:northwind", revision_id: "r7", locator: "message:41@2026-12-04T10:30:00Z", quote: "From next Monday, Northwind ke liye 3% tak chalega.",
+      effective_date_hint: "2026-12-07", effective_phrase: "From next Monday", effective_basis: "ambiguous",
+      effective_note: "read as the coming Monday; \"next\" can mean the week after", effective_reference: "2026-12-04T10:30:00Z" }] });
+  if (p === `${W}/governance/proposals/prop-2/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-tol", label: "price tolerance", score: 0.8 }] });
+  if (p === `${W}/governance/proposals/prop-2/candidate`) return send(res, 201, { candidate_id: "cand-10" });
   if (p === `${W}/governance/proposals/prop-1/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-pay", label: "run days", score: 0.5 }] });
   if (p === `${W}/governance/catalog`) return send(res, 201, { claim_id: "claim-new" });
   if (p === `${W}/governance/proposals/prop-1/candidate`) return send(res, 201, { candidate_id: "cand-9" });

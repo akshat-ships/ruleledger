@@ -145,9 +145,11 @@ def pending_proposals(connection,*,organization_id,workspace_id,identity):
     """Current owner and source authorization; no cross-workspace proposal disclosure."""
     with connection.transaction(),connection.cursor() as cur:
         owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
-        cur.execute('''SELECT p.id,p.kind,p.statement,p.source_id,p.revision_id,p.locator,p.quote,p.effective_date_hint
+        cur.execute('''SELECT p.id,p.kind,p.statement,p.source_id,p.revision_id,p.locator,p.quote,p.effective_date_hint,
+            p.effective_phrase,p.effective_basis,p.effective_note,p.effective_reference
             FROM extraction_proposals p JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(p.organization_id,p.source_id,p.revision_id)
             WHERE p.organization_id=%s AND p.workspace_id=%s AND p.candidate_id IS NULL AND g.principal_id=%s
             AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp() ORDER BY p.id LIMIT 100''',(organization_id,workspace_id,owner))
-        fields=('proposal_id','kind','statement','source_id','revision_id','locator','quote','effective_date_hint')
+        fields=('proposal_id','kind','statement','source_id','revision_id','locator','quote','effective_date_hint',
+                'effective_phrase','effective_basis','effective_note','effective_reference')
         return [dict(zip(fields,row)) for row in cur.fetchall()]

@@ -1,6 +1,6 @@
 """Authenticated owner/reviewer routes; no direct publication endpoint."""
 
-from datetime import datetime
+from datetime import date, datetime, time
 from base64 import b64decode
 from binascii import Error as Base64Error
 from typing import Annotated, Literal
@@ -8,10 +8,11 @@ from types import SimpleNamespace
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 from psycopg import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
+from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
@@ -65,9 +66,17 @@ class MicrosoftAdminDecision(Body):
 class CandidateRequest(Assignment):
     claim_id: Id
     confirmed_statement: Reason
-    valid_from: datetime
+    valid_from: datetime | None=None
+    # A calendar date is read as the start of that day in the workspace's time zone (midnight in India by default).
+    valid_from_date: date | None=None
     valid_to: datetime | None=None
     replaces_version_id: Id | None=None
+
+    @model_validator(mode='after')
+    def _one_start(self):
+        if (self.valid_from is None)==(self.valid_from_date is None):
+            raise ValueError('Give exactly one of valid_from and valid_from_date')
+        return self
 
 
 class Decision(Body):
@@ -137,10 +146,19 @@ def _hints(conn,*,organization_id,workspace_id,identity,proposal_id):
         return mapping_hints(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,proposal_id=proposal_id)
 
 
+def start_of_day(cur,scope,day):
+    """Midnight at the start of a calendar day in the workspace's time zone."""
+    cur.execute('SELECT time_zone FROM workspaces WHERE organization_id=%s AND id=%s',scope)
+    return datetime.combine(day,time(0),tzinfo=dates.time_zone(cur.fetchone()[0]))
+
+
 def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,reviewer_id,rationale,**data):
     """Atomic mapping and independent assignment: no externally created unassigned candidate."""
     with conn.transaction(),conn.cursor() as cur:
         owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        day=data.pop('valid_from_date',None)
+        if day is not None:
+            data['valid_from']=start_of_day(cur,(organization_id,workspace_id),day)
         candidate=stage_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,proposal_id=proposal_id,owner_id=owner,**data)
         assign_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,identity=identity,candidate_id=candidate,reviewer_id=reviewer_id,rationale=rationale)
         return candidate
