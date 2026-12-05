@@ -7,17 +7,20 @@ import { Select, TextInput } from "@/components/ui/Fields";
 import { Button, Card, ErrorNote, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
-import type { ChainDefinition, ChainStepDefinition, Setup } from "@/lib/types";
+import type { ChainDefinition, ChainStepDefinition, ClientApprover, Setup } from "@/lib/types";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 const RISKS = [{ risk: "normal" as const, title: "Normal changes" }, { risk: "high" as const, title: "High-risk changes" }];
 const blank = (position: number): ChainStepDefinition =>
-  ({ position, name: "", members: [], required: 1, deadline_days: 1, escalate_to: null, external: false });
+  ({ position, name: "", members: [], required: 1, deadline_days: 1, escalate_to: null, external: false, share_evidence: false });
+type Person = { id: string; label: string; client: boolean };
 
 function StepEditor({ step, index, count, people, onChange, onRemove }: {
-  step: ChainStepDefinition; index: number; count: number; people: string[];
+  step: ChainStepDefinition; index: number; count: number; people: Person[];
   onChange: (s: ChainStepDefinition) => void; onRemove: () => void;
 }) {
+  const staff = people.filter((p) => !p.client);
+  const shown = step.external ? people : staff;
   const toggle = (p: string) => onChange({ ...step, members: step.members.includes(p) ? step.members.filter((m) => m !== p) : [...step.members, p],
     required: Math.min(step.required, Math.max(1, step.members.length + (step.members.includes(p) ? -1 : 1))) });
   return (
@@ -31,9 +34,9 @@ function StepEditor({ step, index, count, people, onChange, onRemove }: {
       <fieldset>
         <legend className="text-sm text-ink">Who approves</legend>
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-          {people.map((p) => (
-            <label key={p} className="flex items-center gap-1.5 text-sm text-ink">
-              <input type="checkbox" checked={step.members.includes(p)} onChange={() => toggle(p)} />{p}
+          {shown.map((p) => (
+            <label key={p.id} className="flex items-center gap-1.5 text-sm text-ink">
+              <input type="checkbox" checked={step.members.includes(p.id)} onChange={() => toggle(p.id)} />{p.label}
             </label>
           ))}
         </div>
@@ -44,17 +47,24 @@ function StepEditor({ step, index, count, people, onChange, onRemove }: {
         <TextInput label="Deadline (working days)" type="number" min={1} max={30} value={String(step.deadline_days)}
           onChange={(v) => onChange({ ...step, deadline_days: Math.min(30, Math.max(1, Number(v) || 1)) })} />
         <Select label="If late, escalate to" value={step.escalate_to ?? ""} onChange={(v) => onChange({ ...step, escalate_to: v || null })}
-          placeholder="Nobody" options={[{ value: "", label: "Nobody" }, ...people.map((p) => ({ value: p, label: p }))]} />
+          placeholder="Nobody" options={[{ value: "", label: "Nobody" }, ...staff.map((p) => ({ value: p.id, label: p.label }))]} />
         <label className="flex items-end gap-1.5 pb-2 text-sm text-ink">
-          <input type="checkbox" checked={step.external} onChange={(e) => onChange({ ...step, external: e.target.checked })} />Client step
+          <input type="checkbox" checked={step.external} onChange={(e) => onChange({ ...step, external: e.target.checked, share_evidence: false,
+            members: e.target.checked ? step.members : step.members.filter((m) => staff.some((p) => p.id === m)) })} />Client step
         </label>
       </div>
+      {step.external && (
+        <label className="flex items-center gap-1.5 text-sm text-ink">
+          <input type="checkbox" checked={step.share_evidence} onChange={(e) => onChange({ ...step, share_evidence: e.target.checked })} />
+          Let client approvers read the source passages (otherwise they see the rule, its dates and scope only)
+        </label>
+      )}
     </Card>
   );
 }
 
 function ChainEditor({ risk, title, current, people, reload }: {
-  risk: "normal" | "high"; title: string; current: ChainDefinition | undefined; people: string[]; reload: () => void;
+  risk: "normal" | "high"; title: string; current: ChainDefinition | undefined; people: Person[]; reload: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(current?.name ?? `${title} chain`);
@@ -89,7 +99,8 @@ function ChainEditor({ risk, title, current, people, reload }: {
         <ol className="space-y-1 text-sm text-ink">
           {current.steps.map((s) => (
             <li key={s.name}>
-              {s.position}. {s.name}{s.external ? " (client)" : ""}: {s.required} of {s.members.join(", ")} · {s.deadline_days} working day{s.deadline_days > 1 ? "s" : ""}
+              {s.position}. {s.name}{s.external ? " (client)" : ""}: {s.required} of {s.members.map((m) => current.people?.[m] ?? m).join(", ")} · {s.deadline_days} working day{s.deadline_days > 1 ? "s" : ""}
+              {s.share_evidence ? " · sees the sources" : ""}
               {s.escalate_to ? ` · late goes to ${s.escalate_to}` : ""}
             </li>
           ))}
@@ -135,17 +146,23 @@ function ChainEditor({ risk, title, current, people, reload }: {
 /** Owner: who must agree before a change can be published, for normal and high-risk changes. */
 export function ApprovalChains({ setup }: { setup: Setup }) {
   const [chains, setChains] = useState<ChainDefinition[] | null>(null);
+  const [clients, setClients] = useState<ClientApprover[]>([]);
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<{ chains: ChainDefinition[] }>("/governance/approval-chains").then((r) => setChains(r.chains), (e) => setError(message(e, "Could not load the chains.")));
+    api<{ approvers: ClientApprover[] }>("/governance/client-approvers").then((r) => setClients(r.approvers), () => setClients([]));
   }, []);
   useEffect(load, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!chains) return <SkeletonRows rows={2} height="h-24" />;
-  const people = setup.members.filter((m) => m.role !== "employee").map((m) => m.principal_id);
+  const people: Person[] = [
+    ...setup.members.filter((m) => m.role !== "employee").map((m) => ({ id: m.principal_id, label: m.principal_id, client: false })),
+    ...clients.map((c) => ({ id: c.principal_id, label: `${c.display_name} (${c.company})`, client: true })),
+  ];
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">Each step must approve, in order, before the final reviewer can publish. Use a client step for the client&apos;s sign-off.</p>
+      <p className="text-sm text-muted">Each step must approve, in order, before the final reviewer can publish. Use a client step for the client&apos;s
+        sign-off: people at the client approve through a link sent to them, without an account. Add them under Client approvers.</p>
       {RISKS.map(({ risk, title }) => {
         const current = chains.find((c) => c.risk === risk);
         return <ChainEditor key={`${risk}:${current?.chain_id ?? "none"}`} risk={risk} title={title} current={current} people={people} reload={load} />;

@@ -323,13 +323,15 @@ export interface ChainStepProgress {
   delegates: Record<string, string>;
   due_at?: string | null;
   overdue?: boolean;
-  votes: { principal_id: string; approve: boolean; at: string; on_behalf_of: string | null }[];
+  votes: { principal_id: string; approve: boolean; at: string; on_behalf_of: string | null; via?: "app" | "link" | "shared_link" }[];
 }
 
 export interface ChainProgress {
   chain_id: string;
   status: "in_progress" | "approved" | "rejected";
   started_at: string;
+  /** Client approvers by id, as "Name (Company)". */
+  people?: Record<string, string>;
   steps: ChainStepProgress[];
 }
 
@@ -363,6 +365,7 @@ export interface ChainStepDefinition {
   deadline_days: number;
   escalate_to: string | null;
   external: boolean;
+  share_evidence: boolean;
 }
 
 export interface ChainDefinition {
@@ -371,5 +374,30 @@ export interface ChainDefinition {
   name: string;
   created_by: string;
   created_at: string;
+  people?: Record<string, string>;
   steps: ChainStepDefinition[];
+}
+
+export interface ClientApprover {
+  principal_id: string;
+  display_name: string;
+  company: string;
+  email: string;
+  added_at: string;
+}
+
+/** What a client approver sees through their link. */
+export interface LinkPreview {
+  approver: string;
+  company: string;
+  step: string;
+  due_at: string | null;
+  expires_at: string;
+  statement: string;
+  valid_from: string;
+  valid_to: string | null;
+  applicability: Record<string, string>;
+  passages: CandidatePreview["passages"];
+  evidence_shared: boolean;
+  decision_digest: string;
 }

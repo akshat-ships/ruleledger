@@ -29,6 +29,19 @@ def _actor(cur, scope, identity, roles=('owner', 'reviewer')):
     return actor(cur, scope, identity, roles)
 
 
+def _active_clients(cur, scope, principals):
+    cur.execute("""SELECT x.principal_id FROM external_approvers x JOIN principals p ON (p.organization_id,p.id)=(x.organization_id,x.principal_id)
+        WHERE x.organization_id=%s AND x.workspace_id=%s AND x.principal_id=ANY(%s) AND x.active AND p.active""", (*scope, list(principals)))
+    return {r[0] for r in cur.fetchall()}
+
+
+def _client_names(cur, scope, principals):
+    """How client approvers are shown: name and company (no address)."""
+    cur.execute("""SELECT principal_id,display_name,company FROM external_approvers WHERE organization_id=%s AND workspace_id=%s
+        AND principal_id=ANY(%s)""", (*scope, list(principals)))
+    return {p: f'{n} ({c})' for p, n, c in cur.fetchall()}
+
+
 def _active_members(cur, scope, principals):
     cur.execute("""SELECT m.principal_id FROM workspace_memberships m JOIN principals p ON (p.organization_id,p.id)=(m.organization_id,m.principal_id)
         WHERE m.organization_id=%s AND m.workspace_id=%s AND m.principal_id=ANY(%s) AND m.active AND p.active AND m.role IN ('owner','reviewer')""",
@@ -44,7 +57,8 @@ def define_chain(connection, *, organization_id, workspace_id, identity, risk, n
         raise ChainUnavailable('Risk, name and steps required')
     try:
         parsed = rules.validate([rules.Step(int(s['position']), str(s['name']).strip(), frozenset(s['members']), int(s.get('required', 1)),
-                                            int(s.get('deadline_days', 1)), s.get('escalate_to'), bool(s.get('external', False)))
+                                            int(s.get('deadline_days', 1)), s.get('escalate_to'), s.get('external', False) is True,
+                                            s.get('share_evidence', False) is True)
                                  for s in steps])
     except (KeyError, TypeError, ValueError) as exc:
         raise ChainUnavailable(str(exc) if isinstance(exc, rules.ChainInvalid) else 'Invalid steps') from None
@@ -52,22 +66,29 @@ def define_chain(connection, *, organization_id, workspace_id, identity, risk, n
     with connection.transaction(), connection.cursor() as cur:
         owner = _actor(cur, scope, identity, ('owner',))
         people = {m for s in parsed for m in s.members} | {s.escalate_to for s in parsed if s.escalate_to}
-        missing = people - _active_members(cur, scope, people)
+        clients = _active_clients(cur, scope, people)
+        try:
+            rules.check_people(parsed, frozenset(clients))
+        except rules.ChainInvalid as exc:
+            raise ChainUnavailable(str(exc)) from None
+        missing = people - clients - _active_members(cur, scope, people)
         if missing:
-            raise ChainUnavailable('Every approver must be an active owner or reviewer of this workspace')
+            raise ChainUnavailable('Every approver must be an active owner or reviewer of this workspace, or a client approver')
         cur.execute("""UPDATE approval_chains SET retired_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s
             AND risk=%s AND retired_at IS NULL""", (*scope, risk))
         chain_id = str(uuid4())
         cur.execute('INSERT INTO approval_chains (organization_id,workspace_id,id,risk,name,created_by) VALUES (%s,%s,%s,%s,%s,%s)',
                     (*scope, chain_id, risk, name.strip(), owner))
         for s in parsed:
-            cur.execute("""INSERT INTO approval_chain_steps (organization_id,workspace_id,chain_id,name,position,required,deadline_days,escalate_to,external)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (*scope, chain_id, s.name, s.position, s.required, s.deadline_days, s.escalate_to, s.external))
+            cur.execute("""INSERT INTO approval_chain_steps (organization_id,workspace_id,chain_id,name,position,required,deadline_days,escalate_to,external,
+                share_evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (*scope, chain_id, s.name, s.position, s.required, s.deadline_days, s.escalate_to, s.external, s.share_evidence))
             cur.executemany('INSERT INTO approval_chain_members VALUES (%s,%s,%s,%s,%s)',
                             [(*scope, chain_id, s.name, m) for m in sorted(s.members)])
         audit(cur, scope, actor=owner, action='define_approval_chain', subject_type='approval_chain', subject_id=chain_id,
               risk=risk, steps=[dict(position=s.position, name=s.name, members=sorted(s.members), required=s.required,
-                                     deadline_days=s.deadline_days, escalate_to=s.escalate_to, external=s.external) for s in parsed])
+                                     deadline_days=s.deadline_days, escalate_to=s.escalate_to, external=s.external,
+                                     share_evidence=s.share_evidence) for s in parsed])
         return chain_id
 
 
@@ -87,12 +108,12 @@ def retire_chain(connection, *, organization_id, workspace_id, identity, risk, r
 
 
 def _steps(cur, scope, chain_id):
-    cur.execute("""SELECT s.position,s.name,s.required,s.deadline_days,s.escalate_to,s.external,
+    cur.execute("""SELECT s.position,s.name,s.required,s.deadline_days,s.escalate_to,s.external,s.share_evidence,
             (SELECT array_agg(m.principal_id ORDER BY m.principal_id) FROM approval_chain_members m
              WHERE (m.organization_id,m.workspace_id,m.chain_id,m.step_name)=(s.organization_id,s.workspace_id,s.chain_id,s.name))
         FROM approval_chain_steps s WHERE s.organization_id=%s AND s.workspace_id=%s AND s.chain_id=%s ORDER BY s.position,s.name""",
                 (*scope, chain_id))
-    return tuple(rules.Step(p, n, frozenset(m or ()), r, d, e, x) for p, n, r, d, e, x, m in cur.fetchall())
+    return tuple(rules.Step(p, n, frozenset(m or ()), r, d, e, x, sh) for p, n, r, d, e, x, sh, m in cur.fetchall())
 
 
 def current_chains(connection, *, organization_id, workspace_id, identity):
@@ -103,9 +124,11 @@ def current_chains(connection, *, organization_id, workspace_id, identity):
             AND retired_at IS NULL ORDER BY risk""", scope)
         out = []
         for chain_id, risk, name, by, at in cur.fetchall():
-            out.append(dict(chain_id=chain_id, risk=risk, name=name, created_by=by, created_at=at, steps=[
+            steps = _steps(cur, scope, chain_id)
+            out.append(dict(chain_id=chain_id, risk=risk, name=name, created_by=by, created_at=at,
+                            people=_client_names(cur, scope, {m for s in steps for m in s.members}), steps=[
                 dict(position=s.position, name=s.name, members=sorted(s.members), required=s.required, deadline_days=s.deadline_days,
-                     escalate_to=s.escalate_to, external=s.external) for s in _steps(cur, scope, chain_id)]))
+                     escalate_to=s.escalate_to, external=s.external, share_evidence=s.share_evidence) for s in steps]))
         return out
 
 
@@ -136,13 +159,15 @@ def _load(cur, scope, candidate_id, lock=False):
         return None
     chain_id, started, stored, submitter = row
     steps = _steps(cur, scope, chain_id)
-    cur.execute("""SELECT step_name,principal_id,approve,recorded_at,on_behalf_of FROM candidate_approval_votes
+    cur.execute("""SELECT step_name,principal_id,approve,recorded_at,on_behalf_of,via FROM candidate_approval_votes
         WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s ORDER BY recorded_at""", (*scope, candidate_id))
-    votes = tuple(rules.Vote(s, p, a, t, o) for s, p, a, t, o in cur.fetchall())
+    rows = cur.fetchall()
+    votes = tuple(rules.Vote(s, p, a, t, o) for s, p, a, t, o, _ in rows)
+    via = {p: v for _, p, *_, v in rows}
     cur.execute("""SELECT step_name,principal_id,delegate_id FROM candidate_approval_delegations
         WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s""", (*scope, candidate_id))
     delegations = {(s, p): d for s, p, d in cur.fetchall()}
-    return dict(chain_id=chain_id, started=started, stored=stored, submitter=submitter, steps=steps, votes=votes,
+    return dict(chain_id=chain_id, started=started, stored=stored, submitter=submitter, steps=steps, votes=votes, via=via,
                 delegations=delegations, state=rules.evaluate(steps, votes, started, delegations))
 
 
@@ -181,18 +206,20 @@ def progress(cur, scope, candidate_id, now: datetime | None = None, timeless: bo
         cur.execute('SELECT clock_timestamp()')
         now = cur.fetchone()[0]
     votes = {v.principal_id: v for v in loaded['votes']}
+    names = _client_names(cur, scope, {m for s in loaded['steps'] for m in s.members})
     out = []
     for s in loaded['state'].steps:
         due = _due(s, zone) if s.status == 'active' else None
         item = dict(position=s.step.position, name=s.step.name, status=s.status, required=s.step.required,
                     approvals=s.approvals, members=sorted(s.step.members), external=s.step.external,
                     delegates=dict(sorted(s.delegates.items())),
-                    votes=[dict(principal_id=v.principal_id, approve=v.approve, at=v.at, on_behalf_of=v.on_behalf_of)
+                    votes=[dict(principal_id=v.principal_id, approve=v.approve, at=v.at, on_behalf_of=v.on_behalf_of,
+                                via=loaded['via'].get(v.principal_id, 'app'))
                            for v in votes.values() if v.step == s.step.name])
         if not timeless:
             item.update(due_at=due, overdue=bool(due and now > due))
         out.append(item)
-    return dict(chain_id=loaded['chain_id'], status=loaded['state'].status, started_at=loaded['started'], steps=out)
+    return dict(chain_id=loaded['chain_id'], status=loaded['state'].status, started_at=loaded['started'], people=names, steps=out)
 
 
 def _digest(cur, scope, candidate_id, actor, step_name):
@@ -239,23 +266,28 @@ def vote(connection, *, organization_id, workspace_id, identity, candidate_id, s
         *_, digest = _digest(cur, scope, candidate_id, actor, step)
         if digest != decision_digest:
             raise ChainUnavailable('The change was edited; read it again')
-        cur.execute("""INSERT INTO candidate_approval_votes (organization_id,workspace_id,candidate_id,principal_id,step_name,approve,
-            on_behalf_of,rationale,review_digest) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    (*scope, candidate_id, actor, step, approve, rules.acting_for(loaded['state'], step, actor), rationale.strip(), digest))
-        after = _load(cur, scope, candidate_id)['state'].status
-        if after != 'in_progress':
-            cur.execute("""UPDATE candidate_chains SET status=%s,closed_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s
-                AND candidate_id=%s""", (after, *scope, candidate_id))
-        if after == 'rejected':
-            from ruleledger.persistence.human_review import _event
-            cur.execute("""UPDATE candidate_reviews SET status='rejected' WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s
-                AND status='pending' RETURNING reviewer_id""", (*scope, candidate_id))
-            row = cur.fetchone()
-            if row is not None:
-                _event(cur, scope, candidate_id, actor, row[0], 'rejected', f'Rejected at "{step}": {rationale.strip()}'[:2000], digest)
-        audit(cur, scope, actor=actor, action='approval_vote', subject_type='candidate', subject_id=candidate_id,
-              step=step, approve=approve, chain_status=after)
-        return after
+        return record_vote(cur, scope, loaded, candidate_id, actor, step, approve, rationale, digest, 'app')
+
+
+def record_vote(cur, scope, loaded, candidate_id, actor, step, approve, rationale, digest, via):
+    """Store one checked vote, close the chain when it is decided, and reject the change on any rejection."""
+    cur.execute("""INSERT INTO candidate_approval_votes (organization_id,workspace_id,candidate_id,principal_id,step_name,approve,
+        on_behalf_of,rationale,review_digest,via) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (*scope, candidate_id, actor, step, approve, rules.acting_for(loaded['state'], step, actor), rationale.strip(), digest, via))
+    after = _load(cur, scope, candidate_id)['state'].status
+    if after != 'in_progress':
+        cur.execute("""UPDATE candidate_chains SET status=%s,closed_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s
+            AND candidate_id=%s""", (after, *scope, candidate_id))
+    if after == 'rejected':
+        from ruleledger.persistence.human_review import _event
+        cur.execute("""UPDATE candidate_reviews SET status='rejected' WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s
+            AND status='pending' RETURNING reviewer_id""", (*scope, candidate_id))
+        row = cur.fetchone()
+        if row is not None:
+            _event(cur, scope, candidate_id, actor, row[0], 'rejected', f'Rejected at "{step}": {rationale.strip()}'[:2000], digest)
+    audit(cur, scope, actor=actor, action='approval_vote', subject_type='candidate', subject_id=candidate_id,
+          step=step, approve=approve, chain_status=after, via=via)
+    return after
 
 
 def delegate(connection, *, organization_id, workspace_id, identity, candidate_id, step, delegate_id, rationale):
@@ -308,7 +340,7 @@ def my_approvals(connection, *, organization_id, workspace_id, identity, now=Non
 
 
 def process_alerts(connection, organization_id, now=None):
-    """Worker: record a reminder at half the deadline and an escalation once it has passed. Idempotent."""
+    """Worker: record that a step opened, a reminder at half the deadline and an escalation once it has passed. Idempotent."""
     recorded = 0
     with connection.transaction(), connection.cursor() as cur:
         cur.execute('SELECT clock_timestamp()')
@@ -322,7 +354,7 @@ def process_alerts(connection, organization_id, now=None):
             for s in loaded['state'].active:
                 due = _due(s, zone)
                 start = utc_instant(s.active_since)
-                for kind, when in (('reminder', start + (due - start) / 2), ('escalation', due)):
+                for kind, when in (('opened', start), ('reminder', start + (due - start) / 2), ('escalation', due)):
                     if now >= when:
                         cur.execute("""INSERT INTO candidate_step_alerts (organization_id,workspace_id,candidate_id,step_name,kind,due_at)
                             VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (*scope, candidate_id, s.step.name, kind, due))

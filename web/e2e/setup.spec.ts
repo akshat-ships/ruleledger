@@ -92,7 +92,7 @@ test("approval chains: see the current chain, set one up, and remove one", async
   await page.getByRole("tab", { name: "Approval chains" }).click();
   const high = page.getByLabel("High-risk changes");
   await expect(high).toContainText("1. Team lead: 1 of priya");
-  await expect(high).toContainText("2. Client (client): 1 of ravi");
+  await expect(high).toContainText("2. Client (client): 1 of Anita Rao (Northwind)");
   const normal = page.getByLabel("Normal changes");
   await expect(normal).toContainText("No chain: the final reviewer decides alone");
   await normal.getByRole("button", { name: "Set up a chain" }).click();
@@ -104,10 +104,38 @@ test("approval chains: see the current chain, set one up, and remove one", async
   await step.getByLabel(/Deadline/).fill("2");
   await Promise.all([saved(page, "/approval-chains/normal"), normal.getByRole("button", { name: "Save as the new chain" }).click()]);
   expect((await last(page, "/approval-chains/normal"))?.body).toEqual({ name: "Normal changes chain", steps: [
-    { position: 1, name: "Manager", members: ["ravi"], required: 1, deadline_days: 2, escalate_to: null, external: false }] });
+    { position: 1, name: "Manager", members: ["ravi"], required: 1, deadline_days: 2, escalate_to: null, external: false, share_evidence: false }] });
   await expect(page.getByLabel("Normal changes")).toContainText("1. Manager: 1 of ravi · 2 working days");
   await high.getByLabel("Why remove it").fill("Client signs off by email now.");
   await Promise.all([saved(page, "/approval-chains/high/retirement"), high.getByRole("button", { name: "Remove chain" }).click()]);
   expect((await last(page, "/approval-chains/high/retirement"))?.body).toEqual({ rationale: "Client signs off by email now." });
   await expect(page.getByLabel("High-risk changes")).toContainText("No chain");
+});
+
+test("client approvers: add one, and only client steps can include them", async ({ page }) => {
+  await page.goto("/setup");
+  await page.getByRole("tab", { name: "Client approvers" }).click();
+  await expect(page.getByText("Anita Rao · Northwind")).toBeVisible();
+  const form = page.getByLabel("Add a client approver");
+  await form.getByLabel("Name").fill("Vikram Shah");
+  await form.getByLabel("Company").fill("Contoso");
+  await form.getByLabel("E-mail").fill("vikram@contoso.example");
+  await Promise.all([saved(page, "/client-approvers"), form.getByRole("button", { name: "Add client approver" }).click()]);
+  expect((await last(page, "/client-approvers"))?.body).toEqual({ display_name: "Vikram Shah", company: "Contoso", email: "vikram@contoso.example" });
+  await expect(page.getByText("Vikram Shah · Contoso")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Approval chains" }).click();
+  const high = page.getByLabel("High-risk changes");
+  await expect(high).toContainText("1 of Anita Rao (Northwind)");
+  const normal = page.getByLabel("Normal changes");
+  await normal.getByRole("button", { name: "Set up a chain" }).click();
+  const step = normal.getByLabel("Step 1");
+  await expect(step.getByRole("checkbox", { name: "Anita Rao (Northwind)" })).toHaveCount(0);  // not a client step
+  await step.getByRole("checkbox", { name: "Client step" }).check();
+  await step.getByLabel("Step name").fill("Client");
+  await step.getByRole("checkbox", { name: "Anita Rao (Northwind)" }).check();
+  await step.getByRole("checkbox", { name: /read the source passages/ }).check();
+  await Promise.all([saved(page, "/approval-chains/normal"), normal.getByRole("button", { name: "Save as the new chain" }).click()]);
+  expect((await last(page, "/approval-chains/normal"))?.body).toEqual({ name: "Normal changes chain", steps: [
+    { position: 1, name: "Client", members: ["client-1"], required: 1, deadline_days: 1, escalate_to: null, external: true, share_evidence: true }] });
 });

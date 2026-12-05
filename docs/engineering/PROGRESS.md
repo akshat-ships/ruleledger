@@ -241,3 +241,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Found while testing: `workspaces` had no row-level security, which the governance role check requires now that it reads the time zone; added. The expired-session e2e test aborted on the sign-in redirect on mobile (also on the previous commit); it now tolerates the aborted first load.
 - Not done yet: delivering reminders by Teams or email; client approvers who are not workspace members.
 - Next: M10d client approver (signed link, email-reply approval), reminder delivery, Teams bot in team scope.
+
+## 2026-12-05 — M10d client approvers and sent approval alerts (branch `m10d/client-approver`)
+
+- Client approvers without accounts (ADR-089, migration 0061): owners register people at a client; client steps can include them and can choose to share the source passages. When their step opens, they receive an e-mail with a link for that one change; the page shows the change and records approve or reject with a reason. Links are hashed, single use, expiring, revoked on reissue or removal, and never in a URL path. An owner can get a link to pass on when e-mail is not configured; that vote is marked as such.
+- Approval alerts are now sent: step opened, reminder at half time, escalation at the deadline, on each person's chosen channel, never with rule text, each once.
+- Web: public `/approve` page (no sign-in, token read from the fragment and removed from the address bar), Client approvers in Setup, client people and share-evidence in the chain editor, "Get a link" for owners on the chain, reminders open the Approvals tab. Conflict messages from the API (an edited change, a closed step) are now shown as written.
+- Found while testing: only SCIM may create principals; a client approver principal now has a reserved prefix that the database refuses for sign-ins and memberships, with one narrow insert policy for it. A development double-run of the page's effect lost the link token; the token is now read once.
+- Not done: approval by e-mail reply (forgeable sender; needs DKIM and a per-change code), Teams approval cards.

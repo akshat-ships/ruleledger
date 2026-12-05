@@ -185,3 +185,22 @@ test("an approver who is away hands their step to someone else", async ({ page }
   const handed = (await calls(page)).find((c) => c.path.endsWith("/approvals/cand-2/delegation"));
   expect(handed?.body).toEqual({ step: "Team lead", delegate_id: "meena", rationale: "On leave until Monday." });
 });
+
+test("an owner gets a link for a client approver who has no account", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review");
+  await page.getByRole("list", { name: "Assigned to you" }).getByRole("button", { name: "Rule 2" }).click();
+  const chain = page.getByRole("article", { name: "Candidate review" }).getByLabel("Approval chain");
+  await expect(chain).toContainText("Client");
+  await chain.getByRole("button", { name: "Get a link for Anita Rao (Northwind)" }).click();
+  await expect(chain.getByLabel("Approval link for Anita Rao (Northwind)")).toHaveText(/\/approve#t=L{43}$/);
+  const made = (await calls(page)).find((c) => c.path.endsWith("/approvals/cand-2/links"));
+  expect(made?.body).toEqual({ step: "Client", principal_id: "client-1" });
+});
+
+test("approval e-mails open the Approvals tab", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review?tab=approvals");
+  await expect(page.getByRole("tab", { name: "Approvals" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("list", { name: "Waiting for your approval" })).toBeVisible();
+});

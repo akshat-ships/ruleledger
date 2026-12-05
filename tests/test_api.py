@@ -255,6 +255,52 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.post(path+'/approvals/cand-1/delegation',json=body,headers=headers).json(),{'status':'delegated'})
             self.assertEqual(hand.call_args.kwargs['delegate_id'],'deputy')
 
+    def test_client_approver_routes_and_public_links(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.persistence.approval_chains import ChainUnavailable
+        from ruleledger.persistence.approval_delivery import LinkUnavailable
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        path='/v1/workspaces/admissions/governance'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        with patch('ruleledger.persistence.approval_delivery.add_client_approver',return_value='client-1') as add:
+            body={'display_name':'Anita','company':'Northwind','email':'anita@northwind.example'}
+            result=client.post(path+'/client-approvers',json=body,headers=headers)
+            self.assertEqual((result.status_code,result.json()),(201,{'principal_id':'client-1'}))
+            self.assertEqual(add.call_args.kwargs['company'],'Northwind')
+            self.assertEqual(client.post(path+'/client-approvers',json=body).status_code,401)
+        with patch('ruleledger.persistence.approval_delivery.share_link',return_value={'token':'t'*43,'expires_at':'2026-12-20T00:00:00Z'}) as share:
+            result=client.post(path+'/approvals/cand-1/links',json={'step':'Client','principal_id':'client-1'},headers=headers)
+            self.assertEqual((result.status_code,result.json()['token']),(201,'t'*43))
+            self.assertEqual(share.call_args.kwargs['candidate_id'],'cand-1')
+        token='A'*43
+        # Public: no bearer token needed; the token is only in the body.
+        with patch('ruleledger.persistence.approval_delivery.link_preview',return_value={'statement':'x','decision_digest':'b'*64}) as preview:
+            result=client.post('/v1/approval-links/preview',json={'token':token})
+            self.assertEqual((result.status_code,result.json()['statement']),(200,'x'))
+            self.assertEqual(preview.call_args.kwargs,{'organization_id':self.settings.organization_id,'token':token})
+        for bad in ({'token':'short'},{'token':token,'extra':1},{}):
+            self.assertEqual(client.post('/v1/approval-links/preview',json=bad).status_code,422)
+        with patch('ruleledger.persistence.approval_delivery.link_preview',side_effect=LinkUnavailable()):
+            result=client.post('/v1/approval-links/preview',json={'token':token})
+            self.assertEqual(result.status_code,404)
+            self.assertIn('not valid any more',result.json()['detail'])
+        decision={'token':token,'decision_digest':'b'*64,'approve':True,'rationale':'Agreed'}
+        with patch('ruleledger.persistence.approval_delivery.link_decide',return_value='approved') as decide:
+            self.assertEqual(client.post('/v1/approval-links/decision',json=decision).json(),{'chain_status':'approved'})
+            self.assertIs(decide.call_args.kwargs['approve'],True)
+            self.assertEqual(client.post('/v1/approval-links/decision',json={**decision,'approve':'yes'}).status_code,422)
+        with patch('ruleledger.persistence.approval_delivery.link_decide',side_effect=ChainUnavailable('The change was edited after you opened it.')):
+            self.assertEqual(client.post('/v1/approval-links/decision',json=decision).status_code,409)
+        with patch('ruleledger.persistence.approval_delivery.link_decide',side_effect=RuntimeError('db down')):
+            result=client.post('/v1/approval-links/decision',json=decision)
+            self.assertEqual(result.status_code,503)
+            self.assertNotIn('db down',result.text)
+
     def test_connector_admin_decisions_use_only_deployment_authority(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

@@ -352,6 +352,11 @@
       "minimum": 1.0,
       "title": "Required",
       "type": "integer"
+     },
+     "share_evidence": {
+      "default": false,
+      "title": "Share Evidence",
+      "type": "boolean"
      }
     },
     "required": [
@@ -389,6 +394,36 @@
      "known_at"
     ],
     "title": "ClaimQuery",
+    "type": "object"
+   },
+   "ClientApprover": {
+    "additionalProperties": false,
+    "properties": {
+     "company": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Company",
+      "type": "string"
+     },
+     "display_name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Display Name",
+      "type": "string"
+     },
+     "email": {
+      "maxLength": 320,
+      "minLength": 3,
+      "title": "Email",
+      "type": "string"
+     }
+    },
+    "required": [
+     "display_name",
+     "company",
+     "email"
+    ],
+    "title": "ClientApprover",
     "type": "object"
    },
    "Contact": {
@@ -627,6 +662,77 @@
      "answers"
     ],
     "title": "KnowHow",
+    "type": "object"
+   },
+   "LinkBody": {
+    "additionalProperties": false,
+    "properties": {
+     "token": {
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "token"
+    ],
+    "title": "LinkBody",
+    "type": "object"
+   },
+   "LinkDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "approve": {
+      "title": "Approve",
+      "type": "boolean"
+     },
+     "decision_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Decision Digest",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "token": {
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "token",
+     "decision_digest",
+     "approve",
+     "rationale"
+    ],
+    "title": "LinkDecision",
+    "type": "object"
+   },
+   "LinkRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "principal_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Principal Id",
+      "type": "string"
+     },
+     "step": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Step",
+      "type": "string"
+     }
+    },
+    "required": [
+     "step",
+     "principal_id"
+    ],
+    "title": "LinkRequest",
     "type": "object"
    },
    "MergeRequest": {
@@ -1164,6 +1270,78 @@
      }
     },
     "summary": "Ready"
+   }
+  },
+  "/v1/approval-links/decision": {
+   "post": {
+    "operationId": "decision_v1_approval_links_decision_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LinkDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Decision"
+   }
+  },
+  "/v1/approval-links/preview": {
+   "post": {
+    "operationId": "preview_v1_approval_links_preview_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LinkBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview"
    }
   },
   "/v1/workspaces/{workspace_id}/answers": {
@@ -2027,6 +2205,67 @@
     "summary": "Approval Delegate"
    }
   },
+  "/v1/workspaces/{workspace_id}/governance/approvals/{candidate_id}/links": {
+   "post": {
+    "operationId": "share_approval_link_v1_workspaces__workspace_id__governance_approvals__candidate_id__links_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LinkRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Share Approval Link"
+   }
+  },
   "/v1/workspaces/{workspace_id}/governance/approvals/{candidate_id}/vote": {
    "post": {
     "operationId": "approval_vote_v1_workspaces__workspace_id__governance_approvals__candidate_id__vote_post",
@@ -2540,6 +2779,159 @@
      }
     ],
     "summary": "Acknowledgements"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/client-approvers": {
+   "get": {
+    "operationId": "client_approvers_v1_workspaces__workspace_id__governance_client_approvers_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Client Approvers"
+   },
+   "post": {
+    "operationId": "add_client_approver_v1_workspaces__workspace_id__governance_client_approvers_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClientApprover"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Add Client Approver"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/client-approvers/{principal_id}/removal": {
+   "post": {
+    "operationId": "remove_client_approver_v1_workspaces__workspace_id__governance_client_approvers__principal_id__removal_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "principal_id",
+      "required": true,
+      "schema": {
+       "title": "Principal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RetireChain"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Remove Client Approver"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/connector-health": {

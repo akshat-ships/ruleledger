@@ -8,6 +8,7 @@ const calls = [];
 const polls = {};
 let role = "owner";
 const decided = new Set();
+const LINK = "L".repeat(43);
 
 const matches = {
   decision_digest: "c".repeat(64), proposed_statement: "Payments are released in the Friday run.",
@@ -50,18 +51,21 @@ const fresh = () => ({
       { principal_id: "ravi", role: "reviewer", contacts: [] }, { principal_id: "clerk", role: "employee", contacts: [] }],
   },
   chains: [{ chain_id: "ch-1", risk: "high", name: "Client sign-off", created_by: "owner", created_at: "2026-11-01T09:00:00+00:00", steps: [
-    { position: 1, name: "Team lead", members: ["priya"], required: 1, deadline_days: 1, escalate_to: "owner", external: false },
-    { position: 2, name: "Client", members: ["ravi"], required: 1, deadline_days: 2, escalate_to: null, external: true }] }],
+    { position: 1, name: "Team lead", members: ["priya"], required: 1, deadline_days: 1, escalate_to: "owner", external: false, share_evidence: false },
+    { position: 2, name: "Client", members: ["client-1"], required: 1, deadline_days: 2, escalate_to: null, external: true, share_evidence: false }],
+    people: { "client-1": "Anita Rao (Northwind)" } }],
+  clients: [{ principal_id: "client-1", display_name: "Anita Rao", company: "Northwind", email: "a***@northwind.example", added_at: "2026-11-01T09:00:00+00:00" }],
+  linkUsed: false,
   approvals: [{ candidate_id: "cand-2", step: "Team lead", acting_for: null, due_at: "2026-12-04T18:30:00+00:00", overdue: true }],
   entities: [{ id: "e1", canonical_name: "Northwind Infrastructure", aliases: ["NW Infra", "Northwind Infrastructure"] },
     { id: "e2", canonical_name: "Northwind Infra Ltd", aliases: ["Northwind Infra Ltd"] }],
 });
 let state = fresh();
 
-const chain = (lead) => ({ chain_id: "ch-1", status: "in_progress", started_at: "2026-12-03T09:00:00+00:00", steps: [
+const chain = (lead) => ({ chain_id: "ch-1", status: "in_progress", started_at: "2026-12-03T09:00:00+00:00", people: { "client-1": "Anita Rao (Northwind)" }, steps: [
   { position: 1, name: "Team lead", status: lead ? "approved" : "active", required: 1, approvals: lead ? 1 : 0, members: ["priya"], external: false, delegates: {},
     due_at: "2026-12-04T18:30:00+00:00", overdue: !lead, votes: lead ? [{ principal_id: "owner", approve: true, at: "2026-12-05T09:00:00+00:00", on_behalf_of: null }] : [] },
-  { position: 2, name: "Client", status: lead ? "active" : "waiting", required: 1, approvals: 0, members: ["ravi"], external: true, delegates: {}, votes: [] }] });
+  { position: 2, name: "Client", status: lead ? "active" : "waiting", required: 1, approvals: 0, members: ["client-1"], external: true, delegates: {}, votes: [] }] });
 
 const preview = (id) => id === "cand-3" ? matches : ({
   decision_digest: id === "cand-1" ? "a".repeat(64) : "b".repeat(64),
@@ -78,7 +82,7 @@ const preview = (id) => id === "cand-3" ? matches : ({
     : { action: "owner_decision", reason: "High-risk topic.", replaces_version_id: null, assessments: [], conflicts: [] },
   policy: id === "cand-1" ? { allowed: true, requires: "any_reviewer", risk: "normal", reasons: [] }
     : { allowed: false, requires: "topic_owner", risk: "high", reasons: ["Vendor bank details is a high-risk topic owned by priya."] },
-  ...(id === "cand-2" ? { chain: chain(false) } : {}),
+  ...(id === "cand-2" ? { chain: chain(true) } : {}),
 });
 
 const citation = (n, statement, citationLabel, title) => ({
@@ -126,8 +130,22 @@ createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   calls.push({ method: req.method, path: url.pathname + url.search, auth: req.headers.authorization ?? null, body: body ? JSON.parse(body) : null });
-  if (req.headers.authorization !== TOKEN) return send(res, 401, { detail: "Not authenticated" });
   const p = url.pathname;
+  // Client approvers: no account, no bearer token; the link token in the body is the only credential.
+  if (p === "/v1/approval-links/preview" || p === "/v1/approval-links/decision") {
+    if (req.headers.authorization) return send(res, 400, { detail: "A client link request must not carry a user token" });
+    const b = JSON.parse(body || "{}");
+    if (b.token !== LINK || state.linkUsed) return send(res, 404, { detail: "This approval link is not valid any more." });
+    if (p.endsWith("/preview")) {
+      return send(res, 200, { approver: "Anita Rao", company: "Northwind", step: "Client", due_at: "2026-12-09T12:30:00+00:00", expires_at: "2026-12-16T12:30:00+00:00",
+        statement: "Northwind invoices up to 3% over the PO are accepted.", valid_from: "2026-12-07T00:00:00+05:30", valid_to: null,
+        applicability: { client: "Northwind" }, passages: [], evidence_shared: false, decision_digest: "e".repeat(64) });
+    }
+    if (b.decision_digest !== "e".repeat(64)) return send(res, 409, { detail: "The change was edited after you opened it. Read it again before deciding." });
+    state.linkUsed = true;
+    return send(res, 200, { chain_status: b.approve ? "in_progress" : "rejected" });
+  }
+  if (req.headers.authorization !== TOKEN) return send(res, 401, { detail: "Not authenticated" });
   if (role === "expired") return send(res, 401, { detail: "Authentication required" });
   if (p === `${W}/me`) return send(res, 200, { principal_id: role === "owner" ? "owner" : "ravi", role, workspace_id: "ap" });
   if (p === `${W}/governance/pending`) return send(res, 200, { candidates: ["cand-1", "cand-2", "cand-3"].filter((c) => !decided.has(c)), questions: decided.has("q-1") ? [] : ["q-1"] });
@@ -222,6 +240,15 @@ createServer(async (req, res) => {
     return send(res, 200, { chain_id: chainRoute[2] ? null : `ch-${calls.length}` });
   }
   if (p === `${W}/governance/approvals`) return send(res, 200, { approvals: state.approvals });
+  if (p === `${W}/governance/client-approvers` && req.method === "GET") return send(res, 200, { approvers: state.clients });
+  if (p === `${W}/governance/client-approvers`) {
+    const b = JSON.parse(body);
+    state.clients.push({ principal_id: "client-2", display_name: b.display_name, company: b.company, email: `${b.email[0]}***@${b.email.split("@")[1]}`, added_at: "2026-12-05T09:00:00+00:00" });
+    return send(res, 201, { principal_id: "client-2" });
+  }
+  const removal = /\/governance\/client-approvers\/([^/]+)\/removal$/.exec(p);
+  if (removal) { state.clients = state.clients.filter((c) => c.principal_id !== removal[1]); return send(res, 200, { status: "removed" }); }
+  if (p === `${W}/governance/approvals/cand-2/links`) return send(res, 201, { token: LINK, expires_at: "2026-12-16T12:30:00+00:00" });
   const approval = /\/governance\/approvals\/([^/]+)(\/vote|\/delegation)?$/.exec(p);
   if (approval) {
     const item = state.approvals.find((a) => a.candidate_id === approval[1]);

@@ -209,6 +209,8 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
         app.include_router(governance_router(settings,verified_identity,governance_connection_factory,release_object_store=release_object_store,quarantine_object_store=quarantine_object_store))
         from ruleledger.api.knowledge import knowledge_router
         app.include_router(knowledge_router(settings,verified_identity,governance_connection_factory,quarantine_object_store=quarantine_object_store))
+        from ruleledger.api.approval_links import approval_links_router
+        app.include_router(approval_links_router(settings,governance_connection_factory))
     if settings.scim_token_sha256:
         from ruleledger.api.scim import scim_router
         from ruleledger.api.scim_database import scim_connection
