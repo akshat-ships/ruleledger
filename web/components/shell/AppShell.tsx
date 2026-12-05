@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, Sparkles, X, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { href: "/review", label: "Review", icon: ClipboardCheck, roles: ["reviewer", "owner"] },
   { href: "/sources", label: "Sources", icon: FileStack, roles: ["owner"] },
   { href: "/capture", label: "Capture", icon: BookOpen },
+  { href: "/insights", label: "Lead time", icon: Timer, roles: ["owner"] },
   { href: "/setup", label: "Setup", icon: Settings2, roles: ["owner"] },
 ];
 

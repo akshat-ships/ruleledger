@@ -301,6 +301,21 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(result.status_code,503)
             self.assertNotIn('db down',result.text)
 
+    def test_lead_time_route(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        headers={'Authorization':f'Bearer {self.token()}'}
+        with patch('ruleledger.persistence.lead_time.lead_times',return_value={'summary':{'published':0}}) as report:
+            result=client.get('/v1/workspaces/admissions/governance/lead-times?days=30',headers=headers)
+            self.assertEqual((result.status_code,report.call_args.kwargs['days']),(200,30))
+            self.assertEqual(client.get('/v1/workspaces/admissions/governance/lead-times?days=0',headers=headers).status_code,422)
+            self.assertEqual(client.get('/v1/workspaces/admissions/governance/lead-times').status_code,401)
+
     def test_connector_admin_decisions_use_only_deployment_authority(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient
