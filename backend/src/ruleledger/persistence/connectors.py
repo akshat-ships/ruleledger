@@ -80,7 +80,8 @@ def _snapshot(connection,cur,org,connection_id,workspace,issuer,observed,generat
         cur.execute('INSERT INTO source_resources VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',(org,source,source))
     cur.execute('''INSERT INTO connector_resources (organization_id,connection_id,provider_resource_id,source_id,current_revision_id,status,observed_at)
         VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,connection_id,provider_resource_id)
-        DO UPDATE SET current_revision_id=EXCLUDED.current_revision_id,status=EXCLUDED.status,observed_at=EXCLUDED.observed_at''',
+        DO UPDATE SET current_revision_id=EXCLUDED.current_revision_id,status=EXCLUDED.status,observed_at=EXCLUDED.observed_at,
+        refresh_requested_at=NULL''',
         (org,connection_id,resource.resource_id,source,resource.revision_id,resource.status,observed))
     if previous!=(resource.revision_id,resource.status):
         cur.execute('INSERT INTO connector_changes VALUES (%s,%s,%s,%s,%s,%s,%s)',
@@ -161,8 +162,10 @@ def refresh_one(connection, *, organization_id,connection_id,adapter,lease_valid
     if not row or row[5] not in ('active','degraded') or (adapter.provider,adapter.collection_id)!=row[1:3] or getattr(adapter,'identity_issuer',None) not in (None,row[3]):
         raise ConnectorRejected('Connection unavailable')
     workspace,_,_,issuer,generation,_,observed=row
+    # A thread someone just wrote in (signalled by the Teams bot) goes first; otherwise the oldest observation.
     resource=connection.execute("""SELECT provider_resource_id FROM connector_resources WHERE organization_id=%s AND connection_id=%s
-        AND status<>'deleted' AND observed_at<=%s::timestamptz-interval '5 minutes' ORDER BY observed_at,provider_resource_id LIMIT 1""",
+        AND status<>'deleted' AND (observed_at<=%s::timestamptz-interval '5 minutes' OR refresh_requested_at>observed_at)
+        ORDER BY (refresh_requested_at>observed_at) IS NOT TRUE,observed_at,provider_resource_id LIMIT 1""",
         (organization_id,connection_id,observed)).fetchone()
     if resource is None:
         return False

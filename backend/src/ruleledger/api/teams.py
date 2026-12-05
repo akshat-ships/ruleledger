@@ -1,4 +1,9 @@
-"""Teams bot endpoint (personal chat only).
+"""Teams bot endpoint: one-to-one chats, and channels of teams it is installed in.
+
+Channels (M10e): with resource-specific consent the bot sees every channel message. It keeps none of it and never
+answers there (a channel can include people who may not see a rule); a message in a connected channel only makes
+the connector fetch that thread now, through Graph, with its own access proof. Mentioning the bot in a channel gets
+a pointer to the private chat.
 
 A message becomes an answer job for the sender's linked Ruleledger identity; the worker posts the
 answer card when it is ready. Card buttons record feedback or send an uncovered question to an
@@ -25,6 +30,10 @@ from fastapi.responses import Response
 from ruleledger.domain import teams_cards
 from ruleledger.ingestion.teams_bot import BotAuthDenied
 from ruleledger.persistence import teams as teams_store
+from ruleledger.persistence import teams_channels
+from ruleledger.persistence.teams_channels import teams_issuer
+from ruleledger.persistence import approval_delivery
+from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.answer_jobs import JobUnavailable, QueueLimit, RequestConflict, record_feedback, submit
 from ruleledger.persistence.authorization import IdentityReference
 from ruleledger.persistence.human_review import escalate_question
@@ -34,8 +43,6 @@ MAX_BODY = 64_000
 log = logging.getLogger('ruleledger.teams')
 
 
-def teams_issuer(tenant_id: str) -> str:
-    return f'urn:ruleledger:teams:{UUID(tenant_id)}'
 
 
 @dataclass(frozen=True)
@@ -75,7 +82,54 @@ def teams_router(settings, binding: TeamsBinding, *, answer_connection_factory, 
         except Exception:
             log.warning('Teams reply could not be sent')  # never log content
 
+    def handle_vote(activity, identity, value):
+        candidate, step, marker, approve = value.get('candidate_id'), value.get('step'), value.get('marker'), value.get('approve')
+        rationale = value.get('rationale')
+        if not all(isinstance(v, str) and 0 < len(v) <= 200 for v in (candidate, step)) or not isinstance(marker, str) \
+                or not re.fullmatch(r'[0-9a-f]{64}', marker) or type(approve) is not bool:
+            return reply(activity, teams_cards.text_activity(teams_cards.UNAVAILABLE))
+        if not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+            return reply(activity, teams_cards.text_activity('Please give a reason, then press Approve or Reject again.'))
+        try:
+            with governance_connection_factory(settings) as conn:
+                status = approval_delivery.card_vote(conn, organization_id=org, workspace_id=workspace, identity=identity, candidate_id=candidate,
+                                                     step=step, marker=marker, approve=approve, rationale=rationale)
+        except ChainUnavailable as exc:
+            return reply(activity, teams_cards.text_activity(str(exc)[:300]))
+        except (PublicationRejected, ValueError):
+            return reply(activity, teams_cards.text_activity("I couldn't record that. Open the change in Ruleledger."))
+        if not approve:
+            done = 'Rejected. The change will not be published.'
+        elif status == 'approved':
+            done = 'Approved. Every step has now agreed; the final reviewer can publish it.'
+        else:
+            done = 'Approved. The change moves on once the other approvals are in.'
+        return reply(activity, teams_cards.text_activity(done))
+
+    def handle_channel(activity, conversation):
+        """A channel message: signal the connector if the channel is connected; answer a mention with a pointer."""
+        data = activity.get('channelData') if isinstance(activity.get('channelData'), dict) else {}
+        team = (data.get('team') or {}).get('aadGroupId') if isinstance(data.get('team'), dict) else None
+        channel = (data.get('channel') or {}).get('id') if isinstance(data.get('channel'), dict) else None
+        match = re.fullmatch(r'(19:[^;]{1,300});messageid=([0-9]{1,32})', conversation.get('id') or '')
+        if activity.get('type') != 'message' or match is None or match.group(1) != channel:
+            return
+        root = match.group(2)
+        try:
+            with governance_connection_factory(settings) as conn:
+                teams_channels.signal_channel_message(conn, organization_id=org, team_id=team, channel=channel, root_message_id=root,
+                                                      reply=activity.get('id') != root)
+        except Exception:
+            log.warning('Teams channel signal could not be recorded')  # never log content or identifiers
+        recipient = (activity.get('recipient') or {}).get('id')
+        mentioned = any(isinstance(e, dict) and e.get('type') == 'mention' and isinstance(e.get('mentioned'), dict)
+                        and e['mentioned'].get('id') == recipient for e in (activity.get('entities') or []))
+        if mentioned:
+            reply(activity, teams_cards.text_activity(teams_cards.CHANNEL_HELP))
+
     def handle_action(activity, identity, value):
+        if value.get('action') == 'approval_vote':
+            return handle_vote(activity, identity, value)
         job_id = value.get('job_id')
         if not isinstance(job_id, str) or not 0 < len(job_id) <= 200:
             return reply(activity, teams_cards.text_activity(teams_cards.UNAVAILABLE))
@@ -103,6 +157,15 @@ def teams_router(settings, binding: TeamsBinding, *, answer_connection_factory, 
         return reply(activity, teams_cards.text_activity(
             f"Sent to {reviewer}. Their answer goes to the process owner for review before it becomes a rule; you can follow it under Capture in Ruleledger."))
 
+    def remember(activity, identity, conversation):
+        """Where this person's chat with the bot is, so approval cards can reach them (their own row only)."""
+        try:
+            with answer_connection_factory(settings, identity, write=True) as conn:
+                teams_channels.remember_conversation(conn, organization_id=org, workspace_id=workspace, identity=identity, service_url=activity['serviceUrl'],
+                                                     conversation_id=conversation['id'])
+        except Exception:
+            log.info('Teams chat address not recorded')  # an unlinked person, or the store is down: answering still works
+
     @router.post('/teams/messages')
     async def messages(request: Request):
         raw = await request.body()
@@ -127,9 +190,12 @@ def teams_router(settings, binding: TeamsBinding, *, answer_connection_factory, 
         except (teams_store.TeamsRejected, ValueError, TypeError, AttributeError):
             return Response(status_code=403)
         if conversation.get('tenantId', channel_tenant) != tenant or channel_tenant not in (None, tenant) \
-                or conversation.get('conversationType') != 'personal' or not isinstance(conversation.get('id'), str) \
+                or conversation.get('conversationType') not in ('personal', 'channel') or not isinstance(conversation.get('id'), str) \
                 or not isinstance(activity.get('id'), str) or not 0 < len(activity['id']) <= 200:
-            return Response(status_code=403)  # only one-to-one chats from our tenant
+            return Response(status_code=403)  # one-to-one chats and channels from our tenant only
+        if conversation['conversationType'] == 'channel':
+            handle_channel(activity, conversation)
+            return Response(status_code=200)
         kind = activity.get('type')
         if kind == 'conversationUpdate':
             added = activity.get('membersAdded') or []
@@ -141,7 +207,8 @@ def teams_router(settings, binding: TeamsBinding, *, answer_connection_factory, 
             return Response(status_code=200)
         identity = IdentityReference(issuer, object_id)
         value = activity.get('value')
-        if isinstance(value, dict) and value.get('action') in ('feedback', 'escalate'):
+        remember(activity, identity, conversation)
+        if isinstance(value, dict) and value.get('action') in ('feedback', 'escalate', 'approval_vote'):
             handle_action(activity, identity, value)
             return Response(status_code=200)
         question = _text(activity)

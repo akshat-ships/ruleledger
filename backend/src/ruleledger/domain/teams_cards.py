@@ -119,3 +119,27 @@ def not_covered_activity(not_covered: dict, *, job_id: str, app_url: str, review
                   'valueOn': 'true', 'valueOff': 'false', 'value': 'false', 'wrap': True}]
         actions.insert(0, {'type': 'Action.Submit', 'title': 'Ask the expert', 'data': {'action': 'escalate', 'job_id': job_id}})
     return _activity(body, actions, "The approved rules don't cover this")
+
+
+def approval_activity(kind: str, *, candidate_id: str, step: str, due: str, app_url: str, marker: str, statement: str | None) -> dict:
+    """An approval waiting in the approver's chat. Buttons only when the card shows the change itself ('full' detail):
+    nobody approves from Teams what Teams did not show them. The marker ties the decision to what was shown."""
+    link = f"{app_url.rstrip('/')}/review?tab=approvals"
+    title = {'opened': 'A rule change needs your approval', 'reminder': 'Reminder: a rule change needs your approval',
+             'escalation': 'A rule change is overdue for approval'}[kind]
+    body = [{'type': 'TextBlock', 'text': title, 'weight': 'Bolder', 'wrap': True},
+            {'type': 'TextBlock', 'text': _clip(f'Step "{step}", due {due}', 300), 'isSubtle': True, 'wrap': True}]
+    actions = [{'type': 'Action.OpenUrl', 'title': 'Open in Ruleledger', 'url': link}]
+    if statement and kind != 'escalation':
+        body += [{'type': 'TextBlock', 'text': _clip(statement, 1500), 'wrap': True, 'spacing': 'Medium'},
+                 {'type': 'TextBlock', 'text': 'The sources are in Ruleledger.', 'size': 'Small', 'isSubtle': True, 'wrap': True},
+                 {'type': 'Input.Text', 'id': 'rationale', 'label': 'Your reason (kept with your decision)', 'isMultiline': True,
+                  'maxLength': 2000, 'isRequired': True, 'errorMessage': 'A reason is required'}]
+        data = {'action': 'approval_vote', 'candidate_id': candidate_id, 'step': step, 'marker': marker}
+        actions = [{'type': 'Action.Submit', 'title': 'Approve', 'style': 'positive', 'data': {**data, 'approve': True}},
+                   {'type': 'Action.Submit', 'title': 'Reject', 'style': 'destructive', 'data': {**data, 'approve': False}}, *actions]
+    return _activity(body, actions, title)
+
+
+CHANNEL_HELP = ("I don't answer in channels, so rules aren't shown to people who may not be allowed to see them. "
+                "Message me in a private chat instead. Changes agreed in this channel are picked up for review if the channel is connected.")

@@ -249,3 +249,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Web: public `/approve` page (no sign-in, token read from the fragment and removed from the address bar), Client approvers in Setup, client people and share-evidence in the chain editor, "Get a link" for owners on the chain, reminders open the Approvals tab. Conflict messages from the API (an edited change, a closed step) are now shown as written.
 - Found while testing: only SCIM may create principals; a client approver principal now has a reserved prefix that the database refuses for sign-ins and memberships, with one narrow insert policy for it. A development double-run of the page's effect lost the link token; the token is now read once.
 - Not done: approval by e-mail reply (forgeable sender; needs DKIM and a per-change code), Teams approval cards.
+
+## 2026-12-05 — M10e Teams in team scope (branch `m10e/teams-team-scope`)
+
+- Channels picked up promptly (ADR-090, migration 0062): the bot can be added to a team with resource-specific consent to read channel messages. A message in a connected channel makes the connector fetch that thread now through Graph with its usual access check; the bot keeps no message content and never answers in a channel.
+- Approval cards: approvers on Teams get requests, reminders and escalations as a card in their bot chat, with Approve / Reject and a required reason when the deployment shows rule text in Teams; a vote is refused if the change was edited after the card was sent.
+- Manifest: team scope, `ChannelMessage.Read.Group`, and the description of what the bot does with channel messages (required for consent). README updated (sections 5 and 6).
+- Not done: real-tenant run (still the main open gate for all Teams work), private/shared channels, group chats, Slack.

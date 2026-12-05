@@ -39,6 +39,7 @@ class WorkerConfig:
     app_url: str | None = None
     teams_client: object = field(default=None,repr=False)  # BotConnectorClient; Teams answers are not sent without it
     teams_answer_detail: str | None = None  # 'full' or 'link' (see domain.teams_cards)
+    teams_tenant_id: str | None = None  # with teams_client: approval cards go to approvers' bot chats
 
     def validate(self,lane):
         if lane not in LANES or not isinstance(self.organization_id,str) or not self.organization_id.strip() or not callable(self.connection_factory):
@@ -136,7 +137,11 @@ class Worker:
                 return False  # no channel configured: notifications stay in the app
             done=delivery.deliver_notifications(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
             digests=delivery.send_digests(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
-            alerts=approval_delivery.deliver_alerts(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
+            teams=None
+            if c.teams_client is not None and c.teams_tenant_id:
+                from ruleledger.persistence.teams_channels import teams_issuer
+                teams=dict(client=c.teams_client,issuer=teams_issuer(c.teams_tenant_id),detail=c.teams_answer_detail)
+            alerts=approval_delivery.deliver_alerts(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20,teams=teams)
             return bool(done['sent'] or done['suppressed'] or digests or alerts)
         raise ValueError('Unknown worker stage')
 
