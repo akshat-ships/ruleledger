@@ -426,6 +426,63 @@
     "title": "ClientApprover",
     "type": "object"
    },
+   "ConnectionRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "authorized": {
+      "title": "Authorized",
+      "type": "boolean"
+     },
+     "collection_id": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9_!.-]{1,512}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Collection Id"
+     },
+     "label": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     },
+     "link": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link"
+     },
+     "provider": {
+      "enum": [
+       "microsoft-drive",
+       "microsoft-teams-channel",
+       "microsoft-teams-transcripts",
+       "microsoft-mailbox",
+       "slack-channel"
+      ],
+      "title": "Provider",
+      "type": "string"
+     }
+    },
+    "required": [
+     "provider",
+     "label",
+     "authorized"
+    ],
+    "title": "ConnectionRequest",
+    "type": "object"
+   },
    "Contact": {
     "additionalProperties": false,
     "properties": {
@@ -2933,6 +2990,98 @@
      }
     ],
     "summary": "Remove Client Approver"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/connections": {
+   "get": {
+    "operationId": "connections_v1_workspaces__workspace_id__governance_connections_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Connections"
+   },
+   "post": {
+    "operationId": "request_connection_v1_workspaces__workspace_id__governance_connections_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConnectionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Request Connection"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/connector-health": {

@@ -316,6 +316,26 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.get('/v1/workspaces/admissions/governance/lead-times?days=0',headers=headers).status_code,422)
             self.assertEqual(client.get('/v1/workspaces/admissions/governance/lead-times').status_code,401)
 
+    def test_connection_routes_explain_a_wrong_link(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.persistence.connections import TargetInvalid
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        path='/v1/workspaces/admissions/governance/connections'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        body={'provider':'slack-channel','label':'Northwind','link':'https://acme.slack.com/archives/C1','authorized':True}
+        with patch('ruleledger.persistence.connections.request_connection',side_effect=TargetInvalid('Open the channel in Slack in a browser')):
+            result=client.post(path,json=body,headers=headers)
+        self.assertEqual((result.status_code,result.json()['detail']),(422,'Open the channel in Slack in a browser'))
+        with patch('ruleledger.persistence.connections.request_connection',return_value={'request_id':'r1','status':'awaiting_admin_validation'}) as req:
+            self.assertEqual(client.post(path,json=body,headers=headers).status_code,202)
+            self.assertEqual(req.call_args.kwargs['label'],'Northwind')
+        self.assertEqual(client.post(path,json={**body,'authorized':'yes'},headers=headers).status_code,422)
+
     def test_connector_admin_decisions_use_only_deployment_authority(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

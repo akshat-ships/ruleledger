@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import approval_chains, approval_delivery, lead_time
+from ruleledger.persistence import approval_chains, approval_delivery, connections as connection_requests, lead_time
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -56,6 +56,14 @@ class MicrosoftConnectionRequest(Body):
     collection_id: Annotated[str,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]
     authorized: StrictBool
     provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox','slack-channel']='microsoft-drive'
+
+
+class ConnectionRequest(Body):
+    provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox','slack-channel']
+    label: Annotated[str,Field(min_length=1,max_length=80)]
+    link: Annotated[str|None,Field(max_length=2000)]=None
+    collection_id: Annotated[str|None,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]=None
+    authorized: StrictBool
 
 
 class MicrosoftAdminDecision(Body):
@@ -238,6 +246,8 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             raise HTTPException(409,'Upload key conflict') from None
         except UploadLimit:
             raise HTTPException(429,'Quarantine intake limit reached') from None
+        except connection_requests.TargetInvalid as exc:
+            raise HTTPException(422,str(exc)[:200]) from None  # fixed guidance about the link, never echoing it
         except ValueError:
             raise HTTPException(422,'Invalid governance request') from None
         except Exception:
@@ -347,6 +357,14 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.get('/connector-health')
     def connector_health(workspace_id:str,identity=Depends(verified_identity)):
         return {'connections':invoke(health,workspace_id,identity)}
+
+    @router.get('/connections')
+    def connections(workspace_id:str,identity=Depends(verified_identity)):
+        return {'connections':invoke(connection_requests.list_connections,workspace_id,identity)}
+
+    @router.post('/connections',status_code=202)
+    def request_connection(workspace_id:str,body:ConnectionRequest,identity=Depends(verified_identity)):
+        return invoke(connection_requests.request_connection,workspace_id,identity,**body.model_dump())
 
     @router.get('/microsoft-onboarding')
     def microsoft_requests(workspace_id:str,identity=Depends(verified_identity)):

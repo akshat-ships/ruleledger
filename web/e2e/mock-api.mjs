@@ -54,6 +54,10 @@ const fresh = () => ({
     { position: 1, name: "Team lead", members: ["priya"], required: 1, deadline_days: 1, escalate_to: "owner", external: false, share_evidence: false },
     { position: 2, name: "Client", members: ["client-1"], required: 1, deadline_days: 2, escalate_to: null, external: true, share_evidence: false }],
     people: { "client-1": "Anita Rao (Northwind)" } }],
+  connections: [{ request_id: "req-1", provider: "microsoft-teams-channel", kind: "Teams channel", label: "AP floor", status: "degraded", requested_by: "owner",
+    requested_at: "2026-11-01T09:00:00Z", reviewed_at: "2026-11-02T09:00:00Z", sources: 42, last_sync_at: "2026-12-05T08:55:00Z", failures: 3,
+    last_error: "throttled", blocked_until: "2026-12-05T09:10:00Z" }],
+  adminQueue: [{ request_id: "req-9", collection_id: "T0RULES1!!C0APFLOOR", requested_by: "priya", requested_at: "2026-12-04T09:00:00Z", provider: "slack-channel", label: "Kestrel channel" }],
   clients: [{ principal_id: "client-1", display_name: "Anita Rao", company: "Northwind", email: "a***@northwind.example", added_at: "2026-11-01T09:00:00+00:00" }],
   linkUsed: false,
   approvals: [{ candidate_id: "cand-2", step: "Team lead", acting_for: null, due_at: "2026-12-04T18:30:00+00:00", overdue: true }],
@@ -231,6 +235,19 @@ createServer(async (req, res) => {
   const merge = /\/governance\/entities\/([^/]+)\/merge$/.exec(p);
   if (merge) { const gone = JSON.parse(body).merge_id; state.entities = state.entities.filter((e) => e.id !== gone); return send(res, 200, {}); }
   // Approval chains
+  if (p === `${W}/governance/connections` && req.method === "GET") return send(res, 200, { connections: state.connections });
+  if (p === `${W}/governance/connections`) {
+    const b = JSON.parse(body);
+    if (b.link && !b.link.startsWith("https://app.slack.com/client/") && !b.link.startsWith("https://teams.microsoft.com/l/channel/"))
+      return send(res, 422, { detail: "That is not a Teams channel link." });
+    state.connections.unshift({ request_id: `req-${calls.length}`, provider: b.provider, kind: b.provider === "slack-channel" ? "Slack channel" : "Teams channel",
+      label: b.label, status: "awaiting_admin_validation", requested_by: "owner", requested_at: "2026-12-05T09:00:00Z", reviewed_at: null, sources: 0,
+      last_sync_at: null, failures: 0, last_error: null, blocked_until: null });
+    return send(res, 202, { request_id: `req-${calls.length}`, status: "awaiting_admin_validation" });
+  }
+  if (p === `${W}/governance/microsoft-admin-reviews` && req.method === "GET") return send(res, 200, { enabled: true, requests: state.adminQueue });
+  const adminDecision = /\/governance\/microsoft-admin-reviews\/([^/]+)$/.exec(p);
+  if (adminDecision) { state.adminQueue = state.adminQueue.filter((r) => r.request_id !== adminDecision[1]); return send(res, 200, { status: "reviewed" }); }
   if (p === `${W}/governance/lead-times`) return send(res, 200, { days: Number(url.searchParams.get("days")), since: "2026-09-06T00:00:00Z",
     summary: { published: 2, lead_hours_median: 167.2, lead_hours_p90: 324, within_one_day: 0.5, segment_hours_median: { pickup: 4, step: 20, final: 2 },
       waited_longest: { step: 1, pickup: 1 }, adopted_share: 0.5 },
