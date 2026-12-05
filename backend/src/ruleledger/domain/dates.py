@@ -98,7 +98,8 @@ def _fiscal_year_start(text: str, today: date) -> EffectiveDate | None:
         else:
             start = _year(first) - 1  # FY27 names the year it ends in
         return EffectiveDate(date(start, 4, 1), 'resolved', f'start of financial year {start}-{str(start + 1)[2:]}')
-    if text in ('next financial year', 'next fy', 'new financial year', 'the new financial year', 'agle financial year'):
+    if text in ('next financial year', 'next fy', 'new financial year', 'the new financial year', 'agle financial year', 'new fy',
+                'the new fy', 'next f y', 'naya financial year', 'agle fy', 'coming fy', 'the coming financial year'):
         year = today.year if today < date(today.year, 4, 1) else today.year + 1
         return EffectiveDate(date(year, 4, 1), 'resolved', 'start of the next financial year')
     return None
@@ -116,13 +117,19 @@ def resolve(phrase: str | None, reference: datetime, zone: ZoneInfo) -> Effectiv
         return EffectiveDate(None, 'unresolved')
 
     if text in ('immediately', 'immediate effect', 'immediate', 'right away', 'now', 'today', 'aaj', 'abhi',
-                'this moment', 'effective immediately', 'with immediate effect', 'turant', 'abhi se', 'aaj se'):
+                'this moment', 'effective immediately', 'with immediate effect', 'turant', 'abhi se', 'aaj se', 'ab', 'ab se',
+                'is waqt se', 'right now'):
         return EffectiveDate(today, 'resolved', 'the day the message was sent')
     if text in ('tomorrow', 'kal', 'tmrw', 'tmr'):
         note = 'the day after the message'
         # "kal" alone means yesterday or tomorrow; only "kal se" (from kal) is unambiguous, and _clean removed "se".
         basis = 'resolved' if text != 'kal' or re.search(r'\bse\b', phrase.lower()) else 'ambiguous'
         return EffectiveDate(today + timedelta(days=1), basis, note)
+
+    if text in ('day after tomorrow', 'parso', 'parson'):
+        # Like "kal", "parso" alone can mean two days back or ahead; with "se" (from) it can only be ahead.
+        basis = 'resolved' if text == 'day after tomorrow' or re.search(r'\bse\b', phrase.lower()) else 'ambiguous'
+        return EffectiveDate(today + timedelta(days=2), basis, 'two days after the message')
 
     if m := re.fullmatch(rf'(this |coming |next |agle |is )?({_WEEKDAY})', text):
         prefix, day = (m.group(1) or '').strip(), _WEEKDAYS[m.group(2)]

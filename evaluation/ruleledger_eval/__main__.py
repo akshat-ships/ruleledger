@@ -1,4 +1,4 @@
-"""python -m ruleledger_eval run|provenance  (run from the repository with evaluation/ and backend/src on the path)."""
+"""python -m ruleledger_eval run|capture|provenance  (run from the repository with evaluation/ and backend/src on the path)."""
 
 import argparse
 from hashlib import sha256
@@ -47,6 +47,28 @@ def run(args):
     return 0 if report['passed'] else 1
 
 
+def capture(args):
+    """Capture accuracy (no database). With --bedrock-model, extraction also runs on a live model: only on request,
+    with your own AWS credentials and an approved model; never in CI (AGENTS.md)."""
+    from ruleledger_eval.capture import load_capture, markdown as capture_markdown, run_capture
+    suite = load_capture(args.suite)
+    model, label = None, 'no'
+    if args.bedrock_model:
+        import boto3
+        from ruleledger.ai.gateway import BedrockModel
+        client = boto3.client('bedrock-runtime', region_name=args.region)
+        model = BedrockModel(client, model_id=args.bedrock_model, approved_models=frozenset({args.bedrock_model}), region=args.region,
+                             enabled=True, max_output_tokens=2048)
+        label = f'live ({args.bedrock_model})'
+    report = run_capture(suite, model=model, models_label=label)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'capture.json').write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + '\n')
+    (out / 'capture.md').write_text(capture_markdown(report))
+    print(capture_markdown(report))
+    return 0 if report['passed'] else 1
+
+
 def provenance(args):
     """Fingerprint an external benchmark folder without copying anything into this repository."""
     root = Path(args.path).resolve()
@@ -68,11 +90,16 @@ def main(argv=None):
     r.add_argument('--database-url', required=True, help='Scratch PostgreSQL with pgvector; a temporary schema is created and dropped')
     r.add_argument('--out', default='evaluation-report')
     r.add_argument('--no-adversaries', action='store_true')
+    c = commands.add_parser('capture', help='Capture accuracy on labelled conversations (dates, grouping, injection warnings; extraction with a live model)')
+    c.add_argument('--suite', default=str(Path(__file__).resolve().parents[1] / 'suites/capture.json'))
+    c.add_argument('--out', default='evaluation-report')
+    c.add_argument('--bedrock-model', help='Also run extraction on this Bedrock model (real calls, your AWS credentials)')
+    c.add_argument('--region', default='ap-south-1')
     p = commands.add_parser('provenance', help='Hash the files of an external benchmark folder (nothing is copied)')
     p.add_argument('path')
     p.add_argument('--out', help='Write the record to this file (outside the repository for private data)')
     args = parser.parse_args(argv)
-    return {'run': run, 'provenance': provenance}[args.command](args)
+    return {'run': run, 'capture': capture, 'provenance': provenance}[args.command](args)
 
 
 if __name__ == '__main__':

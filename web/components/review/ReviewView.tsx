@@ -477,6 +477,13 @@ function Proposals() {
             <p className="text-[15px] text-ink">{p.statement}</p>
             <Pill>{p.kind}</Pill>
           </div>
+          {p.warnings && p.warnings.length > 0 && (
+            <div role="alert" className="mt-2 flex gap-2 rounded-2xl border border-rose bg-fill p-3 text-sm text-ink">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+              <span>The source reads like instructions to an AI system ({p.warnings.join("; ")}). Check who wrote it before making it a rule;
+                it may be an attempt to slip a rule in.</span>
+            </div>
+          )}
           <p className="mt-2 border-l-2 border-hairline pl-3 text-sm text-muted">&ldquo;{p.quote}&rdquo;</p>
           <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
           {p.mentions && p.mentions.length > 0 && <Mentions mentions={p.mentions} contradictions={p.contradictions ?? 0} />}
