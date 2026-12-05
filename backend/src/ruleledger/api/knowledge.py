@@ -259,8 +259,9 @@ def knowledge_router(settings, verified_identity, connection_factory, *, quarant
 
     @router.post('/governance/entities', status_code=201)
     def entity_create(workspace_id: str, body: EntityRequest, identity=Depends(verified_identity)):
-        return {'entity_id': invoke(entities.create_entity, workspace_id, identity, kind=body.kind, canonical_name=body.canonical_name,
-                                    aliases=tuple(body.aliases))}
+        entity_id, similar = invoke(entities.create_entity, workspace_id, identity, kind=body.kind,
+                                    canonical_name=body.canonical_name, aliases=tuple(body.aliases))
+        return {'entity_id': entity_id, 'similar': similar}
 
     @router.post('/governance/entities/{entity_id}/aliases')
     def entity_alias(workspace_id: str, entity_id: str, body: AliasRequest, identity=Depends(verified_identity)):

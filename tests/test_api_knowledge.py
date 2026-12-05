@@ -79,8 +79,8 @@ class KnowledgeApiTests(unittest.TestCase):
              'review_policy.grant_topic_owner', None, {'applicability': {'client': 'Northwind'}}),
             ('get', '/governance/setup', None, 'workspace_setup.workspace_setup', {'topics': []}, {}),
             ('get', '/governance/catalog-suggestions', None, 'schema_suggestions.catalog_suggestions', [], {'limit': 50}),
-            ('post', '/governance/entities', {'kind': 'client', 'canonical_name': 'Northwind', 'aliases': ['NW']}, 'entities.create_entity', 'e1',
-             {'aliases': ('NW',)}),
+            ('post', '/governance/entities', {'kind': 'client', 'canonical_name': 'Northwind', 'aliases': ['NW']}, 'entities.create_entity',
+             ('e1', [{'entity_id': 'e0', 'canonical_name': 'Northwind Retail', 'similarity': 0.9}]), {'aliases': ('NW',)}),
             ('post', '/governance/entities/e1/merge', {'merge_id': 'e2', 'rationale': 'Same client'}, 'entities.merge_entities', None, {'keep_id': 'e1', 'merge_id': 'e2'}),
         ]
         for method, path, body, target, result, expected in calls:

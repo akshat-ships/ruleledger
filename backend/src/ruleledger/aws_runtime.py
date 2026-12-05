@@ -1,9 +1,11 @@
 """Fail-closed ECS entry points; synthetic staging is deliberately separate."""
 
+import atexit
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 
 
@@ -21,6 +23,22 @@ def configuration(lane):
         raise RuntimeError('Invalid runtime configuration') from None
 
 
+_CA_FILES = {}
+
+
+def _ca_file(ca):
+    """One private CA file per process and certificate, reused by every role and removed at exit."""
+    path = _CA_FILES.get(ca)
+    if path is None:
+        directory = tempfile.mkdtemp(prefix='ruleledger-ca-')
+        path = os.path.join(directory, 'rds-ca.pem')
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
+            file.write(ca)
+        atexit.register(shutil.rmtree, directory, True)
+        _CA_FILES[ca] = path
+    return path
+
+
 def database_url(config, name, role):
     from psycopg.conninfo import make_conninfo
     try:
@@ -34,10 +52,8 @@ def database_url(config, name, role):
         ca = config['rds_ca_pem']
         if not isinstance(ca, str) or len(ca) > 256000 or not ca.startswith('-----BEGIN CERTIFICATE-----'):
             raise ValueError()
-        with tempfile.NamedTemporaryFile(mode='w', prefix='ruleledger-ca-', delete=False) as file:
-            file.write(ca)
         return make_conninfo(host=host, port=5432, dbname='ruleledger_staging', user=role,
-                             password=password, sslmode='verify-full', sslrootcert=file.name, connect_timeout=10)
+                             password=password, sslmode='verify-full', sslrootcert=_ca_file(ca), connect_timeout=10)
     except (KeyError, TypeError, ValueError):
         raise RuntimeError('Invalid database configuration') from None
 
