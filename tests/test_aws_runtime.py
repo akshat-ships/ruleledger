@@ -30,6 +30,13 @@ class RuntimeConfigurationTests(unittest.TestCase):
                 configuration('api')
 
 
+try:
+    import psycopg  # noqa: F401  (the offline job runs without database drivers)
+except ImportError:
+    psycopg = None
+
+
+@unittest.skipIf(psycopg is None, 'psycopg not installed')
 class DatabaseUrlTests(unittest.TestCase):
     def test_ca_written_once_privately_and_reused_by_every_role(self):
         from psycopg.conninfo import conninfo_to_dict
