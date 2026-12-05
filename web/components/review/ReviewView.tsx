@@ -3,12 +3,13 @@
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, Timer, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Approvals, ChainProgress } from "@/components/review/Approvals";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api, download } from "@/lib/client";
-import { cx, fmtDate } from "@/lib/format";
-import type { Action, CandidatePreview, Hint, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
+import { cx, fmtDate, fmtDateTime } from "@/lib/format";
+import type { Action, CandidatePreview, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
 
 const ACTION: Record<Action, string> = {
   publish: "Publish as a new rule",
@@ -43,6 +44,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
   if (!preview) return <SkeletonRows rows={3} height="h-24" />;
   const [, , from, to] = preview.candidate;
   const rec = preview.recommendation;
+  const chainOpen = !!preview.chain && preview.chain.status !== "approved";
 
   // A corroborating candidate restates a current rule: its evidence can be added to that rule instead of publishing a duplicate.
   const current = rec.action === "corroborate"
@@ -126,6 +128,14 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
         </div>
       )}
 
+      {preview.chain && <ChainProgress chain={preview.chain} />}
+      {preview.chain && preview.chain.status !== "approved" && (
+        <div role="alert" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+          <span>{preview.chain.status === "rejected" ? "The approval chain rejected this change." : "The approval chain has not finished, so you can't publish yet. You can still reject it."}</span>
+        </div>
+      )}
+
       {!preview.policy.allowed && (
         <div role="alert" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
@@ -142,11 +152,11 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
         )}
         <div className="flex flex-wrap gap-2">
           {current.length > 0 && (
-            <Button variant="primary" icon={Link2} busy={busy === "corroborate"} disabled={!rationale.trim() || !target || !preview.policy.allowed || !!busy}
+            <Button variant="primary" icon={Link2} busy={busy === "corroborate"} disabled={!rationale.trim() || !target || !preview.policy.allowed || chainOpen || !!busy}
               onClick={() => decide("corroborate")}>Confirm it matches</Button>
           )}
           <Button variant={current.length ? "outline" : "primary"} icon={CheckCircle2} busy={busy === "approve"}
-            disabled={!rationale.trim() || !preview.policy.allowed || !!busy} onClick={() => decide("approve")}>
+            disabled={!rationale.trim() || !preview.policy.allowed || chainOpen || !!busy} onClick={() => decide("approve")}>
             {current.length ? "Publish as a separate rule" : "Approve"}
           </Button>
           <Button variant="outline" icon={XCircle} busy={busy === "reject"} disabled={!rationale.trim() || !!busy} onClick={() => decide("reject")}>Reject</Button>
@@ -329,6 +339,54 @@ function Assigned() {
   );
 }
 
+const BASIS_TEXT: Record<string, string> = {
+  stated: "Date written in the message",
+  resolved: "Worked out from the message",
+  ambiguous: "Two readings are possible: check it",
+  unresolved: "No date in the message: enter one",
+};
+
+/** How the effective date was read: the words, when they were written, and how sure the reading is. */
+function EffectiveDateNote({ proposal }: { proposal: Proposal }) {
+  const basis = proposal.effective_basis ?? (proposal.effective_date_hint ? "stated" : "unresolved");
+  return (
+    <p className={`text-xs ${basis === "ambiguous" || basis === "unresolved" ? "text-rose" : "text-muted"}`}>
+      {BASIS_TEXT[basis]}
+      {proposal.effective_phrase ? <> · said &ldquo;{proposal.effective_phrase}&rdquo;</> : null}
+      {proposal.effective_reference ? <> on {fmtDateTime(proposal.effective_reference)}</> : null}
+      {proposal.effective_note ? <> · {proposal.effective_note}</> : null}
+    </p>
+  );
+}
+
+const RELATION_TEXT: Record<Mention["case_relation"], string> = {
+  supports: "Same change",
+  restates: "Mentions it",
+  contradicts: "Says something different",
+};
+
+/** The same change said elsewhere: each mention with its source, and contradictions first. */
+function Mentions({ mentions, contradictions }: { mentions: Mention[]; contradictions: number }) {
+  const ordered = [...mentions].sort((a, b) => Number(b.case_relation === "contradicts") - Number(a.case_relation === "contradicts"));
+  return (
+    <div className="mt-3 space-y-2 rounded-md bg-canvas p-3" aria-label="Also said elsewhere">
+      <p className="text-xs font-medium text-ink">
+        Also said {mentions.length === 1 ? "once more" : `${mentions.length} more times`}
+        {contradictions > 0 && <span className="text-rose"> · {contradictions === 1 ? "1 says" : `${contradictions} say`} something different</span>}
+      </p>
+      <ul className="space-y-1.5">
+        {ordered.map((m) => (
+          <li key={m.proposal_id} className="text-xs">
+            <span className={m.case_relation === "contradicts" ? "font-medium text-rose" : "text-muted"}>{RELATION_TEXT[m.case_relation]}</span>
+            <span className="text-muted"> · {m.source_id}{m.effective_reference ? ` · ${fmtDateTime(m.effective_reference)}` : ""}</span>
+            <p className="mt-0.5 border-l-2 border-hairline pl-2 text-muted">&ldquo;{m.quote}&rdquo;</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Owner: turn an extracted proposal into a candidate for an independent reviewer. */
 function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; reviewers: Reviewer[]; onDone: () => void }) {
   const [hints, setHints] = useState<Hint[] | null>(null);
@@ -336,7 +394,10 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
   const [topic, setTopic] = useState("");
   const [label, setLabel] = useState("");
   const [statement, setStatement] = useState(proposal.statement);
-  const [from, setFrom] = useState((proposal.effective_date_hint ?? new Date().toISOString()).slice(0, 10));
+  // Never default to today: an unread date stays empty, and a date with two readings must be confirmed.
+  const [from, setFrom] = useState(proposal.effective_date_hint?.slice(0, 10) ?? "");
+  const unsure = proposal.effective_basis === "ambiguous";
+  const [dateChecked, setDateChecked] = useState(!unsure);
   const [reviewer, setReviewer] = useState("");
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState("");
@@ -345,7 +406,7 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
     api<{ hints: Hint[] }>(`/governance/proposals/${encodeURIComponent(proposal.proposal_id)}/mapping-hints`).then((r) => setHints(r.hints), () => setHints([]));
   }, [proposal.proposal_id]);
   const isNew = claim === "__new";
-  const ready = statement.trim() && from && reviewer && rationale.trim() && (isNew ? topic.trim() && label.trim() : claim);
+  const ready = statement.trim() && from && dateChecked && reviewer && rationale.trim() && (isNew ? topic.trim() && label.trim() : claim);
   return (
     <div className="mt-4 space-y-3 border-t border-hairline pt-4">
       <Select label="Which rule does this set?" value={claim} onChange={setClaim} placeholder={hints === null ? "Loading…" : "Choose a rule"}
@@ -358,10 +419,17 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
       )}
       <TextArea label="The rule, as it will be published" value={statement} onChange={setStatement} required />
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Effective from" type="date" value={from} onChange={setFrom} required />
+        <TextInput label="Effective from" type="date" value={from} onChange={(v) => { setFrom(v); setDateChecked(true); }} required />
         <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
           options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
       </div>
+      <EffectiveDateNote proposal={proposal} />
+      {unsure && (
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={dateChecked} onChange={(e) => setDateChecked(e.target.checked)} />
+          I have checked the effective date
+        </label>
+      )}
       <TextArea label="Note for the reviewer" value={rationale} onChange={setRationale} rows={2} required />
       {error && <ErrorNote message={error} />}
       <Button variant="primary" busy={busy} disabled={!ready} onClick={async () => {
@@ -372,7 +440,7 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
           if (isNew) claimId = (await api<{ claim_id: string }>("/governance/catalog", { method: "POST", body: { topic: topic.trim(), label: label.trim(), applicability: {} } })).claim_id;
           await api(`/governance/proposals/${encodeURIComponent(proposal.proposal_id)}/candidate`, {
             method: "POST",
-            body: { claim_id: claimId, confirmed_statement: statement.trim(), valid_from: new Date(`${from}T00:00:00Z`).toISOString(), reviewer_id: reviewer, rationale: rationale.trim() },
+            body: { claim_id: claimId, confirmed_statement: statement.trim(), valid_from_date: from, reviewer_id: reviewer, rationale: rationale.trim() },
           });
           onDone();
         } catch (e) {
@@ -409,7 +477,8 @@ function Proposals() {
             <Pill>{p.kind}</Pill>
           </div>
           <p className="mt-2 border-l-2 border-hairline pl-3 text-sm text-muted">&ldquo;{p.quote}&rdquo;</p>
-          <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : ""}</p>
+          <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
+          {p.mentions && p.mentions.length > 0 && <Mentions mentions={p.mentions} contradictions={p.contradictions ?? 0} />}
           {open === p.proposal_id
             ? <StageForm proposal={p} reviewers={reviewers} onDone={() => { setOpen(null); load(); }} />
             : <div className="mt-3"><Button variant="rose-outline" onClick={() => setOpen(p.proposal_id)}>Make it a rule</Button></div>}
@@ -486,7 +555,7 @@ function Queue() {
   );
 }
 
-type Tab = "assigned" | "proposals" | "submissions" | "queue";
+type Tab = "assigned" | "approvals" | "proposals" | "submissions" | "queue";
 
 export function ReviewView() {
   const { me } = useMe();
@@ -499,10 +568,12 @@ export function ReviewView() {
         <PageHeader eyebrow="Review" title="Decide what becomes a rule" />
         <Tabs value={tab} onChange={setTab} tabs={[
           { value: "assigned", label: "Assigned to you" },
+          { value: "approvals", label: "Approvals" },
           ...(owner ? [{ value: "proposals" as Tab, label: "Found in sources" }, { value: "submissions" as Tab, label: "Answers and know-how" },
             { value: "queue" as Tab, label: "Deadlines" }] : []),
         ]} />
         {tab === "assigned" && <Assigned />}
+        {tab === "approvals" && <Approvals />}
         {tab === "proposals" && owner && <Proposals />}
         {tab === "submissions" && owner && <Submissions />}
         {tab === "queue" && owner && <Queue />}

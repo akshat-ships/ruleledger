@@ -39,6 +39,8 @@ their sessions in Entra.
    `RULELEDGER_SCIM_DATABASE_URL` for the dedicated SCIM database role. Give that role the grants listed in
    `ruleledger.api.scim_database` and membership of the group role the migrations create:
    `GRANT ruleledger_provisioning TO <scim role>;` (the API refuses a SCIM role without it, or with more access).
+   Upgrading an existing deployment to migration 0057 also needs `GRANT SELECT ON principal_suspensions TO <scim role>;`
+   (the API refuses a SCIM role that cannot read every table it needs).
 2. In Entra, create an enterprise app (non-gallery) → *Provisioning* → *Automatic*. Tenant URL `https://<api>/scim/v2`,
    secret token = the secret. *Test connection*.
 3. **Mappings, users:** edit the `externalId` row and set its source attribute to **`objectId`** (the default,

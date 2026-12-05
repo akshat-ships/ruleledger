@@ -12,16 +12,17 @@ from time import monotonic
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
 from ruleledger.observability import configure_logging,emit_metrics,event
-from ruleledger.persistence import answer_jobs,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,ops_metrics,teams
+from ruleledger.persistence import answer_jobs,approval_chains,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,ops_metrics,teams
 
 LOG=logging.getLogger('ruleledger.worker')
 NAMESPACE='Ruleledger'
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract','draft'),
-       'answer':('index','answer','teams'),'governance':('scan','distribute','deliver'),
-       'all':('connector','parse','discover','extract','draft','index','answer','teams','scan','distribute','deliver')}
-SCAN_INTERVAL_SECONDS=900  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
+       'answer':('index','answer','teams'),'governance':('scan','approvals','distribute','deliver'),
+       'all':('connector','parse','discover','extract','draft','index','answer','teams','scan','approvals','distribute','deliver')}
+SCAN_INTERVAL_SECONDS=900
+ALERT_INTERVAL_SECONDS=300  # approval reminders and escalations  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
 @dataclass(frozen=True,slots=True)
@@ -89,6 +90,7 @@ class Worker:
         self._failures={stage:0 for stage in self.stages}
         self._metrics={stage:{'worked':0,'idle':0,'errors':0} for stage in self.stages}
         self._last_scan=None
+        self._last_alerts=None
 
     def _step(self,stage,connection):
         c=self.config
@@ -119,6 +121,13 @@ class Worker:
             knowledge_scan.scan_organization(connection,organization_id=org)
             self._last_scan=self.clock()
             return False  # periodic work: do not keep the loop busy
+        if stage=='approvals':
+            # Approval deadlines: reminders at half time, escalations once passed. Periodic and idempotent.
+            if self._last_alerts is not None and self.clock()-self._last_alerts<ALERT_INTERVAL_SECONDS:
+                return False
+            approval_chains.process_alerts(connection,org)
+            self._last_alerts=self.clock()
+            return False
         if stage=='distribute':
             # Change fan-out (subscribers, answer recall); delivery channels are configured separately.
             return changes.fan_out(connection,org,limit=5)>0

@@ -49,10 +49,19 @@ const fresh = () => ({
     members: [{ principal_id: "owner", role: "owner", contacts: [] }, { principal_id: "priya", role: "reviewer", contacts: [{ channel: "email", address: "p***@contoso.example" }] },
       { principal_id: "ravi", role: "reviewer", contacts: [] }, { principal_id: "clerk", role: "employee", contacts: [] }],
   },
+  chains: [{ chain_id: "ch-1", risk: "high", name: "Client sign-off", created_by: "owner", created_at: "2026-11-01T09:00:00+00:00", steps: [
+    { position: 1, name: "Team lead", members: ["priya"], required: 1, deadline_days: 1, escalate_to: "owner", external: false },
+    { position: 2, name: "Client", members: ["ravi"], required: 1, deadline_days: 2, escalate_to: null, external: true }] }],
+  approvals: [{ candidate_id: "cand-2", step: "Team lead", acting_for: null, due_at: "2026-12-04T18:30:00+00:00", overdue: true }],
   entities: [{ id: "e1", canonical_name: "Northwind Infrastructure", aliases: ["NW Infra", "Northwind Infrastructure"] },
     { id: "e2", canonical_name: "Northwind Infra Ltd", aliases: ["Northwind Infra Ltd"] }],
 });
 let state = fresh();
+
+const chain = (lead) => ({ chain_id: "ch-1", status: "in_progress", started_at: "2026-12-03T09:00:00+00:00", steps: [
+  { position: 1, name: "Team lead", status: lead ? "approved" : "active", required: 1, approvals: lead ? 1 : 0, members: ["priya"], external: false, delegates: {},
+    due_at: "2026-12-04T18:30:00+00:00", overdue: !lead, votes: lead ? [{ principal_id: "owner", approve: true, at: "2026-12-05T09:00:00+00:00", on_behalf_of: null }] : [] },
+  { position: 2, name: "Client", status: lead ? "active" : "waiting", required: 1, approvals: 0, members: ["ravi"], external: true, delegates: {}, votes: [] }] });
 
 const preview = (id) => id === "cand-3" ? matches : ({
   decision_digest: id === "cand-1" ? "a".repeat(64) : "b".repeat(64),
@@ -69,6 +78,7 @@ const preview = (id) => id === "cand-3" ? matches : ({
     : { action: "owner_decision", reason: "High-risk topic.", replaces_version_id: null, assessments: [], conflicts: [] },
   policy: id === "cand-1" ? { allowed: true, requires: "any_reviewer", risk: "normal", reasons: [] }
     : { allowed: false, requires: "topic_owner", risk: "high", reasons: ["Vendor bank details is a high-risk topic owned by priya."] },
+  ...(id === "cand-2" ? { chain: chain(false) } : {}),
 });
 
 const citation = (n, statement, citationLabel, title) => ({
@@ -202,6 +212,32 @@ createServer(async (req, res) => {
   if (alias) { state.entities = state.entities.map((e) => e.id === alias[1] ? { ...e, aliases: [...e.aliases, JSON.parse(body).alias] } : e); return send(res, 200, {}); }
   const merge = /\/governance\/entities\/([^/]+)\/merge$/.exec(p);
   if (merge) { const gone = JSON.parse(body).merge_id; state.entities = state.entities.filter((e) => e.id !== gone); return send(res, 200, {}); }
+  // Approval chains
+  if (p === `${W}/governance/approval-chains`) return send(res, 200, { chains: state.chains });
+  const chainRoute = /\/governance\/approval-chains\/(normal|high)(\/retirement)?$/.exec(p);
+  if (chainRoute) {
+    const b = JSON.parse(body);
+    state.chains = state.chains.filter((c) => c.risk !== chainRoute[1]);
+    if (!chainRoute[2]) state.chains.push({ chain_id: `ch-${calls.length}`, risk: chainRoute[1], name: b.name, created_by: "owner", created_at: "2026-12-05T09:00:00+00:00", steps: b.steps });
+    return send(res, 200, { chain_id: chainRoute[2] ? null : `ch-${calls.length}` });
+  }
+  if (p === `${W}/governance/approvals`) return send(res, 200, { approvals: state.approvals });
+  const approval = /\/governance\/approvals\/([^/]+)(\/vote|\/delegation)?$/.exec(p);
+  if (approval) {
+    const item = state.approvals.find((a) => a.candidate_id === approval[1]);
+    if (!item) return send(res, 409, { detail: "Nothing is waiting for your approval on this change" });
+    const digest = "d".repeat(64);
+    if (!approval[2]) {
+      return send(res, 200, { candidate_id: item.candidate_id, step: item.step, acting_for: item.acting_for, statement: "Vendor bank changes need a call-back to the number on file.",
+        valid_from: "2026-05-01T00:00:00+00:00", valid_to: null, submitted_by: "clerk", applicability: { client: "Northwind" },
+        passages: [{ source_id: "manual:memo", revision_id: "r1", locator: "line:3", title: "AP Controller memo", citation: null, text: "Call back on the number on file before changing bank details." }],
+        chain: chain(false), decision_digest: digest });
+    }
+    const b = JSON.parse(body);
+    if (approval[2] === "/vote" && b.decision_digest !== digest) return send(res, 409, { detail: "The change was edited after you opened it. Read it again." });
+    state.approvals = state.approvals.filter((a) => a.candidate_id !== approval[1]);
+    return send(res, 200, approval[2] === "/vote" ? { status: b.approve ? "in_progress" : "rejected" } : { status: "delegated" });
+  }
   if (p === `${W}/governance/catalog-suggestions`) return send(res, 200, { suggestions: [{ parameter: "days", topic: "Payment terms", label: "standard days",
     proposals: 4, examples: ["p1", "p2", "p3"], suggested_scope: {}, existing: [] }] });
   const cand = /\/governance\/candidates\/([^/]+)(\/decision)?$/.exec(p);
@@ -215,7 +251,20 @@ createServer(async (req, res) => {
   if (p === `${W}/governance/questions/q-1`) return send(res, 200, { question: "Does the 2% tolerance apply to Contoso?", valid_at: "x", known_at: "x", context: {} });
   if (/\/governance\/questions\/q-1\/(reply|resolution)$/.test(p)) { decided.add("q-1"); return send(res, 201, { submission_id: "s-9" }); }
   if (p === `${W}/governance/proposals`) return send(res, 200, { proposals: [{ proposal_id: "prop-1", kind: "rule", statement: "Payments run on Fridays.",
-    source_id: "manual:sop", revision_id: "r1", locator: "line:12", quote: "Payments are released in the Friday run.", effective_date_hint: "2026-06-01" }] });
+    source_id: "manual:sop", revision_id: "r1", locator: "line:12", quote: "Payments are released in the Friday run.", effective_date_hint: "2026-06-01", effective_basis: "stated" },
+    { proposal_id: "prop-2", kind: "proposed_change", statement: "Northwind invoices up to 3% over the PO are accepted.",
+      source_id: "teams:northwind", revision_id: "r7", locator: "message:41@2026-12-04T10:30:00Z", quote: "From next Monday, Northwind ke liye 3% tak chalega.",
+      effective_date_hint: "2026-12-07", effective_phrase: "From next Monday", effective_basis: "ambiguous",
+      effective_note: "read as the coming Monday; \"next\" can mean the week after", effective_reference: "2026-12-04T10:30:00Z",
+      case_id: "case-7", first_mention_at: "2026-12-04T10:30:00Z", contradictions: 1, mentions: [
+        { proposal_id: "prop-3", statement: "Northwind PO tolerance is 3%.", source_id: "mail:northwind", revision_id: "r2", locator: "body:paragraph:1",
+          quote: "Confirming for NW: PO price tolerance will be 3% from Monday.", case_relation: "supports", effective_date_hint: "2026-12-07",
+          effective_phrase: "from Monday", effective_reference: "2026-12-04T11:45:00Z" },
+        { proposal_id: "prop-4", statement: "Northwind tolerance stays 2%.", source_id: "teams:ap-floor", revision_id: "r3", locator: "message:21@2026-12-05T06:00:00Z",
+          quote: "For Northwind the PO tolerance stays 2% as per the old SOP.", case_relation: "contradicts", effective_date_hint: null,
+          effective_phrase: null, effective_reference: "2026-12-05T06:00:00Z" }] }] });
+  if (p === `${W}/governance/proposals/prop-2/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-tol", label: "price tolerance", score: 0.8 }] });
+  if (p === `${W}/governance/proposals/prop-2/candidate`) return send(res, 201, { candidate_id: "cand-10" });
   if (p === `${W}/governance/proposals/prop-1/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-pay", label: "run days", score: 0.5 }] });
   if (p === `${W}/governance/catalog`) return send(res, 201, { claim_id: "claim-new" });
   if (p === `${W}/governance/proposals/prop-1/candidate`) return send(res, 201, { candidate_id: "cand-9" });
@@ -251,7 +300,7 @@ createServer(async (req, res) => {
     }
     return send(res, 200, answered(job.question));
   }
-  if (p === `${W}/governance/reviewers`) return send(res, 200, { reviewers: [{ reviewer_id: "priya", role: "reviewer" }] });
+  if (p === `${W}/governance/reviewers`) return send(res, 200, { reviewers: [{ reviewer_id: "priya", role: "reviewer" }, { reviewer_id: "meena", role: "reviewer" }] });
   if (/\/governance\/questions\/[^/]+\/escalation$/.test(p)) return send(res, 201, { status: "assigned" });
   if (p === `${W}/changes`) return send(res, 200, { changes });
   if (/^\/v1\/workspaces\/ap\/changes\/[^/]+\/acknowledgement$/.test(p)) return send(res, 200, { status: "acknowledged" });

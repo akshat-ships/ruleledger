@@ -3,10 +3,12 @@
 from hashlib import sha256
 from uuid import uuid4
 
+from ruleledger.domain import dates
 from ruleledger.domain.temporal import Interval
 from ruleledger.domain.values import InvalidTypedValue, validate_typed_value
 from ruleledger.ingestion.blocks import Block
 from ruleledger.ingestion.extraction import PROMPT_VERSION, EvidenceChanged, ExtractionRejected, ExtractionResult, extract_with_report, model_input
+from ruleledger.persistence import change_cases
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.publication import _jsonb
 
@@ -40,6 +42,26 @@ def _readable(cur,scope,source_id,revision_id,actor_id):
     return extractable(cur,scope,source_id,revision_id,_blocks(cur,scope,source_id,revision_id,actor_id))
 
 
+def _sent_context(cur,scope,source_id,revision_id):
+    """When this revision's words were written: email Date header, else when it was received; and the workspace zone."""
+    cur.execute("""SELECT w.time_zone,r.received_at,(SELECT content FROM canonical_blocks b WHERE b.organization_id=r.organization_id
+        AND b.source_id=r.source_id AND b.revision_id=r.id AND b.locator='header:date')
+        FROM workspaces w JOIN source_revisions r ON r.organization_id=w.organization_id AND r.source_id=%s AND r.id=%s
+        WHERE w.organization_id=%s AND w.id=%s""",(source_id,revision_id,*scope))
+    zone,received,header = cur.fetchone()
+    return dates.time_zone(zone),(header and dates.email_sent_at(header)) or received
+
+
+def effective(proposal,zone,revision_sent):
+    """Resolve the proposal's effective date; a chat message's own timestamp beats the revision's."""
+    reference = dates.chat_sent_at(proposal.locator) or revision_sent
+    if proposal.effective_phrase:
+        result = dates.resolve(proposal.effective_phrase,reference,zone)
+        if result.date is not None or proposal.effective_date_hint is None:
+            return result,reference
+    return dates.explicit(proposal.effective_date_hint),reference
+
+
 def extract_revision(connection, *, organization_id,workspace_id,source_id,revision_id,actor_id,model,request_active=lambda cur: True):
     """Synthetic internal flow: validate input grants, call approved model, recheck and persist."""
     if not connection.autocommit or connection.info.transaction_status.name != 'IDLE':
@@ -71,16 +93,23 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
             cur.execute("""SELECT id FROM extraction_runs WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
                 AND model_id=%s AND prompt_version=%s AND input_digest=%s""",key)
             return cur.fetchone()[0]
+        zone,revision_sent = _sent_context(cur,scope,source_id,revision_id)
         for proposal in proposals:
             # A re-run (new model, new prompt, relabelled message) does not repeat a proposal still awaiting the owner.
             cur.execute("""SELECT 1 FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
                 AND locator=%s AND quote=%s AND kind=%s AND candidate_id IS NULL""",(*scope,source_id,revision_id,proposal.locator,proposal.quote,proposal.kind))
             if cur.fetchone():
                 continue
+            when,reference = effective(proposal,zone,revision_sent)
+            proposal_id = str(uuid4())
             cur.execute("""INSERT INTO extraction_proposals (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,quote,
-                effective_date_hint,typed_value,scope_hint,parameter) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,str(uuid4()),run_id,source_id,revision_id,
-                proposal.locator,proposal.kind,proposal.statement,proposal.quote,proposal.effective_date_hint,
-                _jsonb(proposal.typed_value),_jsonb(dict(proposal.scope)),proposal.parameter))
+                effective_date_hint,typed_value,scope_hint,parameter,effective_phrase,effective_basis,effective_note,effective_reference)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,proposal_id,run_id,source_id,revision_id,
+                proposal.locator,proposal.kind,proposal.statement,proposal.quote,when.date,
+                _jsonb(proposal.typed_value),_jsonb(dict(proposal.scope)),proposal.parameter,
+                proposal.effective_phrase,when.basis,when.note,reference))
+            change_cases.attach(cur,scope,proposal_id,subject=proposal.parameter,scope_hint=dict(proposal.scope),
+                                value=proposal.typed_value,sent_at=reference)
         return run_id
 
 
@@ -104,12 +133,12 @@ def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owne
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         _membership(cur,scope,owner_id,owner=True)
-        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id,kind,typed_value FROM extraction_proposals
+        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id,kind,typed_value,case_id FROM extraction_proposals
             WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR UPDATE""",(*scope,proposal_id))
         row = cur.fetchone()
         if row is None or row[4] is not None or not evidence_accessible(cur,scope[0],owner_id,[row[:3]]):
             raise ExtractionRejected('Proposal unavailable')
-        source_id,revision_id,locator,quote,_,proposed_kind,proposed_value = row
+        source_id,revision_id,locator,quote,_,proposed_kind,proposed_value,case_id = row
         if typed_value is None and proposed_value is not None:  # the owner may confirm or override the model's value
             typed_value = validate_typed_value(proposed_value)
         kind = kind or (proposed_kind if proposed_kind in CANDIDATE_KINDS else 'rule')
@@ -123,4 +152,5 @@ def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owne
             validity.start,validity.end,owner_id,replaces_version_id,kind,_jsonb(typed_value)))
         cur.execute('INSERT INTO candidate_evidence VALUES (%s,%s,%s,%s,%s,%s)',(*scope,candidate_id,source_id,revision_id,locator))
         cur.execute('UPDATE extraction_proposals SET candidate_id=%s WHERE organization_id=%s AND workspace_id=%s AND id=%s',(candidate_id,*scope,proposal_id))
+        change_cases.close_on_staging(cur,scope,case_id,candidate_id,owner_id)
         return candidate_id

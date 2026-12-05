@@ -214,3 +214,30 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - The load drill now checks the real processes' logs: a snapshot under the worker role, no stage failures, JSON only, and no question or rule text anywhere.
 - Dependabot: majors that cannot work yet are held back; Actions grouped.
 - Open: deploying alarms (AWS runtime), tracing, screening metrics, an immediate disable command.
+
+## 2026-12-04 — M9d immediate suspension (branch `m9/suspend`, on top of `m9/observability`)
+
+- `admin suspend-person` / `lift-suspension` (migration 0057, ADR-085): one step turns off the person, every identity link and every membership; SCIM cannot re-enable a suspended person; lifting restores exactly what was active unless Entra deactivated them meanwhile. Added to the access matrix's "when access ends" table (all ten paths). Closes the gap found in M9c's runbooks.
+- The SCIM role check now also refuses a role missing a required read grant. **Upgrade note:** existing deployments run `GRANT SELECT ON principal_suspensions TO <scim role>;`.
+
+## 2026-12-05 — M10a effective dates and two bug fixes (branch `m10/core-loop`, on top of `m9/suspend`)
+
+- Bugs: entity creation returned the persistence tuple inside `entity_id` (now `entity_id` plus `similar`); the AWS runtime left a new CA file on disk per database role (now one 0600 file per process, removed at exit).
+- Effective dates (ADR-086, migration 0058): the model copies the words that say when; code resolves them against the message's sent time in the workspace's time zone, with a basis (stated, resolved, ambiguous, unresolved). Reviewers see the words and the basis; an unresolved date is no longer silently set to today, and an ambiguous one must be checked. The API takes a calendar date read as midnight in the workspace's zone (previously UTC midnight, 5:30 am in India).
+- Tests: 417 backend (date resolver with Indian and Hinglish forms, day boundaries across zones, chat and email sent times, phrase verification, database round trip); 14 review end-to-end cases on desktop and mobile.
+- Next: change cases (one change across channels), configurable approval chains with a client approver, Teams bot in team scope.
+
+## 2026-12-05 — M10b change cases (branch `m10/core-loop`)
+
+- One change, many mentions (ADR-087, migration 0059): proposals naming the same setting for the same client (aliases resolved), with the same kind of value, within 30 days, join one case as supports, restates or contradicts. The owner sees one entry per change with the other mentions and contradictions listed first; staging it brings the readable supporting mentions in as evidence and closes the case.
+- Found while testing: the triage fixture gave every rule the same parameter, which would have merged unrelated changes; fixture fixed. A pure-word rule missed "PO price tolerance" vs "price tolerance - percent of line value"; matching now requires two shared words covering half the shorter subject plus the same kind of value.
+- Tests: 424 backend (matching rules, database round trip across chat and email with an alias and a contradiction, access-revoked mention neither shown nor used as evidence); review end-to-end on desktop and mobile.
+- Next: configurable approval chains with a client approver and deadlines; Teams bot in team scope.
+
+## 2026-12-05 — M10c approval chains (branch `m10/core-loop`)
+
+- Configurable approval chains (ADR-088, migration 0060): owners define a versioned chain per risk level with ordered and parallel steps, k-of-n approvals, working-day deadlines, escalation and a client step. Votes are bound to the reviewed digest; the submitter never votes; one rejection rejects; delegation is recorded. The final reviewer cannot approve until the chain has approved. The worker records reminders and escalations; it never approves.
+- Web: an Approvals tab (evidence, chain progress, approve/reject with a reason, hand on to someone else), chain progress and a blocking note on the final review, and an Approval chains editor in Setup.
+- Found while testing: `workspaces` had no row-level security, which the governance role check requires now that it reads the time zone; added. The expired-session e2e test aborted on the sign-in redirect on mobile (also on the previous commit); it now tolerates the aborted first load.
+- Not done yet: delivering reminders by Teams or email; client approvers who are not workspace members.
+- Next: M10d client approver (signed link, email-reply approval), reminder delivery, Teams bot in team scope.

@@ -82,6 +82,7 @@ REVOCATIONS = {
     'membership_ended': ('Workspace membership ended', NONE),
     'person_deactivated': ('Person deactivated', NONE),
     'identity_unlinked': ('Identity link turned off', NONE),
+    'person_suspended': ('Person suspended by an administrator (admin suspend-person)', NONE),
 }
 REVOKED_PATHS = ('lookup', 'search', 'vector_search', 'hybrid_search', 'answer', 'teams_reply', 'change_feed', 'notifications', 'delivery', 'agent_api')
 SCIM_PATHS = ('lookup', 'search', 'vector_search', 'hybrid_search', 'change_feed', 'notifications')  # checked directly for a provisioned person
@@ -378,6 +379,9 @@ class AccessMatrixTests(ChangeFixture, unittest.TestCase):
             db.execute("UPDATE principals SET active=false WHERE organization_id='a' AND id=%s", (person,))
         elif how == 'identity_unlinked':
             db.execute("UPDATE identity_bindings SET active=false WHERE organization_id='a' AND subject=%s", (person,))
+        elif how == 'person_suspended':
+            from ruleledger.persistence.suspension import suspend_person
+            suspend_person(db, organization_id='a', principal_id=person, actor='admin', reason='Incident containment test')
 
     def test_access_ends_on_every_path_after_it_is_revoked(self):
         for how, (_, left) in REVOCATIONS.items():

@@ -1,6 +1,6 @@
 """Authenticated owner/reviewer routes; no direct publication endpoint."""
 
-from datetime import datetime
+from datetime import date, datetime, time
 from base64 import b64decode
 from binascii import Error as Base64Error
 from typing import Annotated, Literal
@@ -8,12 +8,15 @@ from types import SimpleNamespace
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 from psycopg import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
+from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
+from ruleledger.persistence import approval_chains
+from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
 from ruleledger.persistence.connector_onboarding import request_microsoft_collection,request_microsoft_drive,list_microsoft_requests,list_admin_reviews,decide_admin_review
@@ -65,9 +68,49 @@ class MicrosoftAdminDecision(Body):
 class CandidateRequest(Assignment):
     claim_id: Id
     confirmed_statement: Reason
-    valid_from: datetime
+    valid_from: datetime | None=None
+    # A calendar date is read as the start of that day in the workspace's time zone (midnight in India by default).
+    valid_from_date: date | None=None
     valid_to: datetime | None=None
     replaces_version_id: Id | None=None
+
+    @model_validator(mode='after')
+    def _one_start(self):
+        if (self.valid_from is None)==(self.valid_from_date is None):
+            raise ValueError('Give exactly one of valid_from and valid_from_date')
+        return self
+
+
+class ChainStep(Body):
+    position: Annotated[int,Field(ge=1,le=8)]
+    name: Annotated[str,Field(min_length=1,max_length=60)]
+    members: Annotated[list[Id],Field(min_length=1,max_length=20)]
+    required: Annotated[int,Field(ge=1,le=20)]=1
+    deadline_days: Annotated[int,Field(ge=1,le=30)]=1
+    escalate_to: Id | None=None
+    external: StrictBool=False
+
+
+class ChainRequest(Body):
+    name: Annotated[str,Field(min_length=1,max_length=80)]
+    steps: Annotated[list[ChainStep],Field(min_length=1,max_length=8)]
+
+
+class RetireChain(Body):
+    rationale: Reason
+
+
+class ApprovalVote(Body):
+    step: Annotated[str,Field(min_length=1,max_length=60)]
+    decision_digest: Annotated[str,Field(pattern='^[0-9a-f]{64}$')]
+    approve: StrictBool
+    rationale: Reason
+
+
+class ApprovalDelegation(Body):
+    step: Annotated[str,Field(min_length=1,max_length=60)]
+    delegate_id: Id
+    rationale: Reason
 
 
 class Decision(Body):
@@ -137,10 +180,19 @@ def _hints(conn,*,organization_id,workspace_id,identity,proposal_id):
         return mapping_hints(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,proposal_id=proposal_id)
 
 
+def start_of_day(cur,scope,day):
+    """Midnight at the start of a calendar day in the workspace's time zone."""
+    cur.execute('SELECT time_zone FROM workspaces WHERE organization_id=%s AND id=%s',scope)
+    return datetime.combine(day,time(0),tzinfo=dates.time_zone(cur.fetchone()[0]))
+
+
 def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,reviewer_id,rationale,**data):
     """Atomic mapping and independent assignment: no externally created unassigned candidate."""
     with conn.transaction(),conn.cursor() as cur:
         owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        day=data.pop('valid_from_date',None)
+        if day is not None:
+            data['valid_from']=start_of_day(cur,(organization_id,workspace_id),day)
         candidate=stage_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,proposal_id=proposal_id,owner_id=owner,**data)
         assign_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,identity=identity,candidate_id=candidate,reviewer_id=reviewer_id,rationale=rationale)
         return candidate
@@ -163,6 +215,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         try:
             with connection_factory(settings) as conn:
                 return fn(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,**kwargs)
+        except ChainUnavailable as exc:
+            # Fixed reasons and owner-defined step names only; never rule text or evidence.
+            raise HTTPException(409,str(exc)[:300]) from None
         except (PublicationRejected,ExtractionRejected):
             raise HTTPException(404,'Governance action unavailable') from None
         except IntegrityError:
@@ -175,6 +230,41 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             raise HTTPException(422,'Invalid governance request') from None
         except Exception:
             raise HTTPException(503,'Governance service unavailable') from None
+
+    @router.get('/approval-chains')
+    def chains(workspace_id:str,identity=Depends(verified_identity)):
+        return {'chains':invoke(approval_chains.current_chains,workspace_id,identity)}
+
+    @router.put('/approval-chains/{risk}')
+    def define(workspace_id:str,risk:Literal['normal','high'],body:ChainRequest,identity=Depends(verified_identity)):
+        steps=[s.model_dump() for s in body.steps]
+        return {'chain_id':invoke(approval_chains.define_chain,workspace_id,identity,risk=risk,name=body.name,steps=steps)}
+
+    @router.post('/approval-chains/{risk}/retirement')
+    def retire(workspace_id:str,risk:Literal['normal','high'],body:RetireChain,identity=Depends(verified_identity)):
+        invoke(approval_chains.retire_chain,workspace_id,identity,risk=risk,rationale=body.rationale)
+        return {'status':'retired'}
+
+    @router.get('/approvals')
+    def approvals(workspace_id:str,identity=Depends(verified_identity)):
+        return {'approvals':invoke(approval_chains.my_approvals,workspace_id,identity)}
+
+    @router.get('/approvals/{candidate_id}')
+    def approval_preview(workspace_id:str,candidate_id:str,identity=Depends(verified_identity)):
+        return invoke(approval_chains.preview_approval,workspace_id,identity,candidate_id=candidate_id)
+
+    @router.post('/approvals/{candidate_id}/vote')
+    def approval_vote(workspace_id:str,candidate_id:str,body:ApprovalVote,identity=Depends(verified_identity)):
+        return {'chain_status':invoke(approval_chains.vote,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())}
+
+    @router.post('/approvals/{candidate_id}/delegation')
+    def approval_delegate(workspace_id:str,candidate_id:str,body:ApprovalDelegation,identity=Depends(verified_identity)):
+        invoke(approval_chains.delegate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
+        return {'status':'delegated'}
+
+    @router.get('/approval-alerts')
+    def approval_alerts(workspace_id:str,identity=Depends(verified_identity)):
+        return {'alerts':invoke(approval_chains.pending_alerts,workspace_id,identity)}
 
     @router.get('/proposals')
     def proposals(workspace_id:str,identity=Depends(verified_identity)):

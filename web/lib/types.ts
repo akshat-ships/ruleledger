@@ -119,6 +119,7 @@ export interface CandidatePreview {
     conflicts: { kind: string; version_id: string; reason: string; authoritative: string }[];
   };
   policy: { allowed: boolean; requires: string; risk: string; reasons: string[] };
+  chain?: ChainProgress | null;
 }
 
 export interface QuestionPreview {
@@ -136,6 +137,29 @@ export interface Proposal {
   locator: string;
   quote: string;
   effective_date_hint: string | null;
+  /** The words that said when, e.g. "from Monday"; resolved to effective_date_hint against the sent time. */
+  effective_phrase?: string | null;
+  effective_basis?: "stated" | "resolved" | "ambiguous" | "unresolved";
+  effective_note?: string | null;
+  effective_reference?: string | null;
+  /** Change case: the same change said elsewhere, grouped under this proposal. */
+  case_id?: string | null;
+  first_mention_at?: string | null;
+  mentions?: Mention[];
+  contradictions?: number;
+}
+
+export interface Mention {
+  proposal_id: string;
+  statement: string;
+  source_id: string;
+  revision_id: string;
+  locator: string;
+  quote: string;
+  case_relation: "supports" | "restates" | "contradicts";
+  effective_date_hint: string | null;
+  effective_phrase: string | null;
+  effective_reference: string | null;
 }
 
 export interface Hint {
@@ -285,4 +309,67 @@ export interface Suggestion {
   examples: string[];
   suggested_scope: Record<string, string>;
   existing: { claim_id: string; scope: Record<string, string> }[];
+}
+
+/** Approval chains (who must agree before the final reviewer publishes). */
+export interface ChainStepProgress {
+  position: number;
+  name: string;
+  status: "waiting" | "active" | "approved" | "rejected";
+  required: number;
+  approvals: number;
+  members: string[];
+  external: boolean;
+  delegates: Record<string, string>;
+  due_at?: string | null;
+  overdue?: boolean;
+  votes: { principal_id: string; approve: boolean; at: string; on_behalf_of: string | null }[];
+}
+
+export interface ChainProgress {
+  chain_id: string;
+  status: "in_progress" | "approved" | "rejected";
+  started_at: string;
+  steps: ChainStepProgress[];
+}
+
+export interface ApprovalItem {
+  candidate_id: string;
+  step: string;
+  acting_for: string | null;
+  due_at: string | null;
+  overdue: boolean;
+}
+
+export interface ApprovalPreview {
+  candidate_id: string;
+  step: string;
+  acting_for: string | null;
+  statement: string;
+  valid_from: string;
+  valid_to: string | null;
+  submitted_by: string;
+  applicability: Record<string, string>;
+  passages: CandidatePreview["passages"];
+  chain: ChainProgress;
+  decision_digest: string;
+}
+
+export interface ChainStepDefinition {
+  position: number;
+  name: string;
+  members: string[];
+  required: number;
+  deadline_days: number;
+  escalate_to: string | null;
+  external: boolean;
+}
+
+export interface ChainDefinition {
+  chain_id: string;
+  risk: "normal" | "high";
+  name: string;
+  created_by: string;
+  created_at: string;
+  steps: ChainStepDefinition[];
 }

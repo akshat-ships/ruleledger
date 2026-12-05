@@ -1238,7 +1238,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM revision_access_grants WHERE source_id='new-policy'").fetchone()[0],0)
 
     def test_ingestion_extraction_and_independent_review(self):
-        from datetime import UTC, datetime
+        from datetime import UTC, date, datetime
         from ruleledger.ingestion.intake import process_one
         from ruleledger.ingestion.proposals import extract_revision, stage_candidate
         from ruleledger.ingestion.extraction import ExtractionRejected
@@ -1250,6 +1250,7 @@ class PublicationTests(unittest.TestCase):
         process_one(self.db,'a')
         model = FixtureModel([dict(kind='rule',statement='Deadline is November 30.',locator='line:3',
                                   quote='Deadline is November 30.',effective_date_hint=None,parameter='application deadline',
+                                  effective_phrase='November 30',
                                   typed_value={'type':'date','text':'November 30'},scope={'Programme':'MBA'}),
                               dict(kind='rule',statement='Invented',locator='line:3',quote='Not in the source',effective_date_hint=None)])
         args = dict(organization_id='a',workspace_id='admissions',source_id='new-policy',revision_id='rev-1',actor_id='owner',model=model)
@@ -1261,11 +1262,21 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(extract_revision(self.db,**args),run)
         self.assertEqual(model.calls,1)
         proposal = self.db.execute('SELECT id,effective_date_hint FROM extraction_proposals').fetchone()
-        self.assertIsNone(proposal[1])
+        from ruleledger.domain.dates import resolve, time_zone
+        received = self.db.execute("SELECT received_at FROM source_revisions WHERE source_id='new-policy'").fetchone()[0]
+        expected = resolve('November 30', received, time_zone('Asia/Kolkata'))
+        self.assertEqual(self.db.execute('SELECT effective_date_hint,effective_phrase,effective_basis,effective_reference FROM extraction_proposals').fetchone(),
+                         (expected.date,'November 30','resolved',received))  # nearest November 30 to when the document arrived
         self.assertEqual(self.db.execute('SELECT typed_value,scope_hint,parameter FROM extraction_proposals').fetchone(),
                          ({'type':'date','text':'November 30'},{'programme':'MBA'},'application deadline'))
         self.assertEqual(self.db.execute('SELECT rejected_items FROM extraction_runs').fetchone(),(1,))  # invented quote dropped
         self.assertEqual(self.db.execute('SELECT count(*) FROM publications').fetchone()[0],0)
+        from ruleledger.api.governance import start_of_day
+        with self.db.cursor() as cur:
+            self.assertEqual(start_of_day(cur,('a','admissions'),date(2026,12,7)),datetime(2026,12,6,18,30,tzinfo=UTC))  # midnight in India
+            self.db.execute("UPDATE workspaces SET time_zone='Europe/London' WHERE organization_id='a' AND id='admissions'")
+            self.assertEqual(start_of_day(cur,('a','admissions'),date(2026,12,7)),datetime(2026,12,7,0,0,tzinfo=UTC))
+            self.db.execute("UPDATE workspaces SET time_zone='Asia/Kolkata' WHERE organization_id='a' AND id='admissions'")
         claim_id = register_catalog_claim(self.db,organization_id='a',workspace_id='admissions',owner_id='owner',
             topic='Admissions',label='Deadline',applicability={})
         candidate = stage_candidate(self.db,organization_id='a',workspace_id='admissions',proposal_id=proposal[0],

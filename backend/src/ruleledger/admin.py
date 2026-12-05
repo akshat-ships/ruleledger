@@ -11,6 +11,8 @@
     python -m ruleledger.admin set-retention --by owner-a --answer-days 365 --notification-days 365 --rejected-upload-days 30
     python -m ruleledger.admin apply-retention         # daily, from the deployment scheduler
     python -m ruleledger.admin ops-status              # queue depths, failures, backlog, spend
+    python -m ruleledger.admin suspend-person --principal <id> --by admin-id --reason "..." [--reference INC-1]
+    python -m ruleledger.admin lift-suspension --principal <id> --by admin-id --reason "..."
     python -m ruleledger.admin export-audit --since 2026-01-01 --until 2027-01-01 --out audit.jsonl
     python -m ruleledger.admin verify-audit audit.jsonl
 
@@ -121,6 +123,15 @@ def main(argv=None):
         retention.add_argument('--' + name, type=int, required=True, help=f'{low}-{high}')
     commands.add_parser('apply-retention')
     commands.add_parser('ops-status', help='Queue depths, failures, index backlog and model spend (counts only)')
+    cmd = commands.add_parser('suspend-person', help='cut one person off everywhere at once; Entra sync cannot undo it')
+    cmd.add_argument('--principal', required=True)
+    cmd.add_argument('--by', required=True)
+    cmd.add_argument('--reason', required=True)
+    cmd.add_argument('--reference')
+    cmd = commands.add_parser('lift-suspension', help='restore what was active before the suspension')
+    cmd.add_argument('--principal', required=True)
+    cmd.add_argument('--by', required=True)
+    cmd.add_argument('--reason', required=True)
     export = commands.add_parser('export-audit')
     export.add_argument('--since', required=True, help='YYYY-MM-DD (UTC)')
     export.add_argument('--until', required=True, help='YYYY-MM-DD (UTC), exclusive')
@@ -143,6 +154,21 @@ def main(argv=None):
     import psycopg
     try:
         with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+            if args.command in ('suspend-person', 'lift-suspension'):
+                from ruleledger.persistence import suspension
+                try:
+                    if args.command == 'suspend-person':
+                        result = suspension.suspend_person(conn, organization_id=org, principal_id=args.principal, actor=args.by,
+                                                           reason=args.reason, reference=args.reference)
+                        print(f"Suspended: {result['bindings']} identity links and {result['memberships']} memberships turned off.")
+                    else:
+                        result = suspension.lift_suspension(conn, organization_id=org, principal_id=args.principal, actor=args.by, reason=args.reason)
+                        print('Lifted; previous access restored.' if result['restored'] else
+                              'Lifted, but Entra has deactivated this person, so they stay inactive.')
+                except suspension.SuspensionRejected as exc:
+                    print(str(exc), file=sys.stderr)
+                    return 1
+                return 0
             if args.command == 'ops-status':
                 import json
                 from ruleledger.persistence.ops_metrics import snapshot

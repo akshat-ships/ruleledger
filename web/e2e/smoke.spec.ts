@@ -69,7 +69,7 @@ test("an expired session sends you to sign in and back; the account menu signs o
   }
   await page.request.get("http://127.0.0.1:4010/__role?role=expired");
   try {
-    await page.goto("/changes");
+    await page.goto("/changes").catch(() => undefined);  // the sign-in redirect can abort the first load
     await page.waitForURL(/\/api\/auth\/signin\?callbackUrl=%2Fchanges/);
   } finally {
     await page.request.get("http://127.0.0.1:4010/__role?role=owner");

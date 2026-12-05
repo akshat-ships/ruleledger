@@ -65,3 +65,30 @@ class TypedExtractionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EffectivePhraseTests(unittest.TestCase):
+    CHAT = Block(0, 'turn', 'message:41@2026-12-04T10:30:00Z', 'Ravi: From Monday, Northwind ke liye 3% tak chalega.')
+    ROW = dict(kind='proposed_change', statement='Northwind price tolerance becomes 3%.', locator='message:41@2026-12-04T10:30:00Z',
+               quote='Northwind ke liye 3% tak chalega', effective_date_hint=None)
+
+    def test_phrase_is_kept_only_when_it_is_in_the_message(self):
+        kept = extract_with_report(Model([dict(self.ROW, effective_phrase='from monday')]), (self.CHAT,)).proposals[0]
+        self.assertEqual(kept.effective_phrase, 'from monday')
+        for invented in ('from next week', '', 7, 'x' * 201):
+            with self.subTest(phrase=invented):
+                dropped = extract_with_report(Model([dict(self.ROW, effective_phrase=invented)]), (self.CHAT,)).proposals[0]
+                self.assertIsNone(dropped.effective_phrase)
+
+    def test_resolution_uses_the_message_time_and_zone(self):
+        from datetime import date, datetime, timezone
+        from ruleledger.domain.dates import time_zone
+        from ruleledger.ingestion.proposals import effective
+        proposal = extract_with_report(Model([dict(self.ROW, effective_phrase='From Monday')]), (self.CHAT,)).proposals[0]
+        when, reference = effective(proposal, time_zone('Asia/Kolkata'), datetime(2026, 12, 20, tzinfo=timezone.utc))
+        self.assertEqual((when.date, when.basis), (date(2026, 12, 7), 'resolved'))
+        self.assertEqual(reference, datetime(2026, 12, 4, 10, 30, tzinfo=timezone.utc))  # the chat message, not the revision
+        stated = extract_with_report(Model([dict(self.ROW, effective_date_hint='2027-01-01', effective_phrase='soon')]), (self.CHAT,)).proposals[0]
+        self.assertEqual(stated.effective_phrase, None)  # "soon" is not in the message
+        when, _ = effective(stated, time_zone('Asia/Kolkata'), datetime(2026, 12, 20, tzinfo=timezone.utc))
+        self.assertEqual((when.date, when.basis), (date(2027, 1, 1), 'stated'))

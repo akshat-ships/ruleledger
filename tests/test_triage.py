@@ -95,11 +95,11 @@ class FakeModel:
             return ModelReply(json.dumps(labels), 10, 10)
         rows = []
         for block in json.loads(document):
-            for needle in ('2% of line value', 'call-back to the number'):
+            for needle, parameter in (('2% of line value', 'price tolerance'), ('call-back to the number', 'bank detail change call-back')):
                 if needle in block['content']:
                     quote = block['content'].split(': ', 1)[-1]
                     rows.append(dict(kind='rule', statement=quote, locator=block['locator'], quote=quote,
-                                     effective_date_hint=None, parameter='fixture', scope={}))
+                                     effective_date_hint=None, parameter=parameter, scope={}))
         return ModelReply(json.dumps(rows), 10, 10)
 
 
