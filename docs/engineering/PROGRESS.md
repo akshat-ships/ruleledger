@@ -256,3 +256,15 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Approval cards: approvers on Teams get requests, reminders and escalations as a card in their bot chat, with Approve / Reject and a required reason when the deployment shows rule text in Teams; a vote is refused if the change was edited after the card was sent.
 - Manifest: team scope, `ChannelMessage.Read.Group`, and the description of what the bot does with channel messages (required for consent). README updated (sections 5 and 6).
 - Not done: real-tenant run (still the main open gate for all Teams work), private/shared channels, group chats, Slack.
+
+## 2026-12-05 — M11 capture accuracy suite and instruction warnings (branch `m11/accuracy`)
+
+- Capture suite (ADR-091): 302 hand-labelled messages, fictional AP shared-services team, English and Hinglish, four clients; `python -m ruleledger_eval capture`, gated in CI. Labelling rules in the suite.
+- First-run results, recorded before any fix (batch 1 was written alongside the fixes and is not a fair test):
+  - Batch 1 (130): dates 3 misses ("ab se", "parso se", "new FY"); grouping precision 0.75 (price/quantity tolerance and two different thresholds merged).
+  - Batch 2 (68, held out): dates 100%; grouping precision 0.83, recall 0.96; relations 0.91; injection recall 0.89, false alarms 1.1%. Some errors were inconsistent labels.
+  - Batch 3 (53, held out): dates 100%; grouping precision 0.92, recall 0.96; relations 0.93; injection 100% / 0%. Two of the three merges were labelling inconsistencies.
+  - Batch 4 (51, hard negatives and a few mentions, held out): one merge, which was a label inconsistency.
+- After general fixes and consistent labels (302): dates 100%, no confident wrong date; grouping precision 1.00, recall 0.985; relations 0.978; injection warnings 100% of attacks, 0 false alarms. These final numbers are on data we tuned against; quote the first-run ones.
+- Instruction warnings on proposals (migration 0063): the owner sees why a source looks like instructions to an AI; nothing is dropped.
+- Known gaps: 30-day case window (one pair split); extraction accuracy unmeasured until a live model run (`--bedrock-model`); the suite is ours, a real team's held-out set is needed.

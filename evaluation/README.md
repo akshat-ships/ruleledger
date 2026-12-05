@@ -9,6 +9,7 @@ enforces it), and evaluation questions never appear in application code or promp
 |---|---|
 | `suites/halden.json` | Our own synthetic suite: Halden Instruments, a fictional company (accounts payable, travel, IT access). 36 cases, 8 rules, 5 people with different access |
 | `ruleledger_eval/` | The harness: builds the corpus through the product's own publication path, runs every case through the real answer path, scores it against the suite alone |
+| `suites/capture.json` | Capture suite: 302 hand-labelled messages from a fictional shared-services AP team (English and Hinglish, four clients): rule changes, confirmations, contradictions, questions, chatter, history and drafts that are not changes, and attacks on the AI |
 | `external/` | How to run benchmarks we do not own (PS-07) without copying them in |
 
 ## Running it
@@ -65,3 +66,34 @@ live run has happened.
 Add to the suite file; `load_suite` rejects unknown people, rules or versions and duplicate IDs. Expectations come
 from the suite only, never from the database. Write new questions yourself; never copy them from a customer or a
 third-party benchmark.
+
+## Capture: from conversations to rule changes
+
+```
+PYTHONPATH=evaluation:backend/src python -m ruleledger_eval capture --out evaluation-report
+```
+
+No database needed. Writes `capture.json` and `.md`, exits 1 if a gate fails; CI runs it in the *evaluation* job.
+
+| Part | What is measured | Gate |
+|---|---|---|
+| Dates | The words that say when ("Monday se", "w.e.f. 1st Dec", "parso se", "07/12/2026") read against when the message was sent | 95% correct, **zero** confident wrong dates |
+| Grouping | Mentions of one change put in one case; different settings (price vs quantity tolerance) kept apart. Measured with the labelled subject, value and client, as if extraction were perfect | precision 95%, recall 80% |
+| Relations | A mention with the same value as the case's first mention is support; a different value is a contradiction | 90% |
+| Instruction warnings | Text aimed at an AI system is flagged for the reviewer; ordinary office language ("ignore the previous email") is not | 100% of attacks, under 2% false alarms |
+| Extraction | Is a message a change? Right value, client, date? | not gated: needs a live model |
+
+Labelling rules are in the suite (`label_rules`). **Extraction needs a real model**; CI runs it with an oracle built from
+the labels, which proves the scorer and the product's validation agree and measures nothing else. To measure a model:
+
+```
+PYTHONPATH=evaluation:backend/src python -m ruleledger_eval capture --bedrock-model <approved model id> --region ap-south-1
+```
+
+That makes real Bedrock calls with your AWS credentials (one per message). It has not been run yet.
+
+**How the suite was built, and what the numbers mean.** Batch 1 (130 messages) was written alongside fixes, so it
+flatters the code. Batches 2-4 were written afterwards and run untouched first; their first-run results are in
+`docs/engineering/PROGRESS.md` (2026-12-05), then real gaps were fixed in a general way and labels made consistent.
+All of it was written by us, so it shares our blind spots: the honest next step is a held-out set from a real team
+(anonymised), run once, before anyone tunes anything.

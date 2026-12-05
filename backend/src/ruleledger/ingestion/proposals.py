@@ -3,6 +3,7 @@
 from hashlib import sha256
 from uuid import uuid4
 
+from ruleledger.domain.instructions import instruction_like
 from ruleledger.domain import dates
 from ruleledger.domain.temporal import Interval
 from ruleledger.domain.values import InvalidTypedValue, validate_typed_value
@@ -94,6 +95,7 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
                 AND model_id=%s AND prompt_version=%s AND input_digest=%s""",key)
             return cur.fetchone()[0]
         zone,revision_sent = _sent_context(cur,scope,source_id,revision_id)
+        passages = {b.locator: b.content for b in blocks}
         for proposal in proposals:
             # A re-run (new model, new prompt, relabelled message) does not repeat a proposal still awaiting the owner.
             cur.execute("""SELECT 1 FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
@@ -102,12 +104,13 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
                 continue
             when,reference = effective(proposal,zone,revision_sent)
             proposal_id = str(uuid4())
+            warnings = list(instruction_like(passages.get(proposal.locator)))
             cur.execute("""INSERT INTO extraction_proposals (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,quote,
-                effective_date_hint,typed_value,scope_hint,parameter,effective_phrase,effective_basis,effective_note,effective_reference)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,proposal_id,run_id,source_id,revision_id,
+                effective_date_hint,typed_value,scope_hint,parameter,effective_phrase,effective_basis,effective_note,effective_reference,warnings)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,proposal_id,run_id,source_id,revision_id,
                 proposal.locator,proposal.kind,proposal.statement,proposal.quote,when.date,
                 _jsonb(proposal.typed_value),_jsonb(dict(proposal.scope)),proposal.parameter,
-                proposal.effective_phrase,when.basis,when.note,reference))
+                proposal.effective_phrase,when.basis,when.note,reference,warnings))
             change_cases.attach(cur,scope,proposal_id,subject=proposal.parameter,scope_hint=dict(proposal.scope),
                                 value=proposal.typed_value,sent_at=reference)
         return run_id

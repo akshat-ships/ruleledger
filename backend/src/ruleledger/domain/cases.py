@@ -23,8 +23,12 @@ WINDOW = timedelta(days=30)
 MATCH = 0.5
 _STOP = frozenset({'a', 'an', 'the', 'of', 'for', 'on', 'in', 'to', 'and', 'or', 'per', 'by', 'with', 'is', 'are', 'be',
                    'value', 'rule', 'policy', 'ke', 'liye', 'ka', 'ki', 'se'})
-_SYNONYMS = {'po': 'purchase order', 'grn': 'goods receipt', 'pct': 'percent', '%': 'percent', 'tol': 'tolerance',
-             'qty': 'quantity', 'amt': 'amount', 'inv': 'invoice', 'invoices': 'invoice', 'approvals': 'approval'}
+_SYNONYMS = {'po': 'purchase order', 'grn': 'goods receipt', 'pct': 'percent', '%': 'percent', 'tol': 'tolerance', 'cap': 'limit',
+             'qty': 'quantity', 'amt': 'amount', 'inv': 'invoice', 'invoices': 'invoice', 'approvals': 'approval',
+             'mandatory': 'required', 'requires': 'required', 'require': 'required', 'needed': 'required', 'compulsory': 'required',
+             'turnaround': 'sla', 'tat': 'sla', 'days': 'day', 'applies': 'apply', 'applicable': 'apply', 'applied': 'apply'}
+# Words that appear in many different settings; two subjects sharing only these are not the same setting.
+_GENERIC = frozenset({'required', 'allowed', 'invoice', 'percent', 'day', 'working', 'amount', 'number', 'inr', 'rupee', 'client', 'vendor'})
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,27 +39,53 @@ class Mention:
     sent_at: datetime
 
 
-def subject_words(subject: str | None) -> frozenset[str]:
+def _words(subject: str | None, ignore: frozenset[str] = frozenset()) -> list[str]:
+    """Content words in order: synonyms expanded, plurals folded, stop words and `ignore` (scope names) removed."""
     if not subject:
-        return frozenset()
+        return []
     text = subject.lower().replace('%', ' percent ')
+    text = re.sub(r'\bsign[- ]?off\b', 'approval', text)
     words = []
-    for word in re.findall(r'[a-z0-9]+', text):
+    for word in re.findall(r'[a-z0-9]{2,}', text):
         for part in _SYNONYMS.get(word, word).split():
             if len(part) > 3 and part.endswith('s') and not part.endswith('ss'):
                 part = part[:-1]
-            if part not in _STOP:
+            if part not in _STOP and part not in ignore and part not in words:
                 words.append(part)
-    return frozenset(words)
+    return words
 
 
-def same_subject(a: str | None, b: str | None) -> bool:
-    wa, wb = subject_words(a), subject_words(b)
+def subject_words(subject: str | None, ignore: frozenset[str] = frozenset()) -> frozenset[str]:
+    return frozenset(_words(subject, ignore))
+
+
+def _head(subject: str | None, ignore: frozenset[str]) -> list[str]:
+    """The name of the setting itself: the words before " - " (the extraction prompt's "price tolerance - percent of line value")."""
+    return _words(subject.split(' - ', 1)[0] if subject else subject, ignore)
+
+
+def same_subject(a: str | None, b: str | None, ignore: frozenset[str] = frozenset()) -> bool:
+    """The same setting named twice. Words of the scope (a client's name) are ignored. Not the same when
+    - each name leads with a qualifier the other never mentions ("price tolerance" / "quantity tolerance");
+    - each name's setting ends in a word the other never mentions ("petty cash signature threshold" / "petty cash claim limit");
+    - they share only words common to many settings ("required", "invoice", "percent", "amount"), unless one name's
+      specific words are all in the other ("IRN required" / "Kestrel IRN mandatory on invoices").
+    Otherwise two or more shared words covering at least half of the shorter name."""
+    la, lb = _words(a, ignore), _words(b, ignore)
+    wa, wb = frozenset(la), frozenset(lb)
     if not wa or not wb:
         return False
     if wa == wb:
         return True
-    shared = len(wa & wb)  # two or more shared words, covering at least half of the shorter subject
+    if la[0] != lb[0] and la[0] not in wb and lb[0] not in wa:
+        return False
+    ha, hb = _head(a, ignore), _head(b, ignore)
+    if ha and hb and ha[-1] != hb[-1] and ha[-1] not in wb and hb[-1] not in wa:
+        return False
+    specific_a, specific_b = wa - _GENERIC, wb - _GENERIC
+    if len(specific_a & specific_b) < 2 and not (specific_a and specific_b and (specific_a <= specific_b or specific_b <= specific_a)):
+        return False
+    shared = len(wa & wb)
     return shared >= 2 and shared / min(len(wa), len(wb)) >= MATCH
 
 
@@ -87,5 +117,6 @@ def same_kind_of_value(a: dict | None, b: dict | None) -> bool:
 
 def matches(case: Mention, mention: Mention) -> bool:
     """Another mention of the same change: same scope, same subject, same kind of value, close in time."""
-    return (case.scope == mention.scope and same_subject(case.subject, mention.subject)
+    names = frozenset(w for _, value in case.scope for w in re.findall(r'[a-z0-9]+', value.lower()))
+    return (case.scope == mention.scope and same_subject(case.subject, mention.subject, names)
             and same_kind_of_value(case.value, mention.value) and abs(mention.sent_at - case.sent_at) <= WINDOW)

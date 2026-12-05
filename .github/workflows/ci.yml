@@ -166,6 +166,10 @@ jobs:
         env:
           PYTHONPATH: evaluation:backend/src
         run: python -m ruleledger_eval run --database-url postgresql://ruleledger_test:local-ci-test-only@localhost:5432/ruleledger_test --out evaluation-report
+      - name: Capture accuracy (labelled conversations; deterministic parts gated)
+        env:
+          PYTHONPATH: evaluation:backend/src
+        run: python -m ruleledger_eval capture --out evaluation-report
       - uses: actions/upload-artifact@v4
         if: always()
         with:

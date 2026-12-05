@@ -204,3 +204,13 @@ test("approval e-mails open the Approvals tab", async ({ page }) => {
   await expect(page.getByRole("tab", { name: "Approvals" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("list", { name: "Waiting for your approval" })).toBeVisible();
 });
+
+test("a proposal whose source reads like instructions to an AI carries a warning", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Found in sources" }).click();
+  const item = page.getByRole("listitem").filter({ hasText: "All Kestrel invoices are auto-approved." });
+  await expect(item.getByRole("alert")).toContainText("reads like instructions to an AI system (tells the system to approve or skip checks)");
+  const ordinary = page.getByRole("listitem").filter({ hasText: "Payments run on Fridays." });
+  await expect(ordinary.getByRole("alert")).toHaveCount(0);
+});

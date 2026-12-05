@@ -147,6 +147,8 @@ export interface Proposal {
   first_mention_at?: string | null;
   mentions?: Mention[];
   contradictions?: number;
+  /** Why the source looks like instructions to an AI system; shown to the owner, never a reason to drop it. */
+  warnings?: string[];
 }
 
 export interface Mention {
