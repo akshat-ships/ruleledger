@@ -1,7 +1,8 @@
 # Ruleledger for Microsoft Teams
 
 A private chat bot (ask about rules, get cited answer cards, mark answers helpful or not, send uncovered
-questions to an expert) and activity-feed notifications when a rule someone follows changes.
+questions to an expert, approve rule changes), activity-feed notifications when a rule someone follows changes,
+and, added to a team, prompt pickup of changes agreed in connected channels.
 
 **Status:** built and tested against synthetic Bot Framework tokens and a fake Bot Connector. It has
 **not** yet been run against a real Microsoft 365 tenant; that is the next gate (product plan, M7).
@@ -66,8 +67,31 @@ Upload `dist/ruleledger-teams-1.0.0.zip` in the Teams admin center (Manage apps 
 to the AP team or pre-install it with an app setup policy. Activity-feed notifications reach only people who have
 the app installed.
 
+## 5. Add it to a team (channels picked up within seconds)
+
+A team owner adds the app to a team and consents to **ChannelMessage.Read.Group** (resource-specific consent;
+no tenant-wide permission). From then on, a message in that team's channels makes Ruleledger fetch the thread
+now, instead of at the connector's next pass:
+
+- only for channels an owner has connected as a Teams channel source (Sources → Microsoft); others are ignored;
+- the bot keeps nothing from the message: the thread is fetched through Graph with the connector's own access
+  check, exactly as before, just sooner;
+- the bot never answers or repeats a rule in a channel (channel members may not all be allowed to see it); a
+  mention gets a pointer to the private chat.
+
+Private and shared channels are not covered: Microsoft does not reliably deliver their messages to bots.
+
+## 6. Approval cards
+
+Approvers whose notification channel is Teams, and who have chatted with the bot at least once, get approval
+requests, reminders and escalations as a card in that chat. Set `WorkerConfig.teams_tenant_id` with
+`teams_client`. With `teams_answer_detail='full'` the card shows the change and has Approve and Reject buttons
+(a reason is required); the decision counts only if the change is still the version the card showed. With
+`'link'` the card shows no rule text and no buttons, only a link, because nobody should approve what they were
+not shown. Everyone else gets the activity-feed notification.
+
 ## What the bot will not do
 
-It works only in one-to-one chats, answers only from approved rules the person can see (re-checked when the
-answer is sent), never answers from general knowledge, and shares a question with an expert only when the
-person switches on the consent toggle on the card.
+It answers only in one-to-one chats, only from approved rules the person can see (re-checked when the answer is
+sent), never from general knowledge, and shares a question with an expert only when the person switches on the
+consent toggle on the card. In channels it only notices that a connected thread changed.

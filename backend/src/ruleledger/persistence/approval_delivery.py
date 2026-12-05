@@ -175,10 +175,13 @@ def _resolve(cur, organization_id, token, lock=False):
                 issued_by=issued_by, expires_at=expires, client=client, loaded=loaded)
 
 
-def _snapshot(cur, scope, candidate_id, principal, step):
-    """What the client reads and approves, bound into a digest: statement, dates, scope, typed value, evidence ids."""
-    cur.execute("""SELECT claim_id,statement,valid_from,valid_to,submitted_by,replaces_version_id FROM candidates
-        WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR SHARE""", (*scope, candidate_id))
+_CANDIDATE = """SELECT claim_id,statement,valid_from,valid_to,submitted_by,replaces_version_id FROM candidates
+    WHERE organization_id=%s AND workspace_id=%s AND id=%s"""
+
+
+def _snapshot(cur, scope, candidate_id, principal, step, lock=True):
+    """What the reader is shown and approves, bound into a digest: statement, dates, scope, typed value, evidence ids."""
+    cur.execute(_CANDIDATE + ' FOR SHARE' if lock else _CANDIDATE, (*scope, candidate_id))
     claim_id, statement, start, end, submitter, target = cur.fetchone()
     cur.execute('SELECT applicability FROM claims WHERE organization_id=%s AND workspace_id=%s AND id=%s', (*scope, claim_id))
     applicability = cur.fetchone()[0]
@@ -191,6 +194,26 @@ def _snapshot(cur, scope, candidate_id, principal, step):
                [list(e) for e in evidence], kind, typed_value]
     digest = sha256(json.dumps(payload, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
     return dict(statement=statement, valid_from=start, valid_to=end, applicability=applicability, evidence=evidence), digest
+
+
+def card_marker(cur, scope, candidate_id, step_state):
+    """For a Teams approval card: the statement it shows and a marker of exactly that version (worker, no locks)."""
+    snapshot, marker = _snapshot(cur, scope, candidate_id, '', step_state, lock=False)
+    return snapshot['statement'], marker
+
+
+def card_vote(connection, *, organization_id, workspace_id, identity, candidate_id, step, marker, approve, rationale):
+    """A vote from a Teams card: refused if the change is no longer the version the card showed."""
+    with connection.transaction(), connection.cursor() as cur:
+        loaded = chains._load(cur, (organization_id, workspace_id), candidate_id)
+        state = next((s for s in loaded['state'].active if s.step.name == step), None) if loaded else None
+        if state is None or _snapshot(cur, (organization_id, workspace_id), candidate_id, '', state, lock=False)[1] != marker:
+            raise ChainUnavailable('This change was edited or is no longer waiting at this step. Open it in Ruleledger.')
+    preview = chains.preview_approval(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity, candidate_id=candidate_id)
+    if preview['step'] != step:
+        raise ChainUnavailable('This change is waiting for you at another step. Open it in Ruleledger.')
+    return chains.vote(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity, candidate_id=candidate_id,
+                       step=step, decision_digest=preview['decision_digest'], approve=approve, rationale=rationale)
 
 
 def link_preview(connection, *, organization_id, token):
@@ -278,9 +301,13 @@ def render_client(kind, name, company, step, due, expires, app_url, token):
     return dict(subject=f'Approval needed - {company}'[:150], text=text, link=link, preview=first[:150])
 
 
-def deliver_alerts(connection, organization_id, *, senders, app_url, limit=50):
+def deliver_alerts(connection, organization_id, *, senders, app_url, limit=50, teams=None):
     """Worker: send each recorded alert once. Opened and reminder go to the step's approvers who have not voted
     (client approvers get a fresh link), escalation to the step's escalation contact or else the workspace owners.
+
+    `teams` (optional: dict(client=BotConnectorClient, issuer=Teams identity issuer, detail='full'|'link')) sends an
+    approval card to the bot chat of approvers whose channel is Teams and who have chatted with the bot; others get the
+    Teams activity-feed notification.
 
     One alert per transaction: a send that fails rolls its alert back to try again on the next pass (a person who
     was already sent to in that attempt may get the message twice; nobody gets nothing).
@@ -289,7 +316,7 @@ def deliver_alerts(connection, organization_id, *, senders, app_url, limit=50):
     for _ in range(limit):
         try:
             with connection.transaction(), connection.cursor() as cur:
-                if not _deliver_one(cur, organization_id, senders, app_url):
+                if not _deliver_one(cur, organization_id, senders, app_url, teams):
                     break
         except Exception:
             break  # rolled back; the alert stays undelivered and is tried on the next pass
@@ -297,7 +324,27 @@ def deliver_alerts(connection, organization_id, *, senders, app_url, limit=50):
     return delivered
 
 
-def _deliver_one(cur, organization_id, senders, app_url):
+def _send_internal(cur, scope, person, kind, candidate_id, state, due, senders, app_url, teams):
+    target = _internal_address(cur, scope, person)
+    if target is None:
+        return 0
+    if target[0] == 'teams' and teams is not None:
+        from ruleledger.domain import teams_cards
+        from ruleledger.persistence.teams_channels import conversation_for
+        chat = conversation_for(cur, scope[0], teams['issuer'], person)
+        if chat is not None:
+            statement, marker = card_marker(cur, scope, candidate_id, state)
+            teams['client'].send(chat[0], chat[1], teams_cards.approval_activity(
+                kind, candidate_id=candidate_id, step=state.step.name, due=_when(due), app_url=app_url, marker=marker,
+                statement=statement if teams['detail'] == 'full' and kind != 'escalation' else None))
+            return 1
+    if target[0] not in senders:
+        return 0
+    senders[target[0]].send(target[1], **render_internal(kind, state.step.name, due, app_url))
+    return 1
+
+
+def _deliver_one(cur, organization_id, senders, app_url, teams=None):
     cur.execute("""SELECT a.workspace_id,a.candidate_id,a.step_name,a.kind,a.due_at FROM candidate_step_alerts a
         WHERE a.organization_id=%s AND a.delivered_at IS NULL ORDER BY a.recorded_at LIMIT 1 FOR UPDATE SKIP LOCKED""", (organization_id,))
     row = cur.fetchone()
@@ -313,10 +360,7 @@ def _deliver_one(cur, organization_id, senders, app_url):
     state = None if superseded else next((s for s in loaded['state'].active if s.step.name == step_name), None) if loaded else None
     if state is not None and kind == 'escalation':
         for person in ([state.step.escalate_to] if state.step.escalate_to else _owners(cur, scope)):
-            target = _internal_address(cur, scope, person)
-            if target and target[0] in senders:
-                senders[target[0]].send(target[1], **render_internal(kind, step_name, due, app_url))
-                sent += 1
+            sent += _send_internal(cur, scope, person, kind, candidate_id, state, due, senders, app_url, teams)
     elif state is not None:
         voted = frozenset(v.principal_id for v in loaded['votes'])
         people = sorted((set(state.step.members) - set(state.delegates)) | set(state.delegates.values()))
@@ -331,10 +375,7 @@ def _deliver_one(cur, organization_id, senders, app_url):
                 senders['email'].send(client[2], **render_client(kind, client[0], client[1], step_name, due, expires, app_url, token))
                 sent += 1
                 continue
-            target = _internal_address(cur, scope, person)
-            if target and target[0] in senders:
-                senders[target[0]].send(target[1], **render_internal(kind, step_name, due, app_url))
-                sent += 1
+            sent += _send_internal(cur, scope, person, kind, candidate_id, state, due, senders, app_url, teams)
     cur.execute("""UPDATE candidate_step_alerts SET delivered_at=clock_timestamp(),delivered_to=%s WHERE organization_id=%s
         AND workspace_id=%s AND candidate_id=%s AND step_name=%s AND kind=%s""", (sent, *scope, candidate_id, step_name, kind))
     return True

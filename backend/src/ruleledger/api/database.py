@@ -27,6 +27,8 @@ _WORKER_COLUMNS=('status','attempts','available_at','lease_token','lease_until',
 # The asker's own Teams reply target and answer feedback (same identity fence as answer_jobs).
 TEAMS_REPLY_COLUMNS=('organization_id','workspace_id','job_id','issuer','subject','service_url','conversation_id','reply_to_id')
 TEAMS_WORKER_COLUMNS=('status','attempts','available_at','settled_at')
+TEAMS_CONVERSATION_COLUMNS=('organization_id','issuer','subject','service_url','conversation_id')
+TEAMS_CONVERSATION_UPDATE=('service_url','conversation_id','updated_at')
 FEEDBACK_COLUMNS=('organization_id','workspace_id','job_id','issuer','subject','helpful','channel')
 FEEDBACK_UPDATE_COLUMNS=('helpful','channel','recorded_at')
 
@@ -46,7 +48,7 @@ def check_answer_role(conn):
     for column in _REQUEST_COLUMNS:
         if not conn.execute("SELECT has_column_privilege('answer_jobs',%s,'INSERT')",(column,)).fetchone()[0]:
             raise RuntimeError('Answer API role lacks request insertion privilege')
-    for name in ('teams_replies','answer_feedback'):
+    for name in ('teams_replies','answer_feedback','teams_conversations'):
         if not conn.execute('SELECT row_security_active(%s::regclass)',(name,)).fetchone()[0]:
             raise RuntimeError('Database role does not enforce required row security')
         if conn.execute("SELECT has_table_privilege(%s,'DELETE,TRUNCATE')",(name,)).fetchone()[0]:

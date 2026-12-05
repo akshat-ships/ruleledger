@@ -54,7 +54,8 @@ def _migrate(conn,root):
 def _roles(conn):
     from psycopg import sql
     from psycopg.conninfo import make_conninfo
-    from ruleledger.api.database import READ_TABLES,_REQUEST_COLUMNS,TEAMS_REPLY_COLUMNS,TEAMS_WORKER_COLUMNS,FEEDBACK_COLUMNS,FEEDBACK_UPDATE_COLUMNS
+    from ruleledger.api.database import (READ_TABLES,_REQUEST_COLUMNS,TEAMS_REPLY_COLUMNS,TEAMS_WORKER_COLUMNS,FEEDBACK_COLUMNS,FEEDBACK_UPDATE_COLUMNS,
+        TEAMS_CONVERSATION_COLUMNS,TEAMS_CONVERSATION_UPDATE)
     from ruleledger.api.governance_database import TABLES,INSERT,UPDATE
     from ruleledger.api import release_database
     from ruleledger.ingestion import screening_cli
@@ -82,6 +83,8 @@ def _roles(conn):
     grant(read,'SELECT',READ_TABLES)
     grant(answer,'SELECT',(*READ_TABLES,'answer_jobs'));grant(answer,'INSERT',('answer_jobs',),_REQUEST_COLUMNS)
     grant(answer,'SELECT',('teams_replies','answer_feedback'));grant(answer,'INSERT',('teams_replies',),TEAMS_REPLY_COLUMNS)
+    grant(answer,'SELECT',('teams_conversations',));grant(answer,'INSERT',('teams_conversations',),TEAMS_CONVERSATION_COLUMNS)
+    grant(answer,'UPDATE',('teams_conversations',),TEAMS_CONVERSATION_UPDATE)
     grant(answer,'INSERT',('answer_feedback',),FEEDBACK_COLUMNS);grant(answer,'UPDATE',('answer_feedback',),FEEDBACK_UPDATE_COLUMNS)
     grant(governance,'SELECT',TABLES)
     for action,grants in (('INSERT',INSERT),('UPDATE',UPDATE)):
@@ -105,7 +108,7 @@ def _roles(conn):
     grant(worker,'UPDATE',('candidate_step_alerts',),('delivered_at','delivered_to'))
     grant(worker,'UPDATE',('approval_links',),('revoked_at',))
     grant(worker,'UPDATE',('notification_preferences',),('last_digest_at',))
-    grant(worker,'SELECT',('teams_replies',));grant(worker,'UPDATE',('teams_replies',),TEAMS_WORKER_COLUMNS)
+    grant(worker,'SELECT',('teams_replies','teams_conversations'));grant(worker,'UPDATE',('teams_replies',),TEAMS_WORKER_COLUMNS)
     # Connector grant persistence needs consent metadata, never credential references.
     grant(worker,'SELECT',('connector_activations',),('organization_id','connection_id','broker_registration_id'))
     grant(worker,'SELECT',('microsoft_employee_consents',),('organization_id','registration_id','subject','revoked_at','expires_at'))

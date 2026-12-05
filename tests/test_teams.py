@@ -217,6 +217,20 @@ class CardTests(unittest.TestCase):
         self.assertEqual([a['type'] for a in empty['actions']], ['Action.OpenUrl'])
 
 
+class ApprovalCardTests(unittest.TestCase):
+    def test_buttons_only_when_the_card_shows_the_change(self):
+        from ruleledger.domain.teams_cards import approval_activity
+        full = approval_activity('opened', candidate_id='c1', step='Team lead', due='9 Dec 2026 12:00 UTC', app_url='https://rl.example',
+                                 marker='m' * 64, statement='Northwind tolerance is 3%.')['attachments'][0]['content']
+        self.assertEqual([a['title'] for a in full['actions']], ['Approve', 'Reject', 'Open in Ruleledger'])
+        self.assertEqual(full['actions'][0]['data'], {'action': 'approval_vote', 'candidate_id': 'c1', 'step': 'Team lead', 'marker': 'm' * 64, 'approve': True})
+        self.assertTrue(any(b.get('id') == 'rationale' and b.get('isRequired') for b in full['body']))
+        link = approval_activity('reminder', candidate_id='c1', step='Team lead', due='x', app_url='https://rl.example', marker='m' * 64, statement=None)
+        self.assertEqual([a['title'] for a in link['attachments'][0]['content']['actions']], ['Open in Ruleledger'])
+        late = approval_activity('escalation', candidate_id='c1', step='Team lead', due='x', app_url='https://rl.example', marker='m' * 64, statement='x')
+        self.assertEqual([a['title'] for a in late['attachments'][0]['content']['actions']], ['Open in Ruleledger'])  # escalation informs, never votes
+
+
 class WorkerConfigTests(unittest.TestCase):
     def test_teams_replies_need_an_explicit_detail_level_and_app_url(self):
         from ruleledger.worker import LANES, WorkerConfig
@@ -301,6 +315,66 @@ class EndpointTests(unittest.TestCase):
             self.post(activity(text=None, value={'action': 'escalate', 'job_id': 'job-1', 'reviewer_id': 'priya', 'consent': 'true'}))
         self.assertEqual((escalate.call_args.kwargs['reviewer_id'], escalate.call_args.kwargs['consent']), ('priya', True))
         self.assertIn('Sent to priya', self.replies()[-1]['text'])
+
+
+    def channel(self, **overrides):
+        base = dict(id='1733400000002', conversation={'id': '19:abc@thread.tacv2;messageid=1733400000001', 'conversationType': 'channel', 'tenantId': TENANT},
+                    channelData={'tenant': {'id': TENANT}, 'team': {'id': '19:team@thread.tacv2', 'aadGroupId': '9b9b9b9b-1111-2222-3333-444444444444'},
+                                 'channel': {'id': '19:abc@thread.tacv2'}}, text='Northwind ke liye 3% tak chalega from Monday')
+        base.update(overrides)
+        return activity(**base)
+
+    def test_channel_messages_only_signal_the_connector_and_are_never_answered(self):
+        with patch('ruleledger.persistence.teams_channels.signal_channel_message', return_value=1) as signal, \
+                patch('ruleledger.api.teams.submit') as submit:
+            self.assertEqual(self.post(self.channel()).status_code, 200)
+            self.assertEqual(signal.call_args.kwargs, dict(organization_id='org', team_id='9b9b9b9b-1111-2222-3333-444444444444',
+                                                           channel='19:abc@thread.tacv2', root_message_id='1733400000001', reply=True))
+            self.post(self.channel(id='1733400000001'))  # the root post itself
+            self.assertIs(signal.call_args.kwargs['reply'], False)
+            mismatched = self.channel(conversation={'id': '19:other@thread.tacv2;messageid=1', 'conversationType': 'channel', 'tenantId': TENANT})
+            self.post(mismatched)
+            self.assertEqual(signal.call_count, 2)  # the conversation must be the channel it claims
+        self.assertFalse(submit.called)
+        self.assertEqual(self.replies(), [])  # nothing said in the channel
+        self.assertNotIn('3%', json.dumps([str(c) for c in signal.call_args_list]))  # the text is never passed on
+
+    def test_a_mention_in_a_channel_gets_a_pointer_to_the_private_chat(self):
+        with patch('ruleledger.persistence.teams_channels.signal_channel_message', return_value=0):
+            self.post(self.channel(entities=[{'type': 'mention', 'mentioned': {'id': f'28:{APP_ID}'}}]))
+        self.assertIn("I don't answer in channels", self.replies()[0]['text'])
+
+    def test_channels_of_another_tenant_are_refused(self):
+        other = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
+        act = self.channel(conversation={'id': '19:abc@thread.tacv2;messageid=1', 'conversationType': 'channel', 'tenantId': other},
+                           channelData={'tenant': {'id': other}, 'channel': {'id': '19:abc@thread.tacv2'}})
+        with patch('ruleledger.persistence.teams_channels.signal_channel_message') as signal:
+            self.assertEqual(self.post(act).status_code, 403)
+        self.assertFalse(signal.called)
+
+    def test_approval_cards_vote_with_a_reason(self):
+        from ruleledger.persistence.approval_chains import ChainUnavailable
+        value = {'action': 'approval_vote', 'candidate_id': 'cand-1', 'step': 'Team lead', 'marker': 'a' * 64, 'approve': True}
+        with patch('ruleledger.persistence.approval_delivery.card_vote', return_value='in_progress') as vote:
+            self.post(activity(text=None, value=value))
+            self.assertFalse(vote.called)  # no reason given
+            self.assertIn('give a reason', self.replies()[-1]['text'])
+            self.post(activity(text=None, value={**value, 'rationale': 'Matches the memo'}))
+            kwargs = vote.call_args.kwargs
+            self.assertEqual((kwargs['candidate_id'], kwargs['step'], kwargs['approve'], kwargs['identity'].subject),
+                             ('cand-1', 'Team lead', True, OBJECT_ID))
+            self.assertIn('moves on', self.replies()[-1]['text'])
+            self.post(activity(text=None, value={**value, 'rationale': 'x', 'approve': 'yes'}))
+            self.assertEqual(vote.call_count, 1)  # only a real boolean decides
+        with patch('ruleledger.persistence.approval_delivery.card_vote', side_effect=ChainUnavailable('This change was edited or is no longer waiting at this step. Open it in Ruleledger.')):
+            self.post(activity(text=None, value={**value, 'rationale': 'ok'}))
+        self.assertIn('was edited', self.replies()[-1]['text'])
+
+    def test_a_personal_chat_is_remembered_for_approval_cards(self):
+        with patch('ruleledger.persistence.teams_channels.remember_conversation') as remember, patch('ruleledger.api.teams.submit', return_value='j'), \
+                patch('ruleledger.persistence.teams.queue_reply'):
+            self.post(activity())
+        self.assertEqual((remember.call_args.kwargs['conversation_id'], remember.call_args.kwargs['identity'].subject), ('a:personal-chat', OBJECT_ID))
 
 
 @unittest.skipUnless(os.environ.get('RULELEDGER_TEST_DATABASE_URL'), 'isolated PostgreSQL not configured')
