@@ -231,6 +231,20 @@ createServer(async (req, res) => {
   const merge = /\/governance\/entities\/([^/]+)\/merge$/.exec(p);
   if (merge) { const gone = JSON.parse(body).merge_id; state.entities = state.entities.filter((e) => e.id !== gone); return send(res, 200, {}); }
   // Approval chains
+  if (p === `${W}/governance/lead-times`) return send(res, 200, { days: Number(url.searchParams.get("days")), since: "2026-09-06T00:00:00Z",
+    summary: { published: 2, lead_hours_median: 167.2, lead_hours_p90: 324, within_one_day: 0.5, segment_hours_median: { pickup: 4, step: 20, final: 2 },
+      waited_longest: { step: 1, pickup: 1 }, adopted_share: 0.5 },
+    changes: [{ change_id: "pub-2", statement: "Kestrel payment terms are 45 days from invoice date.", said_at: "2026-11-09T10:00:00Z", noticed_at: "2026-11-09T10:01:00Z",
+      staged_at: "2026-11-20T10:00:00Z", published_at: "2026-11-22T22:00:00Z", lead_hours: 324, waited_longest: "pickup",
+      segments: [{ name: "pickup", hours: 264 }, { name: "step:Client", hours: 58 }, { name: "final", hours: 2 }, { name: "adoption", hours: null }],
+      notified: 6, acknowledged: 2, adopted_at: null },
+      { change_id: "pub-1", statement: "Northwind price tolerance is 3% of the PO line.", said_at: "2026-11-05T04:42:00Z", noticed_at: "2026-11-05T04:43:00Z",
+      staged_at: "2026-11-05T06:00:00Z", published_at: "2026-11-05T15:00:00Z", lead_hours: 10.3, waited_longest: "step:Team lead",
+      segments: [{ name: "pickup", hours: 1.3 }, { name: "step:Team lead", hours: 6 }, { name: "final", hours: 3 }, { name: "adoption", hours: 5 }],
+      notified: 5, acknowledged: 4, adopted_at: "2026-11-05T20:00:00Z" }],
+    in_flight: [{ candidate_id: "cand-2", statement: "Vendor bank changes need a call-back to the number on file.", said_at: "2026-12-03T09:00:00Z",
+      age_hours: 50, waiting_on: ["Client"] }],
+    not_yet_proposed: { open_cases: 3, oldest_said_at: "2026-11-30T09:00:00Z" } });
   if (p === `${W}/governance/approval-chains`) return send(res, 200, { chains: state.chains });
   const chainRoute = /\/governance\/approval-chains\/(normal|high)(\/retirement)?$/.exec(p);
   if (chainRoute) {

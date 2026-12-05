@@ -1,0 +1,24 @@
+{
+  "display_information": {
+    "name": "Ruleledger",
+    "description": "Notices rule changes agreed in connected channels so they reach review quickly. Reads only; never posts.",
+    "background_color": "#1f1d1a"
+  },
+  "features": {
+    "bot_user": { "display_name": "Ruleledger", "always_online": false }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": ["channels:history", "groups:history", "channels:read", "groups:read", "users:read"]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "{{API_URL}}/slack/events",
+      "bot_events": ["message.channels", "message.groups"]
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

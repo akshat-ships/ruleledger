@@ -403,3 +403,36 @@ export interface LinkPreview {
   evidence_shared: boolean;
   decision_digest: string;
 }
+
+/** Lead time per rule change (owner report). Hours are calendar hours. */
+export interface LeadTimeChange {
+  change_id: string;
+  statement: string;
+  said_at: string;
+  noticed_at: string | null;
+  staged_at: string;
+  published_at: string;
+  lead_hours: number;
+  waited_longest: string | null;
+  segments: { name: string; hours: number | null }[];
+  notified: number;
+  acknowledged: number;
+  adopted_at: string | null;
+}
+
+export interface LeadTimeReport {
+  days: number;
+  since: string;
+  summary: {
+    published: number;
+    lead_hours_median: number | null;
+    lead_hours_p90: number | null;
+    within_one_day: number | null;
+    segment_hours_median: Record<string, number>;
+    waited_longest: Record<string, number>;
+    adopted_share: number | null;
+  };
+  changes: LeadTimeChange[];
+  in_flight: { candidate_id: string; statement: string; said_at: string; age_hours: number; waiting_on: string[] }[];
+  not_yet_proposed: { open_cases: number; oldest_said_at: string | null };
+}

@@ -268,3 +268,15 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - After general fixes and consistent labels (302): dates 100%, no confident wrong date; grouping precision 1.00, recall 0.985; relations 0.978; injection warnings 100% of attacks, 0 false alarms. These final numbers are on data we tuned against; quote the first-run ones.
 - Instruction warnings on proposals (migration 0063): the owner sees why a source looks like instructions to an AI; nothing is dropped.
 - Known gaps: 30-day case window (one pair split); extraction accuracy unmeasured until a live model run (`--bedrock-model`); the suite is ours, a real team's held-out set is needed.
+
+## 2026-12-05 — M12 lead time (branch `m12/lead-time`)
+
+- Lead time per rule change (ADR-092): said → proposed → each approval step → final review → published, and adoption (80% acknowledged) separately. Owner report in the API and a "Lead time" page: median, 90th percentile, share within a day, where each change waited longest, what is still waiting and on whom.
+- No new tables: everything comes from timestamps already recorded (change cases, candidates, votes, publications, notifications, acknowledgements).
+- Open: a "before" baseline must be measured at the client to show improvement, not just where time goes; hand-typed changes start at submission.
+
+## 2026-12-05 — M13 Slack channels (branch `m13/slack`)
+
+- Slack connector (ADR-093, migration 0064): threads as chat transcripts, channel members (mapped to people) as access, read-only bot token, Events API endpoint with signature checks as a fetch signal. Owner request, separate-administrator approval, `activate-slack` admin command; `link-slack` / `unlink-slack`. Setup in `integrations/slack/README.md` with an app manifest.
+- Found while testing: grants for any activated connection required a Microsoft consent record, which would have given Slack members no access; now only activations with a consent broker require it (every Microsoft one must).
+- Not done: Slack files, a web screen for requesting connections (API only, as for Microsoft), a run against a real Slack workspace.
