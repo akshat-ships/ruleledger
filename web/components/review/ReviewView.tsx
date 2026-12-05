@@ -8,7 +8,7 @@ import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api, download } from "@/lib/client";
 import { cx, fmtDate, fmtDateTime } from "@/lib/format";
-import type { Action, CandidatePreview, Hint, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
+import type { Action, CandidatePreview, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
 
 const ACTION: Record<Action, string> = {
   publish: "Publish as a new rule",
@@ -349,6 +349,34 @@ function EffectiveDateNote({ proposal }: { proposal: Proposal }) {
   );
 }
 
+const RELATION_TEXT: Record<Mention["case_relation"], string> = {
+  supports: "Same change",
+  restates: "Mentions it",
+  contradicts: "Says something different",
+};
+
+/** The same change said elsewhere: each mention with its source, and contradictions first. */
+function Mentions({ mentions, contradictions }: { mentions: Mention[]; contradictions: number }) {
+  const ordered = [...mentions].sort((a, b) => Number(b.case_relation === "contradicts") - Number(a.case_relation === "contradicts"));
+  return (
+    <div className="mt-3 space-y-2 rounded-md bg-canvas p-3" aria-label="Also said elsewhere">
+      <p className="text-xs font-medium text-ink">
+        Also said {mentions.length === 1 ? "once more" : `${mentions.length} more times`}
+        {contradictions > 0 && <span className="text-rose"> · {contradictions === 1 ? "1 says" : `${contradictions} say`} something different</span>}
+      </p>
+      <ul className="space-y-1.5">
+        {ordered.map((m) => (
+          <li key={m.proposal_id} className="text-xs">
+            <span className={m.case_relation === "contradicts" ? "font-medium text-rose" : "text-muted"}>{RELATION_TEXT[m.case_relation]}</span>
+            <span className="text-muted"> · {m.source_id}{m.effective_reference ? ` · ${fmtDateTime(m.effective_reference)}` : ""}</span>
+            <p className="mt-0.5 border-l-2 border-hairline pl-2 text-muted">&ldquo;{m.quote}&rdquo;</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Owner: turn an extracted proposal into a candidate for an independent reviewer. */
 function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; reviewers: Reviewer[]; onDone: () => void }) {
   const [hints, setHints] = useState<Hint[] | null>(null);
@@ -440,6 +468,7 @@ function Proposals() {
           </div>
           <p className="mt-2 border-l-2 border-hairline pl-3 text-sm text-muted">&ldquo;{p.quote}&rdquo;</p>
           <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
+          {p.mentions && p.mentions.length > 0 && <Mentions mentions={p.mentions} contradictions={p.contradictions ?? 0} />}
           {open === p.proposal_id
             ? <StageForm proposal={p} reviewers={reviewers} onDone={() => { setOpen(null); load(); }} />
             : <div className="mt-3"><Button variant="rose-outline" onClick={() => setOpen(p.proposal_id)}>Make it a rule</Button></div>}

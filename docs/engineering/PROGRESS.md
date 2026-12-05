@@ -226,3 +226,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Effective dates (ADR-086, migration 0058): the model copies the words that say when; code resolves them against the message's sent time in the workspace's time zone, with a basis (stated, resolved, ambiguous, unresolved). Reviewers see the words and the basis; an unresolved date is no longer silently set to today, and an ambiguous one must be checked. The API takes a calendar date read as midnight in the workspace's zone (previously UTC midnight, 5:30 am in India).
 - Tests: 417 backend (date resolver with Indian and Hinglish forms, day boundaries across zones, chat and email sent times, phrase verification, database round trip); 14 review end-to-end cases on desktop and mobile.
 - Next: change cases (one change across channels), configurable approval chains with a client approver, Teams bot in team scope.
+
+## 2026-12-05 — M10b change cases (branch `m10/core-loop`)
+
+- One change, many mentions (ADR-087, migration 0059): proposals naming the same setting for the same client (aliases resolved), with the same kind of value, within 30 days, join one case as supports, restates or contradicts. The owner sees one entry per change with the other mentions and contradictions listed first; staging it brings the readable supporting mentions in as evidence and closes the case.
+- Found while testing: the triage fixture gave every rule the same parameter, which would have merged unrelated changes; fixture fixed. A pure-word rule missed "PO price tolerance" vs "price tolerance - percent of line value"; matching now requires two shared words covering half the shorter subject plus the same kind of value.
+- Tests: 424 backend (matching rules, database round trip across chat and email with an alias and a contradiction, access-revoked mention neither shown nor used as evidence); review end-to-end on desktop and mobile.
+- Next: configurable approval chains with a client approver and deadlines; Teams bot in team scope.

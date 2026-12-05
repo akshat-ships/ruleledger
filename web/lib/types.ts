@@ -141,6 +141,24 @@ export interface Proposal {
   effective_basis?: "stated" | "resolved" | "ambiguous" | "unresolved";
   effective_note?: string | null;
   effective_reference?: string | null;
+  /** Change case: the same change said elsewhere, grouped under this proposal. */
+  case_id?: string | null;
+  first_mention_at?: string | null;
+  mentions?: Mention[];
+  contradictions?: number;
+}
+
+export interface Mention {
+  proposal_id: string;
+  statement: string;
+  source_id: string;
+  revision_id: string;
+  locator: string;
+  quote: string;
+  case_relation: "supports" | "restates" | "contradicts";
+  effective_date_hint: string | null;
+  effective_phrase: string | null;
+  effective_reference: string | null;
 }
 
 export interface Hint {

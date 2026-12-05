@@ -8,6 +8,7 @@ from ruleledger.domain.temporal import Interval
 from ruleledger.domain.values import InvalidTypedValue, validate_typed_value
 from ruleledger.ingestion.blocks import Block
 from ruleledger.ingestion.extraction import PROMPT_VERSION, EvidenceChanged, ExtractionRejected, ExtractionResult, extract_with_report, model_input
+from ruleledger.persistence import change_cases
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.publication import _jsonb
 
@@ -100,12 +101,15 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
             if cur.fetchone():
                 continue
             when,reference = effective(proposal,zone,revision_sent)
+            proposal_id = str(uuid4())
             cur.execute("""INSERT INTO extraction_proposals (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,quote,
                 effective_date_hint,typed_value,scope_hint,parameter,effective_phrase,effective_basis,effective_note,effective_reference)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,str(uuid4()),run_id,source_id,revision_id,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,proposal_id,run_id,source_id,revision_id,
                 proposal.locator,proposal.kind,proposal.statement,proposal.quote,when.date,
                 _jsonb(proposal.typed_value),_jsonb(dict(proposal.scope)),proposal.parameter,
                 proposal.effective_phrase,when.basis,when.note,reference))
+            change_cases.attach(cur,scope,proposal_id,subject=proposal.parameter,scope_hint=dict(proposal.scope),
+                                value=proposal.typed_value,sent_at=reference)
         return run_id
 
 
@@ -129,12 +133,12 @@ def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owne
     scope = (organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
         _membership(cur,scope,owner_id,owner=True)
-        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id,kind,typed_value FROM extraction_proposals
+        cur.execute("""SELECT source_id,revision_id,locator,quote,candidate_id,kind,typed_value,case_id FROM extraction_proposals
             WHERE organization_id=%s AND workspace_id=%s AND id=%s FOR UPDATE""",(*scope,proposal_id))
         row = cur.fetchone()
         if row is None or row[4] is not None or not evidence_accessible(cur,scope[0],owner_id,[row[:3]]):
             raise ExtractionRejected('Proposal unavailable')
-        source_id,revision_id,locator,quote,_,proposed_kind,proposed_value = row
+        source_id,revision_id,locator,quote,_,proposed_kind,proposed_value,case_id = row
         if typed_value is None and proposed_value is not None:  # the owner may confirm or override the model's value
             typed_value = validate_typed_value(proposed_value)
         kind = kind or (proposed_kind if proposed_kind in CANDIDATE_KINDS else 'rule')
@@ -148,4 +152,5 @@ def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owne
             validity.start,validity.end,owner_id,replaces_version_id,kind,_jsonb(typed_value)))
         cur.execute('INSERT INTO candidate_evidence VALUES (%s,%s,%s,%s,%s,%s)',(*scope,candidate_id,source_id,revision_id,locator))
         cur.execute('UPDATE extraction_proposals SET candidate_id=%s WHERE organization_id=%s AND workspace_id=%s AND id=%s',(candidate_id,*scope,proposal_id))
+        change_cases.close_on_staging(cur,scope,case_id,candidate_id,owner_id)
         return candidate_id

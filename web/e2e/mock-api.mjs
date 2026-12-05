@@ -219,7 +219,14 @@ createServer(async (req, res) => {
     { proposal_id: "prop-2", kind: "proposed_change", statement: "Northwind invoices up to 3% over the PO are accepted.",
       source_id: "teams:northwind", revision_id: "r7", locator: "message:41@2026-12-04T10:30:00Z", quote: "From next Monday, Northwind ke liye 3% tak chalega.",
       effective_date_hint: "2026-12-07", effective_phrase: "From next Monday", effective_basis: "ambiguous",
-      effective_note: "read as the coming Monday; \"next\" can mean the week after", effective_reference: "2026-12-04T10:30:00Z" }] });
+      effective_note: "read as the coming Monday; \"next\" can mean the week after", effective_reference: "2026-12-04T10:30:00Z",
+      case_id: "case-7", first_mention_at: "2026-12-04T10:30:00Z", contradictions: 1, mentions: [
+        { proposal_id: "prop-3", statement: "Northwind PO tolerance is 3%.", source_id: "mail:northwind", revision_id: "r2", locator: "body:paragraph:1",
+          quote: "Confirming for NW: PO price tolerance will be 3% from Monday.", case_relation: "supports", effective_date_hint: "2026-12-07",
+          effective_phrase: "from Monday", effective_reference: "2026-12-04T11:45:00Z" },
+        { proposal_id: "prop-4", statement: "Northwind tolerance stays 2%.", source_id: "teams:ap-floor", revision_id: "r3", locator: "message:21@2026-12-05T06:00:00Z",
+          quote: "For Northwind the PO tolerance stays 2% as per the old SOP.", case_relation: "contradicts", effective_date_hint: null,
+          effective_phrase: null, effective_reference: "2026-12-05T06:00:00Z" }] }] });
   if (p === `${W}/governance/proposals/prop-2/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-tol", label: "price tolerance", score: 0.8 }] });
   if (p === `${W}/governance/proposals/prop-2/candidate`) return send(res, 201, { candidate_id: "cand-10" });
   if (p === `${W}/governance/proposals/prop-1/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-pay", label: "run days", score: 0.5 }] });

@@ -134,6 +134,10 @@ test("a date with two readings must be checked before it is sent for review", as
   await page.getByRole("tab", { name: "Found in sources" }).click();
   const card = page.getByRole("listitem").filter({ hasText: "3% tak chalega" });
   await expect(card.getByText(/date needed|\(check\)/)).toBeVisible();
+  const also = card.getByLabel("Also said elsewhere");
+  await expect(also.getByText("Also said 2 more times")).toBeVisible();
+  await expect(also.getByText("1 says something different")).toBeVisible();
+  await expect(also.getByRole("listitem").first()).toContainText("stays 2%");  // the contradiction is listed first
   await card.getByRole("button", { name: "Make it a rule" }).click();
   await expect(card.getByText(/Two readings are possible/)).toBeVisible();
   await expect(card.getByText(/said .From next Monday./)).toBeVisible();
