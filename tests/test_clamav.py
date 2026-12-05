@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from ruleledger.ingestion.clamav import ClamAVScanner
+from ruleledger.persistence.quarantine import MAX_BINARY_BYTES
 
 
 VERSION=b'ClamAV 1.4.3/12345/Fri Nov 27 09:00:00 2026'
@@ -34,7 +35,7 @@ class ClamAVTests(unittest.TestCase):
         scanner=self.scanner()
         with patch.object(scanner,'_exchange',side_effect=[VERSION,b'stream: Synthetic-Fixture FOUND',VERSION]) as exchange:
             self.assertEqual(scanner(b'ordinary fixture').verdict,'blocked')
-            self.assertEqual(scanner(b'x'*1048577).verdict,'unavailable')
+            self.assertEqual(scanner(b'x'*(MAX_BINARY_BYTES+1)).verdict,'unavailable')
             self.assertEqual(exchange.call_count,3)
 
     def test_local_socket_framing_and_limit(self):

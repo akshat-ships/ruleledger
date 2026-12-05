@@ -285,3 +285,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 
 - Sources → Connections (ADR-094): request a Teams or Slack channel by pasting its link, name it, and see every connection's status, size, freshness and failures; administrators approve in the same place after three explicit checks. `GET/POST /governance/connections`; requests carry a label (migration 0065).
 - Not done: switching a connection off from the app; mailbox/library pickers (identifiers still come from an administrator).
+
+## 2026-12-05 — M15 scanned PDFs and page photos (branch `m15/ocr`)
+
+- OCR (ADR-095, migration 0066): scanned PDF pages and PNG/JPEG/TIFF page images are read on the worker with local Tesseract (English + Hindi) and go through the same layout rules as text PDFs (headings, lists, tables, sections, citations). Text pages of mixed PDFs are not re-read.
+- Every OCR'd block keeps its weakest word's confidence; owners, reviewers and client approvers see "Read from a scan", with an alert below 80% to check numbers against the original. Unreadable pages are refused to review.
+- Uploads up to 16 MiB (was 1 MiB) for binary documents; images admitted through the reviewed quarantine.
+- Found while testing: Tesseract's size estimate overshoots by up to 40% on one line in a dozen, which made the second "2." heading a top-level title; capped by the ink box and same-level sizes clustered. On a blurred scan a lakh figure was misread with a 76% page average; this is why confidence is per word, not per page.
+- Not done: real scans from a pilot team (accuracy so far is on synthetic pages only), orientation detection, handwriting, Hindi accuracy, streaming upload as the web default.

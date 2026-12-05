@@ -167,6 +167,11 @@ class ChangeCaseDatabaseTests(unittest.TestCase):
         self.assertIn('tells the system to approve or skip checks', flagged[0]['warnings'])  # shown, not dropped
         ordinary = [p for p in pending_proposals(self.db, **self.owner) if p['source_id'] == 'chat-a']
         self.assertTrue(ordinary and all(p['warnings'] == [] for p in ordinary))
+        self.assertTrue(all(p['ocr_confidence'] is None for p in ordinary))
+        # A passage read from a scan carries its weakest word's confidence to the owner (M15).
+        self.db.execute("UPDATE canonical_blocks SET ocr_confidence=41 WHERE source_id='chat-c'")
+        flagged = [p for p in pending_proposals(self.db, **self.owner) if p['source_id'] == 'chat-c']
+        self.assertEqual(flagged[0]['ocr_confidence'], 41)
 
     def test_one_change_across_chat_and_email_with_a_contradiction(self):
         from datetime import date, datetime, timezone

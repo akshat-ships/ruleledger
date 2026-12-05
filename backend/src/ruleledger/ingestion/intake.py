@@ -103,8 +103,8 @@ def finish_job(connection, lease: Lease, *, blocks=(), failure: str | None = Non
             if not blocks:
                 raise IntakeRejected('No parsed evidence')
             cur.executemany('''INSERT INTO canonical_blocks (organization_id,source_id,revision_id,ordinal,kind,locator,content,
-                heading_level,section_path) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
-                [(*scope,b.ordinal,b.kind,b.locator,b.content,b.level,list(b.section)) for b in blocks])
+                heading_level,section_path,ocr_confidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                [(*scope,b.ordinal,b.kind,b.locator,b.content,b.level,list(b.section),b.ocr_confidence) for b in blocks])
             from ruleledger.persistence.versions import record_revision_metadata
             record_revision_metadata(cur,organization_id=lease.organization_id,source_id=lease.source_id,
                                      revision_id=lease.revision_id,media_type=lease.media_type,blocks=blocks)
@@ -120,7 +120,7 @@ def finish_job(connection, lease: Lease, *, blocks=(), failure: str | None = Non
         return True
 
 
-def process_one(connection, organization_id: str, *, object_store=None) -> bool:
+def process_one(connection, organization_id: str, *, object_store=None, ocr=None) -> bool:
     lease = claim_job(connection, organization_id)
     if lease is None:
         return False
@@ -132,7 +132,7 @@ def process_one(connection, organization_id: str, *, object_store=None) -> bool:
             payload=object_store.get(lease.organization_id,lease.source_id,lease.revision_id,lease.object_ref)
             if not isinstance(payload,bytes) or len(payload)!=lease.object_ref.size or sha256(payload).hexdigest()!=lease.object_ref.digest:
                 raise IntakeRejected('Evidence object integrity mismatch')
-        blocks = parse_document(payload,lease.media_type)
+        blocks = parse_document(payload,lease.media_type,ocr=ocr)
     except ParseReviewRequired:
         return finish_job(connection,lease,failure='review_required')
     except Exception:

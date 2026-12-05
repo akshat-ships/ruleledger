@@ -40,6 +40,7 @@ class WorkerConfig:
     teams_client: object = field(default=None,repr=False)  # BotConnectorClient; Teams answers are not sent without it
     teams_answer_detail: str | None = None  # 'full' or 'link' (see domain.teams_cards)
     teams_tenant_id: str | None = None  # with teams_client: approval cards go to approvers' bot chats
+    ocr: object = field(default=None,repr=False)  # ingestion.ocr.TesseractOcr: scans and photos are read; None sends them to review
 
     def validate(self,lane):
         if lane not in LANES or not isinstance(self.organization_id,str) or not self.organization_id.strip() or not callable(self.connection_factory):
@@ -99,7 +100,8 @@ class Worker:
         if stage=='connector':
             return connector_scheduler.tick(connection,org,adapter_factory=c.adapter_factory,object_store=c.object_store)
         if stage=='parse':
-            return intake.process_one(connection,org,**({'object_store':c.object_store} if c.object_store is not None else {}))
+            return intake.process_one(connection,org,**({'object_store':c.object_store} if c.object_store is not None else {}),
+                                      **({'ocr':c.ocr} if c.ocr is not None else {}))
         if stage=='discover':
             return extraction_jobs.discover(connection,org)
         if stage=='extract':

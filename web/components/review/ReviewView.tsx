@@ -8,6 +8,7 @@ import { Approvals, ChainProgress } from "@/components/review/Approvals";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
+import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
 import { cx, fmtDate, fmtDateTime } from "@/lib/format";
 import type { Action, CandidatePreview, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
@@ -93,6 +94,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
               <Card className="p-3">
                 <p className="font-mono text-[11px] text-muted">{[p.title ?? p.source_id, p.citation, p.locator].filter(Boolean).join(" · ")}</p>
                 <p className="mt-1 text-sm text-ink">{p.text ?? "The passage is no longer available."}</p>
+                <ScanNote confidence={p.ocr_confidence} />
               </Card>
             </li>
           ))}
@@ -485,6 +487,7 @@ function Proposals() {
             </div>
           )}
           <p className="mt-2 border-l-2 border-hairline pl-3 text-sm text-muted">&ldquo;{p.quote}&rdquo;</p>
+          <ScanNote confidence={p.ocr_confidence} />
           <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
           {p.mentions && p.mentions.length > 0 && <Mentions mentions={p.mentions} contradictions={p.contradictions ?? 0} />}
           {open === p.proposal_id

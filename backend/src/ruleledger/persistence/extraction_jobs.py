@@ -151,14 +151,15 @@ def pending_proposals(connection,*,organization_id,workspace_id,identity):
     with connection.transaction(),connection.cursor() as cur:
         owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
         cur.execute('''SELECT p.id,p.kind,p.statement,p.source_id,p.revision_id,p.locator,p.quote,p.effective_date_hint,
-            p.effective_phrase,p.effective_basis,p.effective_note,p.effective_reference,p.case_id,p.case_relation,c.first_mention_at,p.warnings
+            p.effective_phrase,p.effective_basis,p.effective_note,p.effective_reference,p.case_id,p.case_relation,c.first_mention_at,p.warnings,
+            (SELECT b.ocr_confidence FROM canonical_blocks b WHERE (b.organization_id,b.source_id,b.revision_id,b.locator)=(p.organization_id,p.source_id,p.revision_id,p.locator))
             FROM extraction_proposals p JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(p.organization_id,p.source_id,p.revision_id)
             LEFT JOIN change_cases c ON (c.organization_id,c.workspace_id,c.id)=(p.organization_id,p.workspace_id,p.case_id)
             WHERE p.organization_id=%s AND p.workspace_id=%s AND p.candidate_id IS NULL AND g.principal_id=%s
             AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp() AND (c.id IS NULL OR c.status='open')
             ORDER BY COALESCE(c.first_mention_at,p.effective_reference),p.effective_reference,p.id LIMIT 300''',(organization_id,workspace_id,owner))
         fields=('proposal_id','kind','statement','source_id','revision_id','locator','quote','effective_date_hint',
-                'effective_phrase','effective_basis','effective_note','effective_reference','case_id','case_relation','first_mention_at','warnings')
+                'effective_phrase','effective_basis','effective_note','effective_reference','case_id','case_relation','first_mention_at','warnings','ocr_confidence')
         entries,cases=[],{}
         for row in cur.fetchall():
             item=dict(zip(fields,row))
@@ -170,7 +171,7 @@ def pending_proposals(connection,*,organization_id,workspace_id,identity):
                 entries.append(cases[case])
             else:
                 cases[case]['mentions'].append({k:item[k] for k in ('proposal_id','statement','source_id','revision_id','locator','quote',
-                    'case_relation','effective_date_hint','effective_phrase','effective_reference','warnings')})
+                    'case_relation','effective_date_hint','effective_phrase','effective_reference','warnings','ocr_confidence')})
                 cases[case]['case_warnings']=sorted(set(cases[case].get('case_warnings') or cases[case]['warnings'])|set(item['warnings']))
         for entry in entries:
             entry['contradictions']=sum(m['case_relation']=='contradicts' for m in entry['mentions'])

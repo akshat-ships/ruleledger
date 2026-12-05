@@ -62,11 +62,12 @@ def _passages(cur,organization_id,evidence):
     out=[]
     for source_id,revision_id,locator in evidence:
         cur.execute('''SELECT b.content,b.section_path,(SELECT value FROM revision_metadata m WHERE (m.organization_id,m.source_id,m.revision_id)=(b.organization_id,b.source_id,b.revision_id)
-                AND m.field='title') FROM canonical_blocks b WHERE b.organization_id=%s AND b.source_id=%s AND b.revision_id=%s AND b.locator=%s''',
+                AND m.field='title'),b.ocr_confidence FROM canonical_blocks b WHERE b.organization_id=%s AND b.source_id=%s AND b.revision_id=%s AND b.locator=%s''',
                     (organization_id,source_id,revision_id,locator))
         row=cur.fetchone()
         out.append(dict(source_id=source_id,revision_id=revision_id,locator=locator,text=row[0] if row else None,
-                        citation=citation_label(tuple(row[1] or ())) if row else None,title=row[2] if row else None))
+                        citation=citation_label(tuple(row[1] or ())) if row else None,title=row[2] if row else None,
+                        ocr_confidence=row[3] if row else None))
     return out
 
 

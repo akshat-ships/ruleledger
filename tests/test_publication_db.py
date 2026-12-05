@@ -1143,6 +1143,7 @@ class PublicationTests(unittest.TestCase):
         block=self.db.execute('SELECT content FROM canonical_blocks WHERE source_id=%s AND revision_id=%s AND locator=%s',
                               (passage['source_id'],passage['revision_id'],passage['locator'])).fetchone()[0]
         self.assertEqual(passage['text'],block)  # the reviewer reads the actual passage, not just its location
+        self.assertIsNone(passage['ocr_confidence'])  # typed text, not read from a scan
         self.assertEqual(preview_candidate(self.db,**reviewer,candidate_id=candidate)['decision_digest'],preview['decision_digest'])
         decide_candidate(self.db,**reviewer,candidate_id=candidate,decision_digest=preview['decision_digest'],approve=True,rationale='Confirmed')
         known=self.db.execute('SELECT recorded_at FROM publications').fetchone()[0]

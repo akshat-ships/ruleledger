@@ -177,7 +177,7 @@ class UploadReviewDecision(Body):
 class BinaryUpload(Body):
     title: Annotated[str,Field(min_length=1,max_length=200)]
     media_type: Annotated[str,Field(min_length=1,max_length=128)]
-    payload_base64: Annotated[str,Field(min_length=1,max_length=1398104)]
+    payload_base64: Annotated[str,Field(min_length=1,max_length=22369624)]  # base64 of MAX_BINARY_BYTES (16 MiB)
     request_key: Annotated[str,Field(min_length=1,max_length=128)]
     authorized: StrictBool
 
@@ -434,7 +434,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
                 raise HTTPException(415,'Unsupported upload encoding')
             raw=bytearray()
             async for chunk in request.stream():
-                if len(raw)+len(chunk)>1405000:
+                if len(raw)+len(chunk)>22375000:
                     raise HTTPException(413,'Upload request too large')
                 raw.extend(chunk)
             try:
@@ -450,7 +450,8 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             suffix={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx',
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx',
                 'application/vnd.openxmlformats-officedocument.presentationml.presentation':'pptx','text/html':'html',
-                'message/rfc822':'eml','text/vtt':'vtt','application/x-subrip':'srt','application/json':'json'}[media]
+                'message/rfc822':'eml','text/vtt':'vtt','application/x-subrip':'srt','application/json':'json',
+                'image/png':'png','image/jpeg':'jpg','image/tiff':'tif'}[media]
             return Response(payload,media_type='application/octet-stream',headers={'Content-Disposition':f'attachment; filename="review-original.{suffix}"',
                 'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Content-Security-Policy':'sandbox'})
 
