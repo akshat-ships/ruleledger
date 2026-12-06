@@ -37,7 +37,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(manifest['bots'][0]['scopes'], ['personal', 'team'])  # private Q&A; in teams, channel signals only (ADR-090)
         self.assertEqual(manifest['bots'][0]['commandLists'][0]['scopes'], ['personal'])
         self.assertEqual(manifest['authorization']['permissions']['resourceSpecific'],
-                         [{'name': 'ChannelMessage.Read.Group', 'type': 'Application'}])  # read only: the bot never posts in channels unasked
+                         [{'name': 'ChannelMessage.Read.Group', 'type': 'Application'},  # read only: the bot never posts in channels unasked
+                          {'name': 'ChannelMember.Read.Group', 'type': 'Application'}])  # channel members are its audience (ADR-097)
         self.assertTrue(manifest['webApplicationInfo']['resource'])
         self.assertEqual(manifest['validDomains'], ['ruleledger.contoso.example'])
         self.assertEqual(manifest['developer']['websiteUrl'], 'https://ruleledger.contoso.example')
