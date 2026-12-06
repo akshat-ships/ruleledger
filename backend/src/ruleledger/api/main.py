@@ -52,7 +52,7 @@ class AnswerQuery(ClaimQuery):
 def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection,
                governance_connection_factory=governance_connection,release_object_store=None,quarantine_object_store=None,
                microsoft_consent_binding=None,teams_binding=None,entra_keys=None,scim_connection_factory=None,slack_binding=None,
-               inbound_email_binding=None):
+               inbound_email_binding=None,administration_connection_factory=None):
     settings = settings or Settings.from_environment()
     if settings.release_database_url and settings.release_requires_object_storage and release_object_store is None:
         raise ValueError('Approved release object storage required')
@@ -224,6 +224,9 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
             read_claim=read_claim, search_claims=search_claims, change_feed=change_feed if settings.governance_database_url else None))
     if (teams_binding is None)!=(settings.teams_bot_app_id is None):
         raise ValueError('Teams bot needs both its settings and its verifier and client')
+    if settings.administration_database_url:
+        from ruleledger.api.administration import administration_connection, administration_router
+        app.include_router(administration_router(settings,verified_identity,administration_connection_factory or administration_connection))
     if inbound_email_binding is not None:
         if not settings.inbound_email_domain:
             raise ValueError('Inbound email needs RULELEDGER_INBOUND_EMAIL_DOMAIN')

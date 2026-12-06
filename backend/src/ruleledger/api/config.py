@@ -17,6 +17,7 @@ class Settings:
     database_url: str = field(repr=False)
     answer_database_url: str | None = field(default=None,repr=False)
     governance_database_url: str | None = field(default=None,repr=False)
+    administration_database_url: str | None = field(default=None,repr=False)
     release_database_url: str | None = field(default=None,repr=False)
     enable_binary_uploads: bool = False
     release_requires_object_storage: bool = False
@@ -105,6 +106,7 @@ class Settings:
                    enable_agent_api=os.environ.get('RULELEDGER_ENABLE_AGENT_API')=='true',
                    agent_allowed_origins=tuple(json.loads(os.environ.get('RULELEDGER_AGENT_ALLOWED_ORIGINS','[]'))),
                    public_url=os.environ.get('RULELEDGER_PUBLIC_URL') or None,
+                   administration_database_url=os.environ.get('RULELEDGER_ADMINISTRATION_DATABASE_URL') or None,
                    inbound_email_domain=(os.environ.get('RULELEDGER_INBOUND_EMAIL_DOMAIN') or '').lower() or None,
                    teams_bot_app_id=os.environ.get('RULELEDGER_TEAMS_BOT_APP_ID') or None,
                    teams_tenant_id=os.environ.get('RULELEDGER_TEAMS_TENANT_ID') or None,

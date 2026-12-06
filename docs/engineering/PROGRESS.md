@@ -336,3 +336,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Owners create forwarding addresses (Sources → Connections) with allowed sender domains and who may read what arrives; clients CC or forward rule changes there (ADR-100, migration 0072, setup in integrations/email).
 - The mail service posts signed raw MIME to `/inbound-email`. Mail is kept only from allowed domains with `dmarc=pass` in the receiving service's own Authentication-Results (forged headers ignored, tested), deduplicated by Message-ID, stored inside the existing manual-source boundary, and read like any email. Refusals log only outcome, sender domain and a hash. Own least-privilege role with a startup check.
 - Not done: attachments are not captured (upload them); no runtime wires a mail service yet.
+
+## 2026-12-06 — M23 administration in the app (branch `m23/admin-screens`)
+
+- Organization administrators, granted only from the command line (`grant-admin`), get an Administration page: people with status, roles and linked chat accounts; suspend (reason, reference) and lift; link, move and unlink Teams and Slack accounts; Entra group to role mappings; retention periods; service health counts (ADR-101, migration 0073).
+- Every action reuses the command line's audited function; the actor comes from the sign-in. Administrators cannot suspend themselves or each other in the app. Own database role with exact columns, column-level reads for health counts, provisioning-group membership and a startup check (tested by running every action under that role).
+- Not done: purge and erasure stay on the command line by design; retention is applied by the operator's scheduled job; no runtime creates the administration role yet.

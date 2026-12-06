@@ -38,6 +38,19 @@ export async function api<T>(path: string, init?: { method?: "GET" | "POST" | "P
   return (await response.json()) as T;
 }
 
+/** Organization administration lives outside any workspace: /api/rl/v1/admin/... */
+export async function adminApi<T>(path: string, init?: { method?: "GET" | "POST" | "PUT"; body?: unknown }): Promise<T> {
+  const response = await fetch(`/api/rl/v1/admin${path}`, {
+    method: init?.method ?? "GET",
+    headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    cache: "no-store",
+  });
+  if (response.status === 401) signInAgain();
+  if (!response.ok) throw new ApiError(response.status, await conflictDetail(response));
+  return (await response.json()) as T;
+}
+
 export async function conflictDetail(response: Response): Promise<string | undefined> {
   if (response.status !== 409) return undefined;
   try {

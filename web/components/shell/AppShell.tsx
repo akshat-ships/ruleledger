@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, ShieldCheck, Sparkles, Timer, X, type LucideIcon } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -15,6 +15,7 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   roles?: ("employee" | "reviewer" | "owner")[];
+  admin?: boolean;  // organization administrators only, whatever their workspace role
 }
 
 const NAV: NavItem[] = [
@@ -25,6 +26,7 @@ const NAV: NavItem[] = [
   { href: "/capture", label: "Capture", icon: BookOpen },
   { href: "/insights", label: "Insights", icon: Timer, roles: ["owner"] },
   { href: "/setup", label: "Setup", icon: Settings2, roles: ["owner"] },
+  { href: "/admin", label: "Administration", icon: ShieldCheck, admin: true },
 ];
 
 const ROLE_LABEL = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
@@ -43,11 +45,11 @@ export function Brand() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { me } = useMe();
+  const { me, admin } = useMe();
   const [open, setOpen] = useState(false);
   const [account, setAccount] = useState(false);
   if (isPublicPath(pathname)) return <>{children}</>;
-  const items = NAV.filter((item) => !item.roles || (me && item.roles.includes(me.role)));
+  const items = NAV.filter((item) => (item.admin ? admin : !item.roles || (me && item.roles.includes(me.role))));
   const who = me ? `${me.principal_id} · ${ROLE_LABEL[me.role]}` : "";
 
   return (

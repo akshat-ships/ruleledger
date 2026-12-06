@@ -21,13 +21,14 @@ in this repository. Progress, open issues and first-run evaluation numbers are i
 
 | Step | What exists |
 |---|---|
-| **Capture** | Connectors for Teams channels (by channel membership), Slack channels, shared mailboxes, SharePoint/OneDrive and meeting transcripts; document upload through a reviewed quarantine (Word, Excel, PowerPoint, PDF including scans and page photos via local OCR, email, chat exports, transcripts). Owners connect, pause and disconnect sources from the app. |
+| **Capture** | Connectors for Teams channels (by channel membership), Slack channels, shared mailboxes, SharePoint/OneDrive and meeting transcripts; document upload through a reviewed quarantine (Word, Excel, PowerPoint, PDF including scans and page photos via local OCR, email, chat exports, transcripts). Forwarding addresses capture rule-change email from any mail system (authenticated senders from allowed domains only). Owners connect, pause and disconnect sources from the app. |
 | **Understand** | Messages are triaged; rule changes are extracted with their effective date ("from Monday", "ab se", "new FY"), grouped into one change case per setting, and checked for text that tries to instruct the AI. |
 | **Decide** | An owner confirms each proposal; an independent reviewer and the configured approval chain (parallel steps, k-of-n, deadlines, delegation, client approvers by single-use link) approve it. Source authority decides between conflicting sources, not recency. |
 | **Publish** | Bitemporal rules: every version records when it is true and when it was known, links to its exact passage, and is replaced or retired, never deleted. |
 | **Tell people** | Change feed, email and Teams notifications, acknowledgement tracking, recall of answers that relied on the old rule. |
 | **Answer** | Questions in the web app, Teams or an API get answers only from published rules the asker may see, with citations; "as of" any date; otherwise a not-covered card routed to a named expert. |
 | **Keep it healthy** | A background scan flags rules whose sources were replaced and rules that disagree; owners retire or confirm them (Review → Rule health). Lead time per change is measured step by step (Insights). |
+| **Administer** | Organization administrators (granted by the operator) suspend and restore people, link Teams and Slack accounts, map Microsoft groups to roles, set retention and watch service health in the app. Purge and erasure stay with the operator. |
 
 Security model: PostgreSQL row-level security fences every tenant table by organization; each service runs as a
 least-privilege role with an exact column contract; evidence access is checked per person; model calls go through

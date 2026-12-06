@@ -22,6 +22,18 @@ const matches = {
 };
 const PDF = Buffer.from("%PDF-1.4\n% synthetic review original\n%%EOF\n");
 const fresh = () => ({
+  people: [
+    { principal_id: "owner", active: true, suspended: false, suspension_reason: null, suspended_at: null, admin: true, provisioned: false,
+      workspaces: [{ workspace_id: "ap", role: "owner", active: true }], accounts: [] },
+    { principal_id: "ravi", active: true, suspended: false, suspension_reason: null, suspended_at: null, admin: false, provisioned: true,
+      workspaces: [{ workspace_id: "ap", role: "employee", active: true }],
+      accounts: [{ kind: "entra", scope: null, subject: "ravi-oid", active: true },
+        { kind: "teams", scope: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", subject: "0f0f0f0f-1111-2222-3333-444444444444", active: true }] },
+    { principal_id: "meena", active: true, suspended: false, suspension_reason: null, suspended_at: null, admin: false, provisioned: false,
+      workspaces: [{ workspace_id: "ap", role: "reviewer", active: true }], accounts: [] },
+  ],
+  groups: { workspaces: ["ap"], groups: [{ group_id: "g-1", name: "AP Reviewers", members: 4, mappings: [] }] },
+  retention: null,
   uploads: [
     { upload_id: "up-1", title: "Northwind contract.pdf", media_type: "application/pdf", size_bytes: 40211, submitted_at: "2026-12-01T09:00:00+00:00",
       status: "quarantined", screening_status: "clean", review_status: "not_assigned", receipt_id: "rc-1", scan_job_status: "clean", scan_attempts: 1 },
@@ -171,6 +183,48 @@ createServer(async (req, res) => {
   }
   if (req.headers.authorization !== TOKEN) return send(res, 401, { detail: "Not authenticated" });
   if (role === "expired") return send(res, 401, { detail: "Authentication required" });
+  // Organization administration: only the owner persona is an administrator here.
+  if (p.startsWith("/v1/admin/")) {
+    if (role !== "owner") return send(res, 403, { detail: "Administrators only" });
+    if (p === "/v1/admin/me") return send(res, 200, { principal_id: "owner" });
+    if (p === "/v1/admin/people") return send(res, 200, { people: state.people });
+    const sus = p.match(/^\/v1\/admin\/people\/([^/]+)\/suspension(\/lift)?$/);
+    if (sus) {
+      const b = JSON.parse(body);
+      state.people = state.people.map((x) => x.principal_id !== sus[1] ? x : sus[2]
+        ? { ...x, active: true, suspended: false, suspension_reason: null, suspended_at: null }
+        : { ...x, active: false, suspended: true, suspension_reason: b.reason, suspended_at: "2026-12-06T10:00:00+00:00" });
+      return send(res, 200, sus[2] ? { restored: true } : { suspension_id: "s-1", bindings: 2, memberships: 1 });
+    }
+    if (p === "/v1/admin/accounts") {
+      const b = JSON.parse(body);
+      if (b.active === false) {
+        state.people = state.people.map((x) => ({ ...x, accounts: x.accounts.filter((a) => !(a.kind === b.kind && a.subject === b.account)) }));
+      } else {
+        if (state.people.some((x) => x.accounts.some((a) => a.kind === b.kind && a.subject === b.account)) && !b.replace)
+          return send(res, 409, { detail: "That Teams account is linked to someone else; choose to move it" });
+        state.people = state.people.map((x) => x.principal_id !== b.principal_id ? x
+          : { ...x, accounts: [...x.accounts, { kind: b.kind, scope: b.slack_team, subject: b.account, active: true }] });
+      }
+      return send(res, 200, { kind: b.kind, active: b.active !== false });
+    }
+    if (p === "/v1/admin/groups") return send(res, 200, state.groups);
+    if (p === "/v1/admin/groups/role") {
+      const b = JSON.parse(body);
+      state.groups.groups = state.groups.groups.map((g) => g.name !== b.group ? g
+        : { ...g, mappings: b.role ? [{ workspace_id: b.workspace_id, role: b.role }] : [] });
+      return send(res, 200, {});
+    }
+    if (p === "/v1/admin/retention" && req.method === "PUT") {
+      state.retention = { ...JSON.parse(body), set_by: "owner", set_at: "2026-12-06T10:00:00+00:00" };
+      return send(res, 200, { retention: state.retention });
+    }
+    if (p === "/v1/admin/retention") return send(res, 200, { retention: state.retention });
+    if (p === "/v1/admin/operations") return send(res, 200, { operations: { answers_queued: 2, answers_oldest_queued_seconds: 14, answers_1h: 31,
+      answers_failed_1h: 0, ingestion_backlog: 1, ingestion_failed: 1, extraction_backlog: 0, extraction_failed: 0, index_backlog: 3,
+      notifications_pending: 0, teams_replies_failed_1h: 0, budget_used_ratio: 0.42 } });
+    return send(res, 404, { detail: "Not found" });
+  }
   if (p === `${W}/me`) return send(res, 200, { principal_id: role === "owner" ? "owner" : "ravi", role, workspace_id: "ap" });
   if (p === `${W}/governance/pending`) return send(res, 200, { candidates: ["cand-1", "cand-2", "cand-3"].filter((c) => !decided.has(c)), questions: decided.has("q-1") ? [] : ["q-1"] });
   const corro = /\/governance\/candidates\/([^/]+)\/corroboration$/.exec(p);
