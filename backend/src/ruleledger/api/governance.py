@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import approval_chains, approval_delivery, connections as connection_requests, knowledge_scan, lead_time, source_audience
+from ruleledger.persistence import approval_chains, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -64,6 +64,12 @@ class ConnectionRequest(Body):
     link: Annotated[str|None,Field(max_length=2000)]=None
     collection_id: Annotated[str|None,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]=None
     authorized: StrictBool
+
+
+class InboundAddressRequest(Body):
+    label: Annotated[str,Field(min_length=1,max_length=80)]
+    allowed_domains: Annotated[list[Annotated[str,Field(min_length=3,max_length=253)]],Field(min_length=1,max_length=20)]
+    audience: Literal['workspace','reviewers','owners']
 
 
 class SourceAudience(Body):
@@ -283,6 +289,8 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             raise HTTPException(409,'Upload key conflict') from None
         except UploadLimit:
             raise HTTPException(429,'Quarantine intake limit reached') from None
+        except inbound_email.InboundRejected as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
         except source_audience.AudienceRejected as exc:
             raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
         except knowledge_scan.FindingUnavailable as exc:
@@ -410,6 +418,25 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.post('/connections',status_code=202)
     def request_connection(workspace_id:str,body:ConnectionRequest,identity=Depends(verified_identity)):
         return invoke(connection_requests.request_connection,workspace_id,identity,**body.model_dump())
+
+    def _with_address(item):
+        domain=settings.inbound_email_domain
+        return {**item,'address':f"{item['local_part']}@{domain}" if domain else None}
+
+    @router.get('/inbound-addresses')
+    def inbound_addresses(workspace_id:str,identity=Depends(verified_identity)):
+        items=invoke(inbound_email.list_addresses,workspace_id,identity)
+        return {'configured':bool(settings.inbound_email_domain),'addresses':[_with_address(i) for i in items]}
+
+    @router.post('/inbound-addresses',status_code=201)
+    def create_inbound_address(workspace_id:str,body:InboundAddressRequest,identity=Depends(verified_identity)):
+        if not settings.inbound_email_domain:
+            raise HTTPException(409,'Forwarding addresses are not set up for this deployment')
+        return _with_address(invoke(inbound_email.create_address,workspace_id,identity,**body.model_dump()))
+
+    @router.post('/inbound-addresses/{address_id}/disable')
+    def disable_inbound_address(workspace_id:str,address_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],identity=Depends(verified_identity)):
+        return invoke(inbound_email.disable_address,workspace_id,identity,address_id=address_id)
 
     @router.put('/sources/{source_id}/audience')
     def source_audience_route(workspace_id:str,source_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9:_.!-]{1,300}$')],body:SourceAudience,identity=Depends(verified_identity)):

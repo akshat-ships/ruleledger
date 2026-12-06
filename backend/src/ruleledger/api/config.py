@@ -32,6 +32,8 @@ class Settings:
     teams_tenant_id: str | None = None
     teams_workspace_id: str | None = None
     teams_service_hosts: tuple[str,...] = ()
+    # Forwarding addresses (M22): the mail domain addresses are created under, e.g. in.ruleledger.example.com.
+    inbound_email_domain: str | None = None
     # Entra ID sign-in (one tenant). When set, the API accepts Entra v2 access tokens with this delegated
     # scope instead of pinned-key tokens; `issuer` must be that tenant's v2.0 issuer and `audience` the API's client ID.
     entra_tenant_id: str | None = None
@@ -68,6 +70,10 @@ class Settings:
             public = urlparse(self.public_url)
             if public.scheme != 'https' or not public.hostname or public.query or public.fragment or public.path not in ('', '/'):
                 raise ValueError('Public URL must be an HTTPS origin')
+        if self.inbound_email_domain is not None:
+            from ruleledger.persistence.inbound_email import domain_ok
+            if not domain_ok(self.inbound_email_domain):
+                raise ValueError('Inbound email domain must be a domain name')
         if self.teams_bot_app_id is not None:
             from uuid import UUID
             try:
@@ -99,6 +105,7 @@ class Settings:
                    enable_agent_api=os.environ.get('RULELEDGER_ENABLE_AGENT_API')=='true',
                    agent_allowed_origins=tuple(json.loads(os.environ.get('RULELEDGER_AGENT_ALLOWED_ORIGINS','[]'))),
                    public_url=os.environ.get('RULELEDGER_PUBLIC_URL') or None,
+                   inbound_email_domain=(os.environ.get('RULELEDGER_INBOUND_EMAIL_DOMAIN') or '').lower() or None,
                    teams_bot_app_id=os.environ.get('RULELEDGER_TEAMS_BOT_APP_ID') or None,
                    teams_tenant_id=os.environ.get('RULELEDGER_TEAMS_TENANT_ID') or None,
                    teams_workspace_id=os.environ.get('RULELEDGER_TEAMS_WORKSPACE_ID') or None,

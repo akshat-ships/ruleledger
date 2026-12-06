@@ -3,6 +3,7 @@
 import { AlertTriangle, CheckCircle2, Clock, Pause, Play, Plug, PlugZap, ShieldCheck, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { ForwardingAddresses } from "@/components/sources/ForwardingAddresses";
 import { Select, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
@@ -253,6 +254,7 @@ export function Connections() {
   return (
     <div className="space-y-6">
       <AdminQueue />
+      <ForwardingAddresses />
       <RequestForm onDone={load} />
       {error ? <ErrorNote message={error} onRetry={load} /> : !list ? <SkeletonRows rows={2} /> : !list.length
         ? <Empty icon={Plug} title="Nothing connected yet">Connect the channels and mailboxes where your team agrees rule changes.</Empty>

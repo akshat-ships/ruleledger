@@ -86,3 +86,25 @@ test("disconnecting needs a reason and the impact acknowledged, and is refused i
   expect(sent).toEqual([{ expected_rules: 2, reason: "Channel archived; client moved to email" },
     { expected_rules: 3, reason: "Channel archived; client moved to email" }]);
 });
+
+test("an owner creates a forwarding address for a client, then stops it", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/sources");
+  await page.getByRole("tab", { name: "Connections" }).click();
+  const form = page.getByRole("region", { name: "Forwarding addresses" }).getByLabel("New forwarding address");
+  const create = form.getByRole("button", { name: "Create address" });
+  await form.getByLabel("Name").fill("Northwind changes");
+  await form.getByLabel("Sender domains allowed").fill("northwind.com, not a domain");
+  await form.getByLabel("Who can read what arrives").selectOption("workspace");
+  await create.click();
+  await expect(form.getByRole("alert")).toContainText("List the sender domains");
+  await form.getByLabel("Sender domains allowed").fill("northwind.com, kestrel.in");
+  await create.click();
+  const item = page.getByRole("list", { name: "Addresses" }).getByRole("listitem").first();
+  await expect(item).toContainText("northwind-changes-a1b2c3d4e5@in.ruleledger.test");
+  await expect(item).toContainText("From northwind.com, kestrel.in · readable by everyone in the workspace");
+  const sent = (await calls(page)).filter((c) => c.method === "POST" && c.path.endsWith("/inbound-addresses")).pop();
+  expect(sent?.body).toEqual({ label: "Northwind changes", allowed_domains: ["northwind.com", "kestrel.in"], audience: "workspace" });
+  await item.getByRole("button", { name: "Stop accepting mail" }).click();
+  await expect(item).toContainText("Stopped");
+});

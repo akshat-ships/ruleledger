@@ -788,6 +788,44 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "InboundAddressRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "allowed_domains": {
+      "items": {
+       "maxLength": 253,
+       "minLength": 3,
+       "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Allowed Domains",
+      "type": "array"
+     },
+     "audience": {
+      "enum": [
+       "workspace",
+       "reviewers",
+       "owners"
+      ],
+      "title": "Audience",
+      "type": "string"
+     },
+     "label": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "allowed_domains",
+     "audience"
+    ],
+    "title": "InboundAddressRequest",
+    "type": "object"
+   },
    "KnowHow": {
     "additionalProperties": false,
     "properties": {
@@ -3997,6 +4035,150 @@
      }
     ],
     "summary": "Finding Retirement"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/inbound-addresses": {
+   "get": {
+    "operationId": "inbound_addresses_v1_workspaces__workspace_id__governance_inbound_addresses_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Inbound Addresses"
+   },
+   "post": {
+    "operationId": "create_inbound_address_v1_workspaces__workspace_id__governance_inbound_addresses_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/InboundAddressRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Inbound Address"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/inbound-addresses/{address_id}/disable": {
+   "post": {
+    "operationId": "disable_inbound_address_v1_workspaces__workspace_id__governance_inbound_addresses__address_id__disable_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "address_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9-]{1,64}$",
+       "title": "Address Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Disable Inbound Address"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/lead-times": {

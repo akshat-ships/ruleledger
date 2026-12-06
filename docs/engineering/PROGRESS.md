@@ -330,3 +330,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 
 - Found while starting the email connector: a released upload was readable by its owner (and optionally one reviewer) for 24 hours and by nobody else, ever, so rules published from uploaded SOPs were never answered for processors, and after a day not for the owner.
 - Owners now choose who may read each uploaded document (everyone in the workspace, reviewers and owners, owners only) with a reason, on Sources; the worker keeps per-person grants in step with membership every five minutes (ADR-099, migration 0071). Undecided uploads stay with the owners, renewed. The governance role still cannot create grants.
+
+## 2026-12-06 — M22 forwarding addresses (branch `m22/email-in`)
+
+- Owners create forwarding addresses (Sources → Connections) with allowed sender domains and who may read what arrives; clients CC or forward rule changes there (ADR-100, migration 0072, setup in integrations/email).
+- The mail service posts signed raw MIME to `/inbound-email`. Mail is kept only from allowed domains with `dmarc=pass` in the receiving service's own Authentication-Results (forged headers ignored, tested), deduplicated by Message-ID, stored inside the existing manual-source boundary, and read like any email. Refusals log only outcome, sender domain and a hash. Own least-privilege role with a startup check.
+- Not done: attachments are not captured (upload them); no runtime wires a mail service yet.
