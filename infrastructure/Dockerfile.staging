@@ -1,5 +1,8 @@
 FROM python:3.12-slim
 WORKDIR /app
+# Local OCR for scanned PDFs and page photos (M15): Tesseract with English and Hindi, Poppler to rasterise pages.
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements-*.txt /app/backend/
 RUN python -m pip install --no-cache-dir -r backend/requirements-api.txt -r backend/requirements-parsers.txt
 COPY backend/src /app/backend/src

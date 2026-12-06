@@ -1,6 +1,6 @@
 {
   "tool": "bandit",
-  "reviewed": "2026-12-03",
+  "reviewed": "2026-12-05",
   "accepted": [
     {
       "file": "backend/src/ruleledger/ingestion/screening.py",
@@ -121,6 +121,24 @@
       "test_id": "B310",
       "line": "with urlopen(req,timeout=15) as res:return json.load(res)",
       "reason": "Synthetic smoke client calling a fixed http://127.0.0.1 URL; not used in customer environments."
+    },
+    {
+      "file": "backend/src/ruleledger/ingestion/ocr.py",
+      "test_id": "B404",
+      "line": "import subprocess",
+      "reason": "Local OCR (M15) runs the installed Tesseract and Poppler binaries; no shell is ever used."
+    },
+    {
+      "file": "backend/src/ruleledger/ingestion/ocr.py",
+      "test_id": "B603",
+      "line": "done = subprocess.run(args, input=stdin, capture_output=True, timeout=self.timeout, check=False,",
+      "reason": "Argument list from absolute binary paths (shutil.which) and validated options; untrusted bytes go only to stdin or a private temp file; timeout and a minimal environment."
+    },
+    {
+      "file": "backend/src/ruleledger/ingestion/ocr.py",
+      "test_id": "B603",
+      "line": "installed = subprocess.run([shutil.which('tesseract'), '--list-langs'], capture_output=True, timeout=30,",
+      "reason": "Fixed argument list to list installed OCR languages at worker start; no input data."
     }
   ]
 }

@@ -33,9 +33,11 @@ def _office_preflight(payload):
 
 
 class _Collector:
-    def __init__(self):
+    def __init__(self, ocr=None):
         self.blocks = []
         self.characters = 0
+        self.ocr = ocr  # local OCR engine (ingestion.ocr.TesseractOcr) or None: scans go to review
+        self.page_words: dict[int, dict[str, int]] = {}  # page number -> OCR word -> lowest confidence, for pages read from a scan
 
     def add(self, kind, locator, content, level=None):
         if not content.strip():
@@ -45,7 +47,12 @@ class _Collector:
             raise ParseReviewRequired('extracted_content_limit')
         if '\x00' in content:
             raise ParseReviewRequired('invalid_extracted_text')
-        self.blocks.append(Block(len(self.blocks),kind,locator,content,level))
+        confidence = None
+        if self.page_words and locator.startswith('page:'):
+            words = self.page_words.get(int(locator.split(':')[1]))
+            if words is not None:  # rated by its weakest recognised word
+                confidence = min((c for w, c in words.items() if w in content), default=min(words.values(), default=0))
+        self.blocks.append(Block(len(self.blocks),kind,locator,content,level,ocr_confidence=confidence))
 
     def row(self, locator, cells):
         if any(c != '' for c in cells):
@@ -182,14 +189,40 @@ def _pdf(payload, out):
     pages = _pdf_pages(payload)
     if len(pages) != len(doc.pages):
         raise ParseReviewRequired('pdf_page_mismatch')
-    for page in pages:
+    for number, page in enumerate(pages, 1):
         if not page.runs:
-            raise ParseReviewRequired('pdf_page_requires_ocr')
+            if out.ocr is None:
+                raise ParseReviewRequired('pdf_page_requires_ocr')
+            pages[number - 1] = _ocr_page(out, out.ocr.read_pdf_page(payload, number), number)
+            continue
         text = ''.join(r.text for r in page.runs)
         if text.count('\ufffd') + 6 * text.count('(cid:') > 0.05 * len(text):
             raise ParseReviewRequired('pdf_text_unreadable')
     for kind, locator, content, level in layout(pages):
         out.add(kind, locator, content, level)
+
+
+def _ocr_page(out, read, number):
+    """A page read by OCR as layout input; its blocks carry their weakest word's confidence. Blank pages stay empty."""
+    from ruleledger.ingestion.ocr import checked, to_page, word_confidences
+    from ruleledger.ingestion.pdf_layout import Page
+    if checked(read) is None:
+        return Page(1.0, 1.0, ())
+    out.page_words[number] = word_confidences(read)
+    return to_page(read)
+
+
+def _image(payload, out):
+    """A scan or photo of a page (PNG, JPEG, TIFF): one page, read by OCR."""
+    from ruleledger.ingestion.pdf_layout import layout
+    if out.ocr is None:
+        raise ParseReviewRequired('image_requires_ocr')
+    page = _ocr_page(out, out.ocr.read_image(payload), 1)
+    for kind, locator, content, level in layout([page]):
+        out.add(kind, locator, content, level)
+
+
+IMAGE_TYPES = ('image/png', 'image/jpeg', 'image/tiff')
 
 
 def _csv(payload,out):
@@ -201,18 +234,19 @@ def _csv(payload,out):
         out.row(f'row:{row_no}',row)
 
 
-def parse_document(payload: bytes, media_type: str) -> tuple[Block,...]:
+def parse_document(payload: bytes, media_type: str, *, ocr=None) -> tuple[Block,...]:
+    """Canonical blocks. With an OCR engine, scanned PDF pages and page images are read; without one they need review."""
     if not 0 < len(payload) <= MAX_PAYLOAD:
         raise ParseReviewRequired('payload_size')
     if media_type in ('text/plain','text/markdown'):
         return annotate(parse_text(payload,media_type))
-    parsers = {DOCX:_docx,XLSX:_xlsx,PPTX:_pptx,'application/pdf':_pdf,'text/csv':_csv,**COMMUNICATION_PARSERS}
+    parsers = {DOCX:_docx,XLSX:_xlsx,PPTX:_pptx,'application/pdf':_pdf,'text/csv':_csv,**dict.fromkeys(IMAGE_TYPES,_image),**COMMUNICATION_PARSERS}
     parser = parsers.get(media_type)
     if parser is None:
         raise ParseReviewRequired('unsupported_format')
     if media_type in (DOCX,XLSX,PPTX):
         _office_preflight(payload)
-    out = _Collector()
+    out = _Collector(ocr)
     try:
         parser(payload,out)
     except (ParseReviewRequired, ImportError):

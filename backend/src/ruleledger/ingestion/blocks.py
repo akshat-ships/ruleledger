@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 
 
-MAX_PAYLOAD = 1_048_576
+MAX_PAYLOAD = 16_777_216  # binary evidence (0066); text uploads stay at 64 KiB
 MAX_BLOCKS = 20_000
 
 
@@ -20,6 +20,7 @@ class Block:
     content: str
     level: int | None = None  # heading level, 1 = top
     section: tuple[str, ...] = ()  # enclosing headings, outermost first
+    ocr_confidence: int | None = None  # read from a scan or photo: the OCR engine's confidence for its page (0-100)
 
 
 def parse_text(payload: bytes, media_type: str) -> tuple[Block, ...]:

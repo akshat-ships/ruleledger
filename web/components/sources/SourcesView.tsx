@@ -137,15 +137,16 @@ const BINARY_TYPES: Record<string, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   html: "text/html", htm: "text/html", eml: "message/rfc822", vtt: "text/vtt", srt: "application/x-subrip", json: "application/json",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", tif: "image/tiff", tiff: "image/tiff",
 };
 const KIND: Record<string, string> = {
   "text/plain": "Text", "text/markdown": "Markdown", "application/pdf": "PDF", [BINARY_TYPES.docx]: "Word", [BINARY_TYPES.xlsx]: "Excel",
   [BINARY_TYPES.pptx]: "PowerPoint", "text/html": "Web page", "message/rfc822": "Email", "text/vtt": "Transcript", "application/x-subrip": "Transcript",
-  "application/json": "Chat export",
+  "application/json": "Chat export", "image/png": "Scan or photo", "image/jpeg": "Scan or photo", "image/tiff": "Scan",
 };
 const size = (bytes: number) => (bytes < 1024 ? `${bytes} bytes` : bytes < 1_048_576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`);
 const MAX_TEXT = 65_536;
-const MAX_BINARY = 1_048_576;
+const MAX_BINARY = 16_777_216;
 
 function stage(u: Upload, releaseEnabled: boolean): { text: string; action?: "assign" | "release" } {
   if (u.status === "released") return { text: "Sent for processing" };
@@ -178,14 +179,14 @@ function UploadForm({ binaryEnabled, onDone }: { binaryEnabled: boolean; onDone:
   const text = TEXT_TYPES[ext];
   const binary = binaryEnabled ? BINARY_TYPES[ext] : undefined;
   const problem = !file ? "" : !text && !binary ? "This kind of file isn't supported."
-    : file.size === 0 ? "The file is empty." : file.size > (text ? MAX_TEXT : MAX_BINARY) ? `The file is larger than ${text ? "64 KB" : "1 MB"}.` : "";
+    : file.size === 0 ? "The file is empty." : file.size > (text ? MAX_TEXT : MAX_BINARY) ? `The file is larger than ${text ? "64 KB" : "16 MB"}.` : "";
   const accept = Object.keys({ ...TEXT_TYPES, ...(binaryEnabled ? BINARY_TYPES : {}) }).map((e) => `.${e}`).join(",");
   return (
     <Card className="space-y-3 p-4">
       <p className="text-sm font-semibold">Add a document</p>
       <p className="text-sm text-muted">It stays in quarantine until it has been screened, checked by a second person and released by you. Nothing in it becomes a rule without review.</p>
       <label className="block text-sm text-ink">
-        <span className="mb-1 block">File ({binaryEnabled ? "PDF, Word, Excel, PowerPoint, email, transcript or chat export up to 1 MB; " : ""}text or Markdown up to 64 KB)</span>
+        <span className="mb-1 block">File ({binaryEnabled ? "PDF (scanned too), Word, Excel, PowerPoint, email, transcript, chat export or a photo of a page up to 16 MB; " : ""}text or Markdown up to 64 KB)</span>
         <input type="file" accept={accept} className="block w-full text-sm" onChange={(e) => {
           const f = e.target.files?.[0] ?? null;
           setFile(f);

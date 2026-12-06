@@ -10,6 +10,7 @@ from ruleledger.ai.embeddings import BedrockEmbeddingModel
 from ruleledger.ai.gateway import BedrockModel
 from ruleledger.ai.governance import BudgetDenied,Route,bedrock_client
 from ruleledger.worker import WorkerConfig,postgres_factory
+from ruleledger.ingestion.ocr import ocr_from_env
 
 
 STAGES=('embedding','rerank','generate','verify','extract')
@@ -88,7 +89,8 @@ def build_bedrock_worker(policy,*,session,connection_factory,enabled=False,ident
             for stage,route in policy.routes.items()}
     return WorkerConfig(organization_id=policy.organization_id,connection_factory=connection_factory,
         extraction_route=policy.routes['extract'],extraction_model=models['extract'],
-        answer_routes={s:policy.routes[s] for s in STAGES if s!='extract'},answer_models={s:models[s] for s in STAGES if s!='extract'},object_store=object_store)
+        answer_routes={s:policy.routes[s] for s in STAGES if s!='extract'},answer_models={s:models[s] for s in STAGES if s!='extract'},object_store=object_store,
+        ocr=ocr_from_env())
 
 
 def build_worker():
