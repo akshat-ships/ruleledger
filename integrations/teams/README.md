@@ -69,8 +69,8 @@ the app installed.
 
 ## 5. Add it to a team (channels picked up within seconds)
 
-A team owner adds the app to a team and consents to **ChannelMessage.Read.Group** (resource-specific consent;
-no tenant-wide permission). From then on, a message in that team's channels makes Ruleledger fetch the thread
+A team owner adds the app to a team and consents to **ChannelMessage.Read.Group** and **ChannelMember.Read.Group**
+(resource-specific consent; no tenant-wide permission). From then on, a message in that team's channels makes Ruleledger fetch the thread
 now, instead of at the connector's next pass:
 
 - only for channels an owner has connected as a Teams channel source (Sources → Microsoft); others are ignored;
@@ -80,6 +80,33 @@ now, instead of at the connector's next pass:
   mention gets a pointer to the private chat.
 
 Private and shared channels are not covered: Microsoft does not reliably deliver their messages to bots.
+
+## 5a. Connect a channel by membership (who can see what it brings in)
+
+When the app is added to a team, the team owner also consents to **ChannelMember.Read.Group**. A Teams channel
+source can then be activated *by membership*: the app reads the channel's messages and members with its own
+token, and every member of the channel in your tenant who is a Ruleledger person can see the threads it brings in
+(and the rules quoting them). Nobody has to sign in separately, and there is no five-person limit.
+
+1. An owner requests the channel (Sources → Connections, paste "Get link to channel"); a different administrator
+   approves it there.
+2. An administrator activates it:
+
+   ```
+   RULELEDGER_ADMIN_DATABASE_URL=... RULELEDGER_ORGANIZATION_ID=... \
+   RULELEDGER_TEAMS_TENANT_ID=<tenant> RULELEDGER_TEAMS_BOT_APP_ID=<app id> RULELEDGER_TEAMS_APP_SECRET=<secret> \
+   python -m ruleledger.admin activate-teams-channel --workspace ap --request <request id>
+   ```
+
+   It checks, with the app's own token, that the channel is visible, is standard or private (shared channels are
+   refused: their members span organizations), has members in your tenant, and that its messages can be read.
+   It prints how many members will be able to see it.
+3. Members are re-read every few minutes; someone who leaves the channel loses access to its threads at the next
+   access refresh, and someone who joins gains it.
+
+Guests from other tenants are never granted. People are matched by their Entra object ID, the same identity they
+sign in to Ruleledger with. Mailboxes, SharePoint libraries and transcripts still use the delegated pilot model
+(at most five consenting people).
 
 ## 6. Approval cards
 

@@ -32,7 +32,8 @@
   "authorization": {
     "permissions": {
       "resourceSpecific": [
-        { "name": "ChannelMessage.Read.Group", "type": "Application" }
+        { "name": "ChannelMessage.Read.Group", "type": "Application" },
+        { "name": "ChannelMember.Read.Group", "type": "Application" }
       ]
     }
   },

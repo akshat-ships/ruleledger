@@ -150,6 +150,10 @@ def main(argv=None):
     cmd = commands.add_parser('activate-slack', help='activate an approved Slack channel request (needs RULELEDGER_SLACK_BOT_TOKEN)')
     cmd.add_argument('--workspace', required=True)
     cmd.add_argument('--request', required=True, help='onboarding request ID, approved by an administrator')
+    cmd = commands.add_parser('activate-teams-channel', help='activate an approved Teams channel request by channel membership '
+                              '(needs RULELEDGER_TEAMS_TENANT_ID, RULELEDGER_TEAMS_BOT_APP_ID, RULELEDGER_TEAMS_APP_SECRET)')
+    cmd.add_argument('--workspace', required=True)
+    cmd.add_argument('--request', required=True, help='onboarding request ID, approved by an administrator')
     purge = commands.add_parser('purge-source', help='remove a source and everything derived from it (cannot be undone)')
     purge.add_argument('--source', required=True)
     purge.add_argument('--revision', action='append', help='only these revisions (repeatable); default all')
@@ -248,6 +252,20 @@ def main(argv=None):
                 except Exception as exc:
                     raise AdminRejected(f'Slack activation failed: {exc}'[:300]) from None
                 print(f"Activated: connection {result['connection_id']}, {result['members']} channel members.")
+                return 0
+            if args.command == 'activate-teams-channel':
+                from ruleledger.ingestion.microsoft_transport import EntraApplicationToken
+                from ruleledger.persistence.teams_activation import activate_teams_channel
+                tenant, app = os.environ.get('RULELEDGER_TEAMS_TENANT_ID'), os.environ.get('RULELEDGER_TEAMS_BOT_APP_ID')
+                secret = os.environ.get('RULELEDGER_TEAMS_APP_SECRET')
+                try:
+                    token = EntraApplicationToken(tenant_id=tenant, client_id=app, secret_provider=lambda: secret, enabled=bool(secret))
+                    result = activate_teams_channel(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
+                                                    tenant_id=tenant, token_source=token)
+                except Exception as exc:
+                    raise AdminRejected(f'Teams channel activation failed: {exc}'[:300]) from None
+                print(f"Activated: connection {result['connection_id']}, {result['channel_kind']} channel, "
+                      f"{result['members']} members in your organization can see what it brings in.")
                 return 0
             common = dict(organization_id=org, workspace_id=args.workspace, actor=args.by, tenant_id=args.tenant, object_id=args.object_id)
             if args.command == 'link-teams':

@@ -33,7 +33,7 @@ interface AdminRequest { request_id: string; collection_id: string; requested_by
 
 const KINDS: { value: Provider; label: string; how: string; byLink: boolean }[] = [
   { value: "microsoft-teams-channel", label: "Teams channel", byLink: true,
-    how: "In Teams, open the channel's ⋯ menu, choose Get link to channel, and paste it here." },
+    how: "In Teams, open the channel's ⋯ menu, choose Get link to channel, and paste it here. The Ruleledger app must be added to the team; everyone in the channel will be able to see what it brings in." },
   { value: "slack-channel", label: "Slack channel", byLink: true,
     how: "Open the channel in Slack in a web browser and paste the address (app.slack.com/client/T…/C…). Your Slack admin must add the Ruleledger app to it." },
   { value: "microsoft-mailbox", label: "Shared mailbox folder", byLink: false, how: "Ask your Microsoft administrator for the folder's identifier." },
