@@ -17,7 +17,6 @@ class Settings:
     database_url: str = field(repr=False)
     answer_database_url: str | None = field(default=None,repr=False)
     governance_database_url: str | None = field(default=None,repr=False)
-    administration_database_url: str | None = field(default=None,repr=False)
     release_database_url: str | None = field(default=None,repr=False)
     enable_binary_uploads: bool = False
     release_requires_object_storage: bool = False
@@ -42,6 +41,7 @@ class Settings:
     # SCIM provisioning: SHA-256 (hex) of the bearer token Entra sends, and the SCIM database role.
     scim_token_sha256: str | None = field(default=None,repr=False)
     scim_database_url: str | None = field(default=None,repr=False)
+    administration_database_url: str | None = field(default=None,repr=False)  # last: Settings is also built positionally
 
     def __post_init__(self):
         required=(self.organization_id, self.issuer, self.audience, self.database_url)+(() if self.entra_tenant_id else (self.public_key,))
