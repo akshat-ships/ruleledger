@@ -55,6 +55,7 @@ const fresh = () => ({
     { position: 2, name: "Client", members: ["client-1"], required: 1, deadline_days: 2, escalate_to: null, external: true, share_evidence: false }],
     people: { "client-1": "Anita Rao (Northwind)" } }],
   sopAudience: "undecided",
+  addresses: [],
   findings: [
     { id: "f-1", kind: "outdated_source", reason: "Still in force, but every source for it is superseded (upload:sop31.docx). Confirm it from the current source or retire it.",
       first_seen: "2026-12-01T09:00:00Z", label: "percent of line", version_id: "v31", statement: "Price excess is allowed up to 2% of line value.",
@@ -261,6 +262,23 @@ createServer(async (req, res) => {
   const merge = /\/governance\/entities\/([^/]+)\/merge$/.exec(p);
   if (merge) { const gone = JSON.parse(body).merge_id; state.entities = state.entities.filter((e) => e.id !== gone); return send(res, 200, {}); }
   // Approval chains
+  if (p === `${W}/governance/inbound-addresses` && req.method === "GET") return send(res, 200, { configured: true, addresses: state.addresses });
+  if (p === `${W}/governance/inbound-addresses`) {
+    const b = JSON.parse(body);
+    if (b.allowed_domains.some((d) => !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)))
+      return send(res, 409, { detail: "List the sender domains allowed to use it, like client.com" });
+    const local = `${b.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-a1b2c3d4e5`;
+    state.addresses.unshift({ address_id: `addr-${state.addresses.length + 1}`, address: `${local}@in.ruleledger.test`, label: b.label,
+      allowed_domains: b.allowed_domains, audience: b.audience, created_by: "owner", created_at: "2026-12-06T09:00:00Z", disabled_at: null,
+      accepted_30d: 0, refused_30d: 0, last_accepted_at: null });
+    return send(res, 201, state.addresses[0]);
+  }
+  const disableAddress = /\/governance\/inbound-addresses\/([^/]+)\/disable$/.exec(p);
+  if (disableAddress) {
+    const a = state.addresses.find((x) => x.address_id === disableAddress[1]);
+    a.disabled_at = "2026-12-06T10:00:00Z";
+    return send(res, 200, { address_id: a.address_id, disabled: true });
+  }
   if (p === `${W}/governance/connections` && req.method === "GET") return send(res, 200, { connections: state.connections });
   if (p === `${W}/governance/connections`) {
     const b = JSON.parse(body);
