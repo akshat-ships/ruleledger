@@ -41,6 +41,7 @@ class Settings:
     # SCIM provisioning: SHA-256 (hex) of the bearer token Entra sends, and the SCIM database role.
     scim_token_sha256: str | None = field(default=None,repr=False)
     scim_database_url: str | None = field(default=None,repr=False)
+    administration_database_url: str | None = field(default=None,repr=False)  # last: Settings is also built positionally
 
     def __post_init__(self):
         required=(self.organization_id, self.issuer, self.audience, self.database_url)+(() if self.entra_tenant_id else (self.public_key,))
@@ -105,6 +106,7 @@ class Settings:
                    enable_agent_api=os.environ.get('RULELEDGER_ENABLE_AGENT_API')=='true',
                    agent_allowed_origins=tuple(json.loads(os.environ.get('RULELEDGER_AGENT_ALLOWED_ORIGINS','[]'))),
                    public_url=os.environ.get('RULELEDGER_PUBLIC_URL') or None,
+                   administration_database_url=os.environ.get('RULELEDGER_ADMINISTRATION_DATABASE_URL') or None,
                    inbound_email_domain=(os.environ.get('RULELEDGER_INBOUND_EMAIL_DOMAIN') or '').lower() or None,
                    teams_bot_app_id=os.environ.get('RULELEDGER_TEAMS_BOT_APP_ID') or None,
                    teams_tenant_id=os.environ.get('RULELEDGER_TEAMS_TENANT_ID') or None,

@@ -21,6 +21,8 @@ export function apiPath(segments: string[], workspace: string): string | null {
   for (const s of segments) {
     if (!s || s === "." || s === ".." || /[\\/%]/.test(s) || s.length > 512 || /[\u0000-\u001f\u007f]/.test(s)) return null;
   }
+  // Organization administration (/v1/admin/...) is not tied to a workspace; the API checks the administrator itself.
+  if (segments[0] === "v1" && segments[1] === "admin" && segments.length >= 3) return "/" + segments.map(encodeURIComponent).join("/");
   if (segments[0] !== "v1" || segments[1] !== "workspaces" || segments[2] !== workspace || segments.length < 4) return null;
   return "/" + segments.map(encodeURIComponent).join("/");
 }

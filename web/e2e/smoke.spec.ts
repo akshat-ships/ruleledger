@@ -16,8 +16,10 @@ async function ask(page: Page, question: string) {
 
 test("proxy rules", () => {
   expect(apiPath(["v1", "workspaces", "ap", "changes"], "ap")).toBe("/v1/workspaces/ap/changes");
+  expect(apiPath(["v1", "admin", "people", "ravi", "suspension"], "ap")).toBe("/v1/admin/people/ravi/suspension");
   for (const bad of [["v1", "workspaces", "other", "changes"], ["v1", "workspaces", "ap"], ["v1", "workspaces", "ap", ".."],
-    ["v1", "workspaces", "ap", "a%2fb"], ["v2", "workspaces", "ap", "x"], ["v1", "workspaces", "ap", "x\u0000"]]) {
+    ["v1", "workspaces", "ap", "a%2fb"], ["v2", "workspaces", "ap", "x"], ["v1", "workspaces", "ap", "x\u0000"], ["v1", "admin"],
+    ["v1", "admin", ".."], ["v1", "admin", "people", "a%2fb"]]) {
     expect(apiPath(bad, "ap")).toBeNull();
   }
   expect(sameOrigin("GET", null, "app.example")).toBe(true);

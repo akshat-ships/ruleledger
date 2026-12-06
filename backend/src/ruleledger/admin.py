@@ -13,6 +13,8 @@
     python -m ruleledger.admin ops-status              # queue depths, failures, backlog, spend
     python -m ruleledger.admin suspend-person --principal <id> --by admin-id --reason "..." [--reference INC-1]
     python -m ruleledger.admin lift-suspension --principal <id> --by admin-id --reason "..."
+    python -m ruleledger.admin grant-admin --principal <id> --by operator-id   # Administration page in the app
+    python -m ruleledger.admin revoke-admin --principal <id> --by operator-id
     python -m ruleledger.admin export-audit --since 2026-01-01 --until 2027-01-01 --out audit.jsonl
     python -m ruleledger.admin verify-audit audit.jsonl
 
@@ -55,10 +57,28 @@ def _actor(cur, organization_id, workspace_id, actor):
         raise AdminRejected('The acting administrator must be an active owner of the workspace')
 
 
-def link_teams(connection, *, organization_id, workspace_id, actor, principal_id, tenant_id, object_id, replace=False):
+def grant_admin(connection, *, organization_id, principal_id, actor, active=True):
+    """Organization administrators are made only here, by the operator: the app cannot create one."""
+    from ruleledger.persistence.provisioning import audit
+    with connection.transaction(), connection.cursor() as cur:
+        if active and not cur.execute('SELECT 1 FROM principals WHERE organization_id=%s AND id=%s AND active', (organization_id, principal_id)).fetchone():
+            raise AdminRejected('No active person with that ID')
+        if active:
+            cur.execute('''INSERT INTO organization_admins (organization_id,principal_id,granted_by,active) VALUES (%s,%s,%s,true)
+                ON CONFLICT (organization_id,principal_id) DO UPDATE SET active=true,granted_by=EXCLUDED.granted_by,granted_at=clock_timestamp()''',
+                        (organization_id, principal_id, actor))
+        elif cur.execute('UPDATE organization_admins SET active=false WHERE organization_id=%s AND principal_id=%s AND active RETURNING 1',
+                         (organization_id, principal_id)).fetchone() is None:
+            raise AdminRejected('That person is not an administrator')
+        audit(cur, organization_id, actor=actor, action='admin_granted' if active else 'admin_revoked', subject_type='principal',
+              subject_id=principal_id)
+
+
+def link_teams(connection, *, organization_id, workspace_id, actor, principal_id, tenant_id, object_id, replace=False, admin_verified=False):
     issuer, subject = TEAMS_ISSUER.format(_guid(tenant_id)), _guid(object_id)
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, organization_id, workspace_id, actor)
+        if not admin_verified:  # the app checks organization administrators itself
+            _actor(cur, organization_id, workspace_id, actor)
         if not cur.execute('''SELECT 1 FROM principals p JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
                 WHERE p.organization_id=%s AND p.id=%s AND p.active AND m.workspace_id=%s AND m.active''',
                            (organization_id, principal_id, workspace_id)).fetchone():
@@ -74,10 +94,11 @@ def link_teams(connection, *, organization_id, workspace_id, actor, principal_id
                tenant_id=_guid(tenant_id), object_id=subject, replaced=existing[0] if existing and existing[0] != principal_id else None)
 
 
-def unlink_teams(connection, *, organization_id, workspace_id, actor, tenant_id, object_id):
+def unlink_teams(connection, *, organization_id, workspace_id, actor, tenant_id, object_id, admin_verified=False):
     issuer, subject = TEAMS_ISSUER.format(_guid(tenant_id)), _guid(object_id)
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, organization_id, workspace_id, actor)
+        if not admin_verified:  # the app checks organization administrators itself
+            _actor(cur, organization_id, workspace_id, actor)
         row = cur.execute('''UPDATE identity_bindings SET active=false WHERE organization_id=%s AND issuer=%s AND subject=%s AND active
             RETURNING principal_id''', (organization_id, issuer, subject)).fetchone()
         if row is None:
@@ -86,7 +107,7 @@ def unlink_teams(connection, *, organization_id, workspace_id, actor, tenant_id,
                tenant_id=_guid(tenant_id), object_id=subject)
 
 
-def link_slack(connection, *, organization_id, workspace_id, actor, principal_id, team, user, replace=False, active=True):
+def link_slack(connection, *, organization_id, workspace_id, actor, principal_id, team, user, replace=False, active=True, admin_verified=False):
     """Map a Slack account to a person (or, with active=False, unmap it). Unmapped Slack users never get access."""
     from ruleledger.ingestion.connector_contract import ConnectorRejected
     from ruleledger.ingestion.slack import slack_issuer, user_id
@@ -95,7 +116,8 @@ def link_slack(connection, *, organization_id, workspace_id, actor, principal_id
     except ConnectorRejected:
         raise AdminRejected('Slack workspace IDs start with T, user IDs with U or W') from None
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, organization_id, workspace_id, actor)
+        if not admin_verified:  # the app checks organization administrators itself
+            _actor(cur, organization_id, workspace_id, actor)
         if not active:
             row = cur.execute('''UPDATE identity_bindings SET active=false WHERE organization_id=%s AND issuer=%s AND subject=%s AND active
                 RETURNING principal_id''', (organization_id, issuer, subject)).fetchone()
@@ -181,6 +203,10 @@ def main(argv=None):
     cmd.add_argument('--principal', required=True)
     cmd.add_argument('--by', required=True)
     cmd.add_argument('--reason', required=True)
+    for name, text in (('grant-admin', 'let a person administer the organization in the app'), ('revoke-admin', 'remove an administrator')):
+        cmd = commands.add_parser(name, help=text)
+        cmd.add_argument('--principal', required=True)
+        cmd.add_argument('--by', required=True)
     export = commands.add_parser('export-audit')
     export.add_argument('--since', required=True, help='YYYY-MM-DD (UTC)')
     export.add_argument('--until', required=True, help='YYYY-MM-DD (UTC), exclusive')
@@ -217,6 +243,14 @@ def main(argv=None):
                 except suspension.SuspensionRejected as exc:
                     print(str(exc), file=sys.stderr)
                     return 1
+                return 0
+            if args.command in ('grant-admin', 'revoke-admin'):
+                try:
+                    grant_admin(conn, organization_id=org, principal_id=args.principal, actor=args.by, active=args.command == 'grant-admin')
+                except AdminRejected as exc:
+                    print(str(exc), file=sys.stderr)
+                    return 1
+                print('Granted.' if args.command == 'grant-admin' else 'Revoked.')
                 return 0
             if args.command == 'ops-status':
                 import json

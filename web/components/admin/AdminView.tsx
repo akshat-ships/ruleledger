@@ -1,0 +1,444 @@
+"use client";
+
+import { Activity, Archive, Link2, Search, ShieldCheck, ShieldOff, Unlink, UserCheck, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { useMe } from "@/components/shell/Me";
+import { Select, Tabs, TextInput } from "@/components/ui/Fields";
+import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, Stat, useToast } from "@/components/ui/Primitives";
+import { ApiError, WORKSPACE, adminApi } from "@/lib/client";
+import { cx, fmtDateTime } from "@/lib/format";
+import type { AdminAccount, AdminGroups, AdminPerson, Operations, RetentionPolicy } from "@/lib/types";
+
+type Tab = "people" | "groups" | "retention" | "operations";
+
+const TITLE: Record<Tab, string> = {
+  people: "People and access",
+  groups: "Roles from Microsoft groups",
+  retention: "How long data is kept",
+  operations: "Service health",
+};
+const ROLE = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
+const ACCOUNT: Record<AdminAccount["kind"], string> = { teams: "Teams", slack: "Slack", entra: "Microsoft sign-in", other: "Sign-in" };
+
+const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+/** Organization administrators: people, suspensions, chat accounts, group roles, retention and service health. */
+export function AdminView() {
+  const { admin } = useMe();
+  const [tab, setTab] = useState<Tab>("people");
+  return (
+    <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
+      <div className="mx-auto max-w-[1040px]">
+        {!admin ? (
+          <Empty icon={ShieldCheck} title="For organization administrators">
+            Administrators are added by your Ruleledger operator. Ask them if you need access.
+          </Empty>
+        ) : (
+          <>
+            <PageHeader eyebrow="Administration" title={TITLE[tab]} />
+            <Tabs value={tab} onChange={setTab} tabs={[
+              { value: "people", label: "People" }, { value: "groups", label: "Groups" },
+              { value: "retention", label: "Retention" }, { value: "operations", label: "Service health" },
+            ]} />
+            {tab === "people" && <People />}
+            {tab === "groups" && <Groups />}
+            {tab === "retention" && <Retention />}
+            {tab === "operations" && <Health />}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/* ---------------------------------------------------------------- people */
+
+function status(p: AdminPerson): { label: string; tone: "neutral" | "ink" | "outline"; dot?: boolean } {
+  if (p.suspended) return { label: "Suspended", tone: "ink", dot: true };
+  if (!p.active) return { label: "Inactive", tone: "outline" };
+  return { label: "Active", tone: "neutral" };
+}
+
+function People() {
+  const [people, setPeople] = useState<AdminPerson[] | null>(null);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const load = useCallback(() => {
+    adminApi<{ people: AdminPerson[] }>("/people").then((r) => { setPeople(r.people); setError(""); }, (e) => setError(message(e, "Could not load people.")));
+  }, []);
+  useEffect(load, [load]);
+  const shown = useMemo(() => (people ?? []).filter((p) => p.principal_id.toLowerCase().includes(filter.trim().toLowerCase())), [people, filter]);
+  if (error) return <ErrorNote message={error} onRetry={load} />;
+  if (!people) return <SkeletonRows rows={5} height="h-12" />;
+  const suspended = people.filter((p) => p.suspended).length;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="w-full max-w-xs"><TextInput label="Find a person" value={filter} onChange={setFilter} /></div>
+        <p className="font-mono text-[11px] text-muted">{people.length} people · {suspended} suspended</p>
+      </div>
+      {shown.length === 0 ? (
+        <Empty icon={Search} title="No one matches" />
+      ) : (
+        <Card as="div" className="divide-y divide-hairline">
+          {shown.map((p) => (
+            <PersonRow key={p.principal_id} person={p} open={open === p.principal_id}
+              onToggle={() => setOpen(open === p.principal_id ? null : p.principal_id)} onChanged={load} />
+          ))}
+        </Card>
+      )}
+      <p className="text-xs text-muted">
+        Suspending someone turns off every sign-in, chat link and workspace membership at once; a sync from Microsoft cannot undo it. Lifting restores
+        exactly what was on before. Every action is recorded. Erasing a person or purging a document stays with your operator, because it cannot be undone.
+      </p>
+    </div>
+  );
+}
+
+function PersonRow({ person: p, open, onToggle, onChanged }: { person: AdminPerson; open: boolean; onToggle: () => void; onChanged: () => void }) {
+  const s = status(p);
+  const roles = p.workspaces.filter((w) => w.active);
+  const linked = p.accounts.filter((a) => a.active && a.kind !== "other");
+  return (
+    <div>
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-label={`Person ${p.principal_id}`}
+        className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left hover:bg-fill/60">
+        <span className="min-w-[10rem] flex-1 font-medium text-ink">{p.principal_id}</span>
+        <span className="flex flex-wrap gap-1.5">
+          <Pill tone={s.tone} dot={s.dot}>{s.label}</Pill>
+          {p.admin && <Pill tone="outline" icon={ShieldCheck}>Administrator</Pill>}
+          {p.provisioned && <Pill tone="outline">From Microsoft</Pill>}
+        </span>
+        <span className="w-full text-xs text-muted sm:w-auto sm:min-w-[12rem]">
+          {roles.length ? roles.map((w) => `${ROLE[w.role]} in ${w.workspace_id}`).join(" · ") : "No workspace"}
+        </span>
+        <span className="w-full text-xs text-muted sm:w-auto sm:min-w-[8rem] sm:text-right">
+          {linked.length ? [...new Set(linked.map((a) => ACCOUNT[a.kind]))].join(", ") : "No linked accounts"}
+        </span>
+      </button>
+      {open && <PersonPanel person={p} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+function PersonPanel({ person: p, onChanged }: { person: AdminPerson; onChanged: () => void }) {
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [reference, setReference] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const act = async (run: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await run();
+      toast(done);
+      setReason("");
+      setReference("");
+      onChanged();
+    } catch (e) {
+      setError(message(e, "That did not go through."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const id = encodeURIComponent(p.principal_id);
+  return (
+    <div className="grid gap-4 border-t border-hairline bg-canvas/40 px-4 py-4 md:grid-cols-2">
+      <section aria-label="Access" className="space-y-3">
+        <h3 className="text-sm font-semibold text-ink">{p.suspended ? "Suspended" : "Suspend access"}</h3>
+        {p.suspended && (
+          <p className="text-sm text-muted">
+            Since {fmtDateTime(p.suspended_at)}. Reason: <span className="text-ink">{p.suspension_reason}</span>
+          </p>
+        )}
+        {p.admin && !p.suspended ? (
+          <p className="text-sm text-muted">Administrators are suspended by your operator.</p>
+        ) : (
+          <>
+            <TextInput label="Reason (recorded)" value={reason} onChange={setReason} required maxLength={500} />
+            {!p.suspended && <TextInput label="Ticket or incident reference" value={reference} onChange={setReference} maxLength={100} />}
+            {error && <ErrorNote message={error} />}
+            {p.suspended ? (
+              <Button variant="primary" icon={UserCheck} busy={busy} disabled={reason.trim().length < 3}
+                onClick={() => act(() => adminApi(`/people/${id}/suspension/lift`, { method: "POST", body: { reason: reason.trim() } }), "Suspension lifted")}>
+                Lift suspension
+              </Button>
+            ) : (
+              <Button variant="primary" icon={ShieldOff} busy={busy} disabled={reason.trim().length < 3}
+                onClick={() => act(() => adminApi(`/people/${id}/suspension`, { method: "POST",
+                  body: { reason: reason.trim(), reference: reference.trim() || null } }), `${p.principal_id} suspended`)}>
+                Suspend now
+              </Button>
+            )}
+          </>
+        )}
+      </section>
+      <ChatAccounts person={p} onChanged={onChanged} />
+    </div>
+  );
+}
+
+function ChatAccounts({ person: p, onChanged }: { person: AdminPerson; onChanged: () => void }) {
+  const toast = useToast();
+  const [kind, setKind] = useState<"teams" | "slack">("teams");
+  const [account, setAccount] = useState("");
+  const [team, setTeam] = useState("");
+  const [replace, setReplace] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const chat = p.accounts.filter((a) => a.active && (a.kind === "teams" || a.kind === "slack"));
+  const send = async (body: Record<string, unknown>, done: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await adminApi("/accounts", { method: "POST", body: { workspace_id: WORKSPACE, ...body } });
+      toast(done);
+      setAccount("");
+      setReplace(false);
+      onChanged();
+    } catch (e) {
+      setError(message(e, "That did not go through."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ready = account.trim() && (kind === "teams" || team.trim()) && !p.suspended;
+  return (
+    <section aria-label="Chat accounts" className="space-y-3">
+      <h3 className="text-sm font-semibold text-ink">Chat accounts</h3>
+      <p className="text-xs text-muted">A linked account can ask and act as this person in the Teams or Slack app. People added from Microsoft are linked to Teams automatically.</p>
+      {chat.length > 0 && (
+        <ul className="space-y-1.5">
+          {chat.map((a) => (
+            <li key={`${a.kind}:${a.scope}:${a.subject}`} className="flex items-center justify-between gap-2 rounded-xl bg-fill px-3 py-2 text-sm">
+              <span><span className="text-ink">{ACCOUNT[a.kind]}</span> <span className="font-mono text-[11px] text-muted">{a.subject}</span></span>
+              <Button variant="ghost" icon={Unlink} disabled={busy} aria-label={`Unlink ${ACCOUNT[a.kind]} ${a.subject}`}
+                onClick={() => send({ kind: a.kind, account: a.subject, slack_team: a.kind === "slack" ? a.scope : null, active: false }, "Account unlinked")}>
+                Unlink
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.suspended ? (
+        <p className="text-sm text-muted">Lift the suspension before linking accounts.</p>
+      ) : (
+        <div className="space-y-3">
+          <Select label="Link an account" value={kind} onChange={(v) => setKind(v as "teams" | "slack")}
+            options={[{ value: "teams", label: "Microsoft Teams" }, { value: "slack", label: "Slack" }]} />
+          {kind === "slack" && <TextInput label="Slack workspace ID (starts with T)" value={team} onChange={setTeam} maxLength={40} />}
+          <TextInput label={kind === "teams" ? "Microsoft object ID" : "Slack member ID (starts with U or W)"} value={account} onChange={setAccount} maxLength={200} />
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+            Move it here if it is linked to someone else
+          </label>
+          {error && <ErrorNote message={error} />}
+          <Button variant="outline" icon={Link2} busy={busy} disabled={!ready}
+            onClick={() => send({ kind, principal_id: p.principal_id, account: account.trim(), slack_team: kind === "slack" ? team.trim() : null, replace },
+              "Account linked")}>
+            Link account
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- groups */
+
+function Groups() {
+  const [data, setData] = useState<AdminGroups | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    adminApi<AdminGroups>("/groups").then((d) => { setData(d); setError(""); }, (e) => setError(message(e, "Could not load groups.")));
+  }, []);
+  useEffect(load, [load]);
+  if (error) return <ErrorNote message={error} onRetry={load} />;
+  if (!data) return <SkeletonRows rows={3} height="h-16" />;
+  if (data.groups.length === 0) {
+    return (
+      <Empty icon={Users} title="No groups from Microsoft yet">
+        Assign groups to the Ruleledger app in Microsoft Entra; they appear here after the next provisioning cycle.
+      </Empty>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">Members of a mapped group get that role in the workspace. If someone is in several groups, the highest role applies. Changes apply at once.</p>
+      <Card as="div" className="divide-y divide-hairline">
+        {data.groups.map((g) => <GroupRow key={g.group_id} group={g} workspaces={data.workspaces} onChanged={load} />)}
+      </Card>
+    </div>
+  );
+}
+
+function GroupRow({ group: g, workspaces, onChanged }: { group: AdminGroups["groups"][number]; workspaces: string[]; onChanged: () => void }) {
+  const toast = useToast();
+  const [workspace, setWorkspace] = useState(workspaces.includes(WORKSPACE) ? WORKSPACE : workspaces[0] ?? "");
+  const current = g.mappings.find((m) => m.workspace_id === workspace)?.role ?? "";
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const role = edits[workspace] ?? current;
+  const setRole = (r: string) => setEdits({ ...edits, [workspace]: r });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await adminApi("/groups/role", { method: "PUT", body: { workspace_id: workspace, group: g.name, role: role || null } });
+      toast(role ? `${g.name}: ${ROLE[role as keyof typeof ROLE]} in ${workspace}` : `${g.name} no longer gives a role in ${workspace}`);
+      setEdits({});
+      onChanged();
+    } catch (e) {
+      setError(message(e, "That did not go through."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-3 px-4 py-3" aria-label={`Group ${g.name}`}>
+      <div className="min-w-[12rem] flex-1">
+        <p className="font-medium text-ink">{g.name}</p>
+        <p className="text-xs text-muted">
+          {g.members} {g.members === 1 ? "member" : "members"}
+          {g.mappings.length > 0 && " · " + g.mappings.map((m) => `${ROLE[m.role]} in ${m.workspace_id}`).join(" · ")}
+        </p>
+      </div>
+      {workspaces.length > 1 && (
+        <div className="w-40"><Select label="Workspace" value={workspace} onChange={setWorkspace} options={workspaces.map((w) => ({ value: w, label: w }))} /></div>
+      )}
+      <div className="w-44">
+        <Select label="Role" value={role} onChange={setRole} placeholder="No role"
+          options={(Object.keys(ROLE) as (keyof typeof ROLE)[]).map((r) => ({ value: r, label: ROLE[r] }))} />
+      </div>
+      <Button variant="outline" busy={busy} disabled={role === current || (!role && !current)} onClick={save}>Save</Button>
+      {error && <div className="w-full"><ErrorNote message={error} /></div>}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- retention */
+
+const KEEP = [
+  { key: "answer_days", label: "Questions and answers", min: 30 },
+  { key: "notification_days", label: "Notifications sent", min: 30 },
+  { key: "rejected_upload_days", label: "Rejected uploads", min: 7 },
+] as const;
+
+function Retention() {
+  const toast = useToast();
+  const [policy, setPolicy] = useState<RetentionPolicy | null | undefined>(undefined);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fill = (p: RetentionPolicy | null) => {
+    setPolicy(p);
+    setValues(Object.fromEntries(KEEP.map(({ key }) => [key, p ? String(p[key]) : ""])));
+  };
+  const load = useCallback(() => {
+    adminApi<{ retention: RetentionPolicy | null }>("/retention").then((r) => { fill(r.retention); setError(""); },
+      (e) => setError(message(e, "Could not load retention.")));
+  }, []);
+  useEffect(load, [load]);
+  if (policy === undefined && !error) return <SkeletonRows rows={3} height="h-12" />;
+  const numbers = KEEP.map(({ key, min }) => {
+    const n = Number(values[key]);
+    return Number.isInteger(n) && n >= min && n <= 3650 ? n : null;
+  });
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const body = Object.fromEntries(KEEP.map(({ key }, i) => [key, numbers[i]]));
+      fill((await adminApi<{ retention: RetentionPolicy }>("/retention", { method: "PUT", body })).retention);
+      toast("Retention saved");
+    } catch (e) {
+      setError(message(e, "That did not go through."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-4 p-4" aria-label="Retention periods">
+        <div className="grid gap-4 sm:grid-cols-3">
+          {KEEP.map(({ key, label, min }) => (
+            <TextInput key={key} label={`${label} (days, ${min}–3650)`} type="number" min={min} max={3650} value={values[key] ?? ""}
+              onChange={(v) => setValues({ ...values, [key]: v })} required />
+          ))}
+        </div>
+        {error && <ErrorNote message={error} />}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="font-mono text-[11px] text-muted">
+            {policy ? `Set by ${policy.set_by} · ${fmtDateTime(policy.set_at)}` : "Not set: nothing is removed automatically"}
+          </p>
+          <Button variant="primary" icon={Archive} busy={busy} disabled={numbers.some((n) => n === null)} onClick={save}>Save</Button>
+        </div>
+      </Card>
+      <p className="text-xs text-muted">
+        Older items are removed when your operator&apos;s scheduled retention job runs. Published rules, their sources and the audit log are never removed by retention.
+      </p>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- service health */
+
+const HEALTH: { key: string; label: string; hint?: string; seconds?: boolean; ratio?: boolean; bad?: boolean }[] = [
+  { key: "answers_queued", label: "Questions waiting" },
+  { key: "answers_oldest_queued_seconds", label: "Oldest waiting", seconds: true },
+  { key: "answers_1h", label: "Questions, last hour" },
+  { key: "answers_failed_1h", label: "Questions failed, last hour", bad: true },
+  { key: "ingestion_backlog", label: "Documents to read" },
+  { key: "ingestion_failed", label: "Documents that failed", bad: true },
+  { key: "extraction_backlog", label: "Documents to extract" },
+  { key: "extraction_failed", label: "Extractions that failed", bad: true },
+  { key: "index_backlog", label: "Rules not yet searchable" },
+  { key: "notifications_pending", label: "Notifications to send" },
+  { key: "teams_replies_failed_1h", label: "Teams replies failed, last hour", bad: true },
+  { key: "budget_used_ratio", label: "Model budget used this month", ratio: true },
+];
+
+function show(value: number | null | undefined, item: (typeof HEALTH)[number]): string {
+  if (value === null || value === undefined) return "—";
+  if (item.ratio) return `${Math.round(value * 100)}%`;
+  if (item.seconds) return value < 90 ? `${Math.round(value)}s` : value < 5400 ? `${Math.round(value / 60)} min` : `${Math.round(value / 3600)} h`;
+  return value.toLocaleString("en-IN");
+}
+
+function Health() {
+  const [ops, setOps] = useState<Operations | null>(null);
+  const [at, setAt] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    adminApi<{ operations: Operations }>("/operations").then((r) => {
+      setError("");
+      setOps(r.operations);
+      setAt(new Date().toISOString());
+    }, (e) => setError(message(e, "Could not load service health.")));
+  }, []);
+  useEffect(load, [load]);
+  if (error) return <ErrorNote message={error} onRetry={load} />;
+  if (!ops) return <SkeletonRows rows={3} height="h-20" />;
+  const failing = HEALTH.filter((h) => h.bad && (ops[h.key] ?? 0) > 0);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className={cx("text-sm", failing.length ? "text-ink" : "text-muted")}>
+          {failing.length ? `Needs a look: ${failing.map((h) => h.label.toLowerCase()).join(", ")}.` : "Nothing is failing."}
+        </p>
+        <div className="flex items-center gap-3">
+          <span className="font-mono text-[11px] text-muted">Checked {fmtDateTime(at)}</span>
+          <Button variant="outline" icon={Activity} onClick={load}>Refresh</Button>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {HEALTH.map((h) => <Stat key={h.key} label={h.label} value={show(ops[h.key], h)} />)}
+      </div>
+      <p className="text-xs text-muted">Counts only; no questions, documents or rule text are shown here.</p>
+    </div>
+  );
+}

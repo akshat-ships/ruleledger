@@ -478,3 +478,39 @@ export interface AuditEntry { recorded_at: string; stream: "governance" | "revie
 
 export interface ApprovalAlert { candidate_id: string; step: string; kind: "opened" | "reminder" | "escalation"; due_at: string | null;
   raised_at: string; notify: string[] }
+
+/* ---------------------------------------------------------------- organization administration (M23) */
+
+export interface AdminAccount {
+  kind: "teams" | "slack" | "entra" | "other";
+  scope: string | null;  // Teams tenant or Slack workspace ID
+  subject: string;
+  active: boolean;
+}
+
+export interface AdminPerson {
+  principal_id: string;
+  active: boolean;
+  suspended: boolean;
+  suspension_reason: string | null;
+  suspended_at: string | null;
+  admin: boolean;
+  provisioned: boolean;
+  workspaces: { workspace_id: string; role: "employee" | "reviewer" | "owner"; active: boolean }[];
+  accounts: AdminAccount[];
+}
+
+export interface AdminGroups {
+  workspaces: string[];
+  groups: { group_id: string; name: string; members: number; mappings: { workspace_id: string; role: "employee" | "reviewer" | "owner" }[] }[];
+}
+
+export interface RetentionPolicy {
+  answer_days: number;
+  notification_days: number;
+  rejected_upload_days: number;
+  set_by: string;
+  set_at: string;
+}
+
+export type Operations = Record<string, number | null>;

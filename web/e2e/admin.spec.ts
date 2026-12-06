@@ -1,0 +1,81 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const MOCK = "http://127.0.0.1:4010";
+type Call = { method: string; path: string; body: Record<string, unknown> | null };
+const calls = async (page: Page): Promise<Call[]> => (await page.request.get(`${MOCK}/__calls`)).json();
+
+test.beforeEach(async ({ request }) => { await request.get(`${MOCK}/__reset`); });
+
+test("only administrators see Administration", async ({ page, request }) => {
+  const menu = async () => { if ((page.viewportSize()?.width ?? 1440) < 768) await page.getByRole("button", { name: "Open menu" }).click(); };
+  await page.goto("/");
+  await menu();
+  await expect(page.getByRole("link", { name: "Administration" })).toBeVisible();
+  await request.get(`${MOCK}/__role?role=employee`);
+  await page.goto("/admin");
+  await menu();
+  await expect(page.getByRole("link", { name: "Changes" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Administration" })).toHaveCount(0);
+  await expect(page.getByText("For organization administrators")).toBeVisible();
+});
+
+test("an administrator suspends with a reason, sees it, and lifts it", async ({ page }) => {
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Person ravi" }).click();
+  const access = page.getByRole("region", { name: "Access" });
+  const suspend = access.getByRole("button", { name: "Suspend now" });
+  await expect(suspend).toBeDisabled();
+  await access.getByLabel("Reason (recorded)").fill("Lost laptop");
+  await access.getByLabel("Ticket or incident reference").fill("INC-42");
+  await suspend.click();
+  await expect(page.getByRole("button", { name: "Person ravi" })).toContainText("Suspended");
+  const sent = (await calls(page)).find((c) => c.path === "/v1/admin/people/ravi/suspension");
+  expect(sent?.body).toEqual({ reason: "Lost laptop", reference: "INC-42" });  // no actor: the API takes it from the sign-in
+  await expect(access).toContainText("Lost laptop");
+  await expect(page.getByRole("region", { name: "Chat accounts" })).toContainText("Lift the suspension before linking accounts");
+  await access.getByLabel("Reason (recorded)").fill("Laptop found");
+  await access.getByRole("button", { name: "Lift suspension" }).click();
+  await expect(page.getByRole("button", { name: "Person ravi" })).toContainText("Active");
+});
+
+test("an administrator links and unlinks chat accounts; a taken account needs an explicit move", async ({ page }) => {
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Person meena" }).click();
+  const chat = page.getByRole("region", { name: "Chat accounts" });
+  await chat.getByLabel("Microsoft object ID").fill("0f0f0f0f-1111-2222-3333-444444444444");
+  await chat.getByRole("button", { name: "Link account" }).click();
+  await expect(chat).toContainText("linked to someone else; choose to move it");
+  await chat.getByLabel("Move it here if it is linked to someone else").check();
+  await chat.getByRole("button", { name: "Link account" }).click();
+  await expect(chat.getByRole("button", { name: /Unlink Teams/ })).toBeVisible();
+  await chat.getByLabel("Link an account").selectOption("slack");
+  await chat.getByLabel("Slack workspace ID (starts with T)").fill("T0RULES1");
+  await chat.getByLabel("Slack member ID (starts with U or W)").fill("U0MEENA");
+  await chat.getByRole("button", { name: "Link account" }).click();
+  await chat.getByRole("button", { name: "Unlink Slack U0MEENA" }).click();
+  await expect(chat.getByRole("button", { name: "Unlink Slack U0MEENA" })).toHaveCount(0);
+  const unlink = (await calls(page)).filter((c) => c.path === "/v1/admin/accounts").pop();
+  expect(unlink?.body).toEqual({ workspace_id: "ap", kind: "slack", account: "U0MEENA", slack_team: "T0RULES1", active: false });
+});
+
+test("group roles, retention and service health", async ({ page }) => {
+  await page.goto("/admin");
+  await page.getByRole("tab", { name: "Groups" }).click();
+  const group = page.getByLabel("Group AP Reviewers");
+  await group.getByLabel("Role").selectOption("reviewer");
+  await group.getByRole("button", { name: "Save" }).click();
+  await expect(group).toContainText("Reviewer in ap");
+  await page.getByRole("tab", { name: "Retention" }).click();
+  await expect(page.getByText("Not set: nothing is removed automatically")).toBeVisible();
+  const save = page.getByRole("region", { name: "Retention periods" }).getByRole("button", { name: "Save" });
+  await page.getByLabel("Questions and answers (days, 30–3650)").fill("10");
+  await page.getByLabel("Notifications sent (days, 30–3650)").fill("90");
+  await page.getByLabel("Rejected uploads (days, 7–3650)").fill("30");
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Questions and answers (days, 30–3650)").fill("365");
+  await save.click();
+  await expect(page.getByText(/Set by owner/)).toBeVisible();
+  await page.getByRole("tab", { name: "Service health" }).click();
+  await expect(page.getByText("Needs a look: documents that failed.")).toBeVisible();
+  await expect(page.getByText("42%")).toBeVisible();
+});

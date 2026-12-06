@@ -1,0 +1,175 @@
+"""Administration in the app (M23, ADR-101): people, roles, suspensions, chat accounts, retention, operations.
+
+Only organization administrators reach these functions; who is one is granted from the command line. Each action
+reuses the operator's audited implementation (suspension, provisioning, admin links, retention), so the app and the
+command line behave the same. Purging a source and erasing a person stay command-line only: they cannot be undone
+and need two named people plus object-store rights.
+"""
+
+from ruleledger.persistence.authorization import IdentityReference
+
+
+class AdminDenied(PermissionError):
+    pass
+
+
+class AdminRequestRejected(ValueError):
+    pass
+
+
+def _admin(cur, organization_id, identity: IdentityReference) -> str:
+    row = cur.execute('''SELECT a.principal_id FROM identity_bindings b
+        JOIN principals p ON (p.organization_id,p.id)=(b.organization_id,b.principal_id)
+        JOIN organization_admins a ON (a.organization_id,a.principal_id)=(b.organization_id,b.principal_id)
+        WHERE b.organization_id=%s AND b.issuer=%s AND b.subject=%s AND b.active AND p.active AND a.active''',
+                      (organization_id, identity.issuer, identity.subject)).fetchone()
+    if row is None:
+        raise AdminDenied('Administrators only')
+    return row[0]
+
+
+def whoami(connection, *, organization_id, identity):
+    with connection.transaction(), connection.cursor() as cur:
+        return dict(principal_id=_admin(cur, organization_id, identity))
+
+
+def _kind(issuer: str) -> str:
+    if issuer.startswith('urn:ruleledger:teams:'):
+        return 'teams'
+    if issuer.startswith('urn:ruleledger:slack:'):
+        return 'slack'
+    if issuer.startswith('https://login.microsoftonline.com/'):
+        return 'entra'
+    return 'other'
+
+
+def people(connection, *, organization_id, identity):
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+        rows = cur.execute('''SELECT p.id,p.active,
+                (SELECT s.reason FROM principal_suspensions s WHERE s.organization_id=p.organization_id AND s.principal_id=p.id AND s.lifted_at IS NULL),
+                (SELECT s.suspended_at FROM principal_suspensions s WHERE s.organization_id=p.organization_id AND s.principal_id=p.id AND s.lifted_at IS NULL),
+                EXISTS (SELECT 1 FROM organization_admins a WHERE (a.organization_id,a.principal_id)=(p.organization_id,p.id) AND a.active),
+                EXISTS (SELECT 1 FROM scim_users u WHERE u.organization_id=p.organization_id AND u.principal_id=p.id)
+            FROM principals p WHERE p.organization_id=%s AND p.id NOT LIKE 'rl-client-%%' ORDER BY p.id LIMIT 2000''', (organization_id,)).fetchall()
+        memberships = cur.execute('''SELECT principal_id,workspace_id,role,active FROM workspace_memberships WHERE organization_id=%s''',
+                                  (organization_id,)).fetchall()
+        bindings = cur.execute('''SELECT principal_id,issuer,subject,active FROM identity_bindings WHERE organization_id=%s''',
+                               (organization_id,)).fetchall()
+    out = []
+    for pid, active, reason, since, admin, provisioned in rows:
+        out.append(dict(principal_id=pid, active=active, suspended=reason is not None, suspension_reason=reason, suspended_at=since,
+                        admin=admin, provisioned=provisioned,
+                        workspaces=[dict(workspace_id=w, role=r, active=a) for p, w, r, a in memberships if p == pid],
+                        accounts=[dict(kind=_kind(i), scope=i.rsplit(':', 1)[-1] if _kind(i) in ('teams', 'slack') else None, subject=s, active=a)
+                                  for p, i, s, a in bindings if p == pid]))
+    return out
+
+
+def suspend(connection, *, organization_id, identity, principal_id, reason, reference=None):
+    from ruleledger.persistence.suspension import SuspensionRejected, suspend_person
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _admin(cur, organization_id, identity)
+        if principal_id == actor:
+            raise AdminRequestRejected('You cannot suspend yourself')
+        if cur.execute('SELECT 1 FROM organization_admins WHERE organization_id=%s AND principal_id=%s AND active',
+                       (organization_id, principal_id)).fetchone():
+            raise AdminRequestRejected('Administrators are suspended from the command line')
+        try:
+            return suspend_person(connection, organization_id=organization_id, principal_id=principal_id, actor=actor, reason=reason,
+                                  reference=reference)
+        except SuspensionRejected as exc:
+            raise AdminRequestRejected(str(exc)) from None
+
+
+def lift(connection, *, organization_id, identity, principal_id, reason):
+    from ruleledger.persistence.suspension import SuspensionRejected, lift_suspension
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _admin(cur, organization_id, identity)
+        try:
+            return lift_suspension(connection, organization_id=organization_id, principal_id=principal_id, actor=actor, reason=reason)
+        except SuspensionRejected as exc:
+            raise AdminRequestRejected(str(exc)) from None
+
+
+def groups(connection, *, organization_id, identity):
+    """Provisioned Entra groups, their member counts and the workspace roles they map to."""
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+        found = cur.execute('''SELECT g.id,g.display_name,(SELECT count(*) FROM scim_group_members m WHERE (m.organization_id,m.group_id)=(g.organization_id,g.id))
+            FROM scim_groups g WHERE g.organization_id=%s AND g.deleted_at IS NULL ORDER BY lower(g.display_name)''', (organization_id,)).fetchall()
+        maps = cur.execute('''SELECT group_id,workspace_id,role FROM group_role_mappings WHERE organization_id=%s AND active''', (organization_id,)).fetchall()
+        workspaces = [r[0] for r in cur.execute('SELECT id FROM workspaces WHERE organization_id=%s ORDER BY id', (organization_id,)).fetchall()]
+    return dict(workspaces=workspaces, groups=[dict(group_id=g, name=n, members=c, mappings=[dict(workspace_id=w, role=r) for gid, w, r in maps if gid == g])
+                                               for g, n, c in found])
+
+
+def set_group_role(connection, *, organization_id, identity, tenant_id, workspace_id, group_name, role):
+    """Map (role given) or unmap (role None) an Entra group to a workspace role; members are re-synced at once."""
+    from ruleledger.persistence.provisioning import ROLE_RANK, ScimError, map_group
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _admin(cur, organization_id, identity)
+        if not tenant_id:
+            raise AdminRequestRejected('Sign-in with Microsoft is not configured')
+        current = cur.execute('''SELECT m.role FROM group_role_mappings m JOIN scim_groups g ON (g.organization_id,g.id)=(m.organization_id,m.group_id)
+            WHERE m.organization_id=%s AND m.workspace_id=%s AND lower(g.display_name)=lower(%s) AND m.active''',
+                              (organization_id, workspace_id, group_name)).fetchone()
+        if role is None and current is None:
+            raise AdminRequestRejected('That group is not mapped in this workspace')
+        try:
+            map_group(connection, organization_id=organization_id, tenant_id=tenant_id, workspace_id=workspace_id, group_name=group_name,
+                      role=role or current[0], actor=actor, active=role is not None)
+        except ScimError as exc:
+            raise AdminRequestRejected(str(exc.detail if hasattr(exc, 'detail') else exc)) from None
+    return dict(workspace_id=workspace_id, group=group_name, role=role, roles=list(ROLE_RANK))
+
+
+def link_account(connection, *, organization_id, identity, kind, workspace_id, principal_id=None, tenant_id=None, object_id=None,
+                 team=None, user=None, replace=False, active=True):
+    """Link (or unlink, active=False) a Teams or Slack account to a person, as the command line does."""
+    from ruleledger.admin import AdminRejected, link_slack, link_teams, unlink_teams
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _admin(cur, organization_id, identity)
+        try:
+            if kind == 'teams' and active:
+                link_teams(connection, organization_id=organization_id, workspace_id=workspace_id, actor=actor, principal_id=principal_id,
+                           tenant_id=tenant_id, object_id=object_id, replace=replace, admin_verified=True)
+            elif kind == 'teams':
+                unlink_teams(connection, organization_id=organization_id, workspace_id=workspace_id, actor=actor, tenant_id=tenant_id,
+                             object_id=object_id, admin_verified=True)
+            elif kind == 'slack':
+                link_slack(connection, organization_id=organization_id, workspace_id=workspace_id, actor=actor, principal_id=principal_id,
+                           team=team, user=user, replace=replace, active=active, admin_verified=True)
+            else:
+                raise AdminRequestRejected('Unknown account kind')
+        except AdminRejected as exc:
+            raise AdminRequestRejected(str(exc).replace('pass --replace to move it', 'choose to move it')) from None
+    return dict(kind=kind, active=active)
+
+
+def retention(connection, *, organization_id, identity):
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+        row = cur.execute('''SELECT answer_days,notification_days,rejected_upload_days,set_by,set_at FROM retention_policies
+            WHERE organization_id=%s''', (organization_id,)).fetchone()
+    return None if row is None else dict(zip(('answer_days', 'notification_days', 'rejected_upload_days', 'set_by', 'set_at'), row))
+
+
+def set_retention(connection, *, organization_id, identity, answer_days, notification_days, rejected_upload_days):
+    from ruleledger.persistence import erasure
+    for value, low in ((answer_days, 30), (notification_days, 30), (rejected_upload_days, 7)):
+        if type(value) is not int or not low <= value <= 3650:
+            raise AdminRequestRejected('Keep answers and notifications 30 to 3650 days, rejected uploads 7 to 3650')
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _admin(cur, organization_id, identity)
+        erasure.set_retention(connection, organization_id=organization_id, answer_days=answer_days, notification_days=notification_days,
+                              rejected_upload_days=rejected_upload_days, actor=actor)
+    return retention(connection, organization_id=organization_id, identity=identity)
+
+
+def operations(connection, *, organization_id, identity):
+    """Queue depths, failures, index backlog and model spend: counts only."""
+    from ruleledger.persistence.ops_metrics import snapshot
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+    return snapshot(connection, organization_id)
