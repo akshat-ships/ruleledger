@@ -1,9 +1,9 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Clock, Plug, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Pause, Play, Plug, PlugZap, ShieldCheck, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { Select, TextInput } from "@/components/ui/Fields";
+import { Select, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -24,7 +24,10 @@ interface Connection {
   failures: number;
   last_error: string | null;
   blocked_until: string | null;
+  paused_at: string | null;
 }
+
+interface Impact { request_id: string; sources: number; rules: number; examples: string[] }
 
 interface AdminRequest { request_id: string; collection_id: string; requested_by: string; requested_at: string; provider: Provider; label: string | null }
 
@@ -147,6 +150,97 @@ function AdminQueue() {
   );
 }
 
+/** Pause / resume, and disconnect after seeing exactly which current rules would stop being answered. */
+function Controls({ c, onDone }: { c: Connection; onDone: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [impact, setImpact] = useState<Impact | null>(null);
+  const [reason, setReason] = useState("");
+  const [understood, setUnderstood] = useState(false);
+  const [error, setError] = useState("");
+  const toast = useToast();
+  const path = `/governance/connections/${encodeURIComponent(c.request_id)}`;
+  const run = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(message(e, "That did not work. Try again."));
+    } finally {
+      setBusy("");
+    }
+  };
+  const pause = (paused: boolean) => run("pause", async () => {
+    await api(`${path}/pause`, { method: "POST", body: { paused } });
+    toast(paused ? "Paused: nothing new will be read" : "Resumed: catching up now");
+    onDone();
+  });
+  const preview = () => run("impact", async () => {
+    setImpact(await api<Impact>(`${path}/disconnect-impact`));
+    setUnderstood(false);
+  });
+  const disconnect = () => run("disconnect", async () => {
+    try {
+      await api(`${path}/disconnect`, { method: "POST", body: { expected_rules: impact!.rules, reason: reason.trim() } });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {  // the impact changed: show the new list and ask again
+        setImpact(await api<Impact>(`${path}/disconnect-impact`).catch(() => impact));
+        setUnderstood(false);
+      }
+      throw e;
+    }
+    toast("Disconnected");
+    setImpact(null);
+    onDone();
+  });
+  return (
+    <div className="space-y-2 pt-1">
+      {!impact && (
+        <div className="flex flex-wrap gap-2">
+          {c.paused_at
+            ? <Button variant="outline" icon={Play} busy={busy === "pause"} disabled={!!busy} onClick={() => pause(false)}>Resume</Button>
+            : <Button variant="outline" icon={Pause} busy={busy === "pause"} disabled={!!busy} onClick={() => pause(true)}>Pause</Button>}
+          <Button variant="ghost" icon={PlugZap} busy={busy === "impact"} disabled={!!busy} onClick={preview}>Disconnect…</Button>
+        </div>
+      )}
+      {impact && (
+        <div className="space-y-3 rounded-2xl border border-rose p-3" role="group" aria-label="Disconnect this connection">
+          <p className="text-sm text-ink">
+            Disconnecting is permanent. Ruleledger stops reading <b>{c.label}</b> and nobody can open the {impact.sources}{" "}
+            {impact.sources === 1 ? "thread or item" : "threads or items"} it brought in.
+          </p>
+          {impact.rules > 0 ? (
+            <>
+              <p className="text-sm font-semibold text-rose">
+                {impact.rules} current {impact.rules === 1 ? "rule quotes" : "rules quote"} it and will stop being answered:
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
+                {impact.examples.map((e) => <li key={e}>{e}</li>)}
+                {impact.rules > impact.examples.length && <li className="text-muted">and {impact.rules - impact.examples.length} more</li>}
+              </ul>
+              <p className="text-xs text-muted">To keep a rule, publish it again from another source first. If you only want to stop new reading, pause instead.</p>
+            </>
+          ) : <p className="text-sm text-muted">No current rule quotes it.</p>}
+          <TextArea label="Why disconnect?" value={reason} onChange={setReason} maxLength={500} required rows={2} />
+          {impact.rules > 0 && (
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+              {impact.rules} {impact.rules === 1 ? "rule" : "rules"} will stop being answered
+            </label>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" icon={PlugZap} busy={busy === "disconnect"} onClick={disconnect}
+              disabled={!!busy || reason.trim().length < 3 || (impact.rules > 0 && !understood)}>Disconnect for good</Button>
+            {!c.paused_at && <Button variant="outline" icon={Pause} disabled={!!busy} onClick={() => { setImpact(null); pause(true); }}>Pause instead</Button>}
+            <Button variant="ghost" disabled={!!busy} onClick={() => setImpact(null)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {error && <ErrorNote message={error} />}
+    </div>
+  );
+}
+
 /** Owner: connect Teams channels, Slack channels, mailboxes and libraries, and see whether each is live and fresh. */
 export function Connections() {
   const [list, setList] = useState<Connection[] | null>(null);
@@ -165,9 +259,9 @@ export function Connections() {
         : (
           <ul className="space-y-2" aria-label="Connections">
             {list.map((c) => {
-              const s = STATUS[c.status] ?? { text: c.status, icon: Clock };
-              const Icon = s.icon;
               const live = c.status === "active" || c.status === "degraded";
+              const s = live && c.paused_at ? { text: "Paused", icon: Pause } : STATUS[c.status] ?? { text: c.status, icon: Clock };
+              const Icon = s.icon;
               return (
                 <Card as="li" key={c.request_id} className="space-y-1 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -178,7 +272,10 @@ export function Connections() {
                     {live ? `${c.sources} ${c.sources === 1 ? "thread or item" : "threads or items"} · last checked ${c.last_sync_at ? fmtDateTime(c.last_sync_at) : "not yet"}`
                       : `Asked by ${c.requested_by} on ${fmtDate(c.requested_at)}`}
                   </p>
-                  {live && c.failures > 0 && (
+                  {live && c.paused_at && (
+                    <p className="text-xs text-muted">Paused since {fmtDateTime(c.paused_at)}. Nothing new is read; what was read stays citable.</p>
+                  )}
+                  {live && !c.paused_at && c.failures > 0 && (
                     <p role="alert" className="flex items-center gap-1 text-xs text-rose">
                       <AlertTriangle className="h-3 w-3" aria-hidden />
                       {c.failures} failed {c.failures === 1 ? "attempt" : "attempts"}
@@ -186,6 +283,7 @@ export function Connections() {
                       {c.blocked_until ? `; trying again after ${fmtDateTime(c.blocked_until)}` : ""}
                     </p>
                   )}
+                  {live && <Controls c={c} onDone={load} />}
                 </Card>
               );
             })}

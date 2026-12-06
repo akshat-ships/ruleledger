@@ -293,3 +293,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Uploads up to 16 MiB (was 1 MiB) for binary documents; images admitted through the reviewed quarantine.
 - Found while testing: Tesseract's size estimate overshoots by up to 40% on one line in a dozen, which made the second "2." heading a top-level title; capped by the ink box and same-level sizes clustered. On a blurred scan a lakh figure was misread with a 76% page average; this is why confidence is per word, not per page.
 - Not done: real scans from a pilot team (accuracy so far is on synthetic pages only), orientation detection, handwriting, Hindi accuracy, streaming upload as the web default.
+
+## 2026-12-06 — M16 pausing and disconnecting connections (branch `m16/connection-controls`)
+
+- Owners pause, resume and disconnect connections from Sources → Connections (ADR-096, migration 0067). Pause stops reading and ignores provider signals; what was read stays citable. Disconnect shows which current rules quote the connection and would stop being answered, needs a reason and that count confirmed, and is refused if the count changed; it is permanent (database trigger). All three are audited.
+- Found while building: the existing disconnect silently takes every rule quoting the connection out of answers; and the governance role could not withdraw grants (rows were lock-only), so the first version failed under the real role. Added one revoke-only policy rather than general UPDATE on grants. A "revoked grants are final" trigger was tried and dropped: the connector's ACL refresh legitimately re-grants on the same rows.
+- Not done: keeping a rule while dropping its source (republish from another source first), erasure from this screen.

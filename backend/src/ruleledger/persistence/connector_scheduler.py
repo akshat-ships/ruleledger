@@ -21,7 +21,7 @@ def claim(connection, organization_id):
     with connection.transaction(),connection.cursor() as cur:
         cur.execute('''SELECT s.connection_id,CASE WHEN s.next_refresh_at<=s.next_sync_at THEN 'refresh' ELSE 'sync' END
             FROM connector_schedules s JOIN connector_connections c ON (c.organization_id,c.id)=(s.organization_id,s.connection_id)
-            WHERE s.organization_id=%s AND c.status IN ('active','degraded') AND s.blocked_until<=clock_timestamp()
+            WHERE s.organization_id=%s AND c.status IN ('active','degraded') AND c.paused_at IS NULL AND s.blocked_until<=clock_timestamp()
             AND (s.lease_token IS NULL OR s.lease_until<=clock_timestamp())
             AND LEAST(s.next_sync_at,s.next_refresh_at)<=clock_timestamp()
             ORDER BY LEAST(s.next_sync_at,s.next_refresh_at),s.connection_id FOR UPDATE OF s SKIP LOCKED LIMIT 1''',(organization_id,))

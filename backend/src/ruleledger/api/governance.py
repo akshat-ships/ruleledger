@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from types import SimpleNamespace
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 from psycopg import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -64,6 +64,15 @@ class ConnectionRequest(Body):
     link: Annotated[str|None,Field(max_length=2000)]=None
     collection_id: Annotated[str|None,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]=None
     authorized: StrictBool
+
+
+class ConnectionPause(Body):
+    paused: StrictBool
+
+
+class ConnectionDisconnect(Body):
+    expected_rules: Annotated[int,Field(ge=0,le=1_000_000)]
+    reason: Annotated[str,Field(min_length=3,max_length=500)]
 
 
 class MicrosoftAdminDecision(Body):
@@ -246,6 +255,10 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             raise HTTPException(409,'Upload key conflict') from None
         except UploadLimit:
             raise HTTPException(429,'Quarantine intake limit reached') from None
+        except connection_requests.ConnectionStateConflict as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # counts and fixed text only
+        except connection_requests.ConnectionUnavailable:
+            raise HTTPException(404,'Connection unavailable') from None
         except connection_requests.TargetInvalid as exc:
             raise HTTPException(422,str(exc)[:200]) from None  # fixed guidance about the link, never echoing it
         except ValueError:
@@ -365,6 +378,18 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.post('/connections',status_code=202)
     def request_connection(workspace_id:str,body:ConnectionRequest,identity=Depends(verified_identity)):
         return invoke(connection_requests.request_connection,workspace_id,identity,**body.model_dump())
+
+    @router.post('/connections/{request_id}/pause')
+    def pause_connection(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:ConnectionPause,identity=Depends(verified_identity)):
+        return invoke(connection_requests.set_paused,workspace_id,identity,request_id=request_id,paused=body.paused)
+
+    @router.get('/connections/{request_id}/disconnect-impact')
+    def connection_impact(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],identity=Depends(verified_identity)):
+        return invoke(connection_requests.disconnect_impact,workspace_id,identity,request_id=request_id)
+
+    @router.post('/connections/{request_id}/disconnect')
+    def disconnect_connection(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:ConnectionDisconnect,identity=Depends(verified_identity)):
+        return invoke(connection_requests.disconnect_connection,workspace_id,identity,request_id=request_id,**body.model_dump())
 
     @router.get('/microsoft-onboarding')
     def microsoft_requests(workspace_id:str,identity=Depends(verified_identity)):

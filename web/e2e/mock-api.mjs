@@ -56,7 +56,11 @@ const fresh = () => ({
     people: { "client-1": "Anita Rao (Northwind)" } }],
   connections: [{ request_id: "req-1", provider: "microsoft-teams-channel", kind: "Teams channel", label: "AP floor", status: "degraded", requested_by: "owner",
     requested_at: "2026-11-01T09:00:00Z", reviewed_at: "2026-11-02T09:00:00Z", sources: 42, last_sync_at: "2026-12-05T08:55:00Z", failures: 3,
-    last_error: "throttled", blocked_until: "2026-12-05T09:10:00Z" }],
+    last_error: "throttled", blocked_until: "2026-12-05T09:10:00Z", paused_at: null },
+    { request_id: "req-2", provider: "slack-channel", kind: "Slack channel", label: "Northwind floor", status: "active", requested_by: "owner",
+    requested_at: "2026-11-03T09:00:00Z", reviewed_at: "2026-11-03T10:00:00Z", sources: 7, last_sync_at: "2026-12-05T08:50:00Z", failures: 0,
+    last_error: null, blocked_until: null, paused_at: null }],
+  impactRules: 2,
   adminQueue: [{ request_id: "req-9", collection_id: "T0RULES1!!C0APFLOOR", requested_by: "priya", requested_at: "2026-12-04T09:00:00Z", provider: "slack-channel", label: "Kestrel channel" }],
   clients: [{ principal_id: "client-1", display_name: "Anita Rao", company: "Northwind", email: "a***@northwind.example", added_at: "2026-11-01T09:00:00+00:00" }],
   linkUsed: false,
@@ -129,6 +133,7 @@ function send(res, status, body) {
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://mock");
   if (url.pathname === "/__calls") return send(res, 200, calls);
+  if (url.pathname === "/__impact") { state.impactRules = Number(url.searchParams.get("rules")); return send(res, 200, {}); }  // rules published meanwhile
   if (url.pathname === "/__reset") { decided.clear(); role = "owner"; calls.length = 0; state = fresh(); return send(res, 200, {}); }
   if (url.pathname === "/__role") { role = url.searchParams.get("role") ?? "owner"; return send(res, 200, { role }); }
   let body = "";
@@ -244,6 +249,20 @@ createServer(async (req, res) => {
       label: b.label, status: "awaiting_admin_validation", requested_by: "owner", requested_at: "2026-12-05T09:00:00Z", reviewed_at: null, sources: 0,
       last_sync_at: null, failures: 0, last_error: null, blocked_until: null });
     return send(res, 202, { request_id: `req-${calls.length}`, status: "awaiting_admin_validation" });
+  }
+  const control = /\/governance\/connections\/([^/]+)\/(pause|disconnect-impact|disconnect)$/.exec(p);
+  if (control) {
+    const c = state.connections.find((x) => x.request_id === control[1]);
+    if (!c) return send(res, 404, { detail: "Connection unavailable" });
+    if (control[2] === "pause") { c.paused_at = JSON.parse(body).paused ? "2026-12-06T09:00:00Z" : null; return send(res, 200, { paused: !!c.paused_at, changed: true }); }
+    if (control[2] === "disconnect-impact")
+      return send(res, 200, { request_id: c.request_id, status: c.status, paused: !!c.paused_at, sources: c.sources, rules: state.impactRules,
+        examples: ["Northwind invoices over 5 lakh need the CFO.", "Northwind pays MSME vendors within 45 days."].slice(0, state.impactRules) });
+    const b = JSON.parse(body);
+    if (b.expected_rules !== state.impactRules)
+      return send(res, 409, { detail: `${state.impactRules} current rules now quote this connection, not ${b.expected_rules}. Check the list again.` });
+    c.status = "disconnected"; c.paused_at = null;
+    return send(res, 200, { request_id: c.request_id, status: "disconnected", rules_withdrawn: state.impactRules });
   }
   if (p === `${W}/governance/microsoft-admin-reviews` && req.method === "GET") return send(res, 200, { enabled: true, requests: state.adminQueue });
   const adminDecision = /\/governance\/microsoft-admin-reviews\/([^/]+)$/.exec(p);

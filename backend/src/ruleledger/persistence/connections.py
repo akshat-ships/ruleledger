@@ -90,18 +90,116 @@ def list_connections(connection, *, organization_id, workspace_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _actor(cur, (organization_id, workspace_id), identity, ('owner',))
         cur.execute("""SELECT r.id,r.label,(SELECT count(*) FROM connector_resources s WHERE s.organization_id=r.organization_id
-                AND s.connection_id=c.id AND s.status='active') FROM connector_onboarding_requests r
+                AND s.connection_id=c.id AND s.status='active'),c.paused_at FROM connector_onboarding_requests r
             LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s""", (organization_id, workspace_id))
-        extra = {rid: (label, sources) for rid, label, sources in cur.fetchall()}
+        extra = {rid: (label, sources, paused_at) for rid, label, sources, paused_at in cur.fetchall()}
     out = []
     for r in requests:
-        label, sources = extra.get(r['request_id'], (None, 0))
+        label, sources, paused_at = extra.get(r['request_id'], (None, 0, None))
         h = live.get(r['connection_id']) or {}
         out.append(dict(request_id=r['request_id'], provider=r['provider'], kind=KINDS.get(r['provider'], r['provider']),
                         label=label or KINDS.get(r['provider'], r['provider']), status=r['status'], requested_by=r['requested_by'],
                         requested_at=r['requested_at'], reviewed_at=r['reviewed_at'], sources=sources,
                         last_sync_at=h.get('last_sync_at'), failures=(h.get('sync_failures') or 0) + (h.get('refresh_failures') or 0),
-                        last_error=h.get('last_error'), blocked_until=h.get('blocked_until')))
+                        last_error=h.get('last_error'), blocked_until=h.get('blocked_until'), paused_at=paused_at))
     return out
+
+
+# --- Switching a connection off (M16) -------------------------------------------------------------------------------
+# Pause: nothing more is fetched and provider signals are ignored; everything already read stays citable. Resume
+# fetches what was missed. Disconnect is permanent: the connection stops and everyone's access to the messages it
+# brought in is withdrawn, so published rules quoting them drop out of answers (answers never show a rule whose
+# evidence the reader may not open). The owner sees that list first and must confirm its size.
+
+class ConnectionUnavailable(LookupError):
+    """No such connection in this workspace (or not yet activated)."""
+
+
+class ConnectionStateConflict(ValueError):
+    """The connection changed since the owner looked (a different number of rules would be affected)."""
+
+
+_CONNECTION = """SELECT c.id,c.status,c.paused_at FROM connector_activations a
+    JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
+    WHERE a.organization_id=%s AND a.workspace_id=%s AND a.request_id=%s"""
+_CONNECTION_LOCKED = _CONNECTION + ' FOR UPDATE OF c'
+
+
+def _connection(cur, organization_id, workspace_id, request_id, *, lock=False):
+    cur.execute(_CONNECTION_LOCKED if lock else _CONNECTION, (organization_id, workspace_id, request_id))
+    row = cur.fetchone()
+    if row is None:
+        raise ConnectionUnavailable('Connection unavailable')
+    return row
+
+
+_AFFECTED = """SELECT c.id,v.statement FROM claim_versions v JOIN claims c ON (c.organization_id,c.workspace_id,c.id)=(v.organization_id,v.workspace_id,v.claim_id)
+    WHERE v.organization_id=%s AND v.workspace_id=%s AND v.retracted_at IS NULL
+      AND tstzrange(v.valid_from,v.valid_to,'[)') @> statement_timestamp()
+      AND EXISTS (SELECT 1 FROM version_evidence e JOIN connector_resources r ON (r.organization_id,r.source_id)=(e.organization_id,e.source_id)
+          WHERE (e.organization_id,e.workspace_id,e.version_id)=(v.organization_id,v.workspace_id,v.id) AND r.connection_id=%s)
+    ORDER BY v.recorded_at DESC,c.id"""
+
+
+def _affected(cur, organization_id, workspace_id, connection_id):
+    cur.execute(_AFFECTED, (organization_id, workspace_id, connection_id))
+    return cur.fetchall()
+
+
+def disconnect_impact(connection, *, organization_id, workspace_id, identity, request_id):
+    """Owner: what a disconnect would take away. Current rules that quote this connection, with up to 10 statements."""
+    with connection.transaction(), connection.cursor() as cur:
+        _actor(cur, (organization_id, workspace_id), identity, ('owner',))
+        connection_id, status, paused_at = _connection(cur, organization_id, workspace_id, request_id)
+        cur.execute("SELECT count(*) FROM connector_resources WHERE organization_id=%s AND connection_id=%s AND status='active'",
+                    (organization_id, connection_id))
+        sources = cur.fetchone()[0]
+        rules = _affected(cur, organization_id, workspace_id, connection_id)
+    return dict(request_id=request_id, status=status, paused=paused_at is not None, sources=sources,
+                rules=len(rules), examples=[statement for _, statement in rules[:10]])
+
+
+def set_paused(connection, *, organization_id, workspace_id, identity, request_id, paused: bool):
+    """Owner: stop or restart fetching. Idempotent; a disconnected connection cannot be paused or resumed."""
+    from ruleledger.persistence.audit import record
+    scope = (organization_id, workspace_id)
+    with connection.transaction(), connection.cursor() as cur:
+        owner = _actor(cur, scope, identity, ('owner',))
+        connection_id, status, paused_at = _connection(cur, *scope, request_id, lock=True)
+        if status not in ('active', 'degraded'):
+            raise ConnectionStateConflict('This connection is no longer live')
+        if (paused_at is not None) == paused:
+            return dict(request_id=request_id, paused=paused, changed=False)
+        cur.execute("""UPDATE connector_connections SET paused_at=CASE WHEN %s THEN clock_timestamp() END,paused_by=%s
+            WHERE organization_id=%s AND id=%s""", (paused, owner if paused else None, organization_id, connection_id))
+        if not paused:  # catch up on what was missed, starting now
+            cur.execute("""UPDATE connector_schedules SET next_sync_at=LEAST(next_sync_at,clock_timestamp())
+                WHERE organization_id=%s AND connection_id=%s""", (organization_id, connection_id))
+        record(cur, scope, actor=owner, action='connection_paused' if paused else 'connection_resumed',
+               subject_type='connection', subject_id=request_id)
+    return dict(request_id=request_id, paused=paused, changed=True)
+
+
+def disconnect_connection(connection, *, organization_id, workspace_id, identity, request_id, expected_rules: int, reason: str):
+    """Owner: stop for good and withdraw access to its evidence. Refused if the impact changed since it was shown."""
+    from ruleledger.persistence.audit import record
+    from ruleledger.persistence.connectors import _revoke
+    if not isinstance(reason, str) or not 3 <= len(reason.strip()) <= 500:
+        raise TargetInvalid('Say why the connection is being disconnected')
+    scope = (organization_id, workspace_id)
+    with connection.transaction(), connection.cursor() as cur:
+        owner = _actor(cur, scope, identity, ('owner',))
+        connection_id, status, _ = _connection(cur, *scope, request_id, lock=True)
+        if status not in ('active', 'degraded'):
+            raise ConnectionStateConflict('This connection is already off')
+        rules = _affected(cur, organization_id, workspace_id, connection_id)
+        if len(rules) != expected_rules:
+            raise ConnectionStateConflict(f'{len(rules)} current rules now quote this connection, not {expected_rules}. Check the list again.')
+        cur.execute("""UPDATE connector_connections SET status='disconnected',generation=generation+1,paused_at=NULL,paused_by=NULL
+            WHERE organization_id=%s AND id=%s""", (organization_id, connection_id))
+        _revoke(cur, organization_id, connection_id)
+        record(cur, scope, actor=owner, action='connection_disconnected', subject_type='connection', subject_id=request_id,
+               rules_withdrawn=len(rules), claims=[claim for claim, _ in rules][:100], reason=reason.strip())
+    return dict(request_id=request_id, status='disconnected', rules_withdrawn=len(rules))
