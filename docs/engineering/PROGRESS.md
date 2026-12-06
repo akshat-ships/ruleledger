@@ -312,3 +312,8 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Retirement candidates (ADR-098, migration 0069): end one current rule from a date, through the usual review and approvals; the rule is re-recorded ending on that date, still answers for earlier dates, and appears in Changes as "Retired". Nothing is deleted.
 - Review → Rule health for owners: each finding with its rule(s); retire one (date, reviewer, reason) or mark it fine with a reason; audited; the scan stops re-flagging a rule whose ending is published.
 - Not done: retiring a rule without a finding from the screen; the separate saved-conflicts queue.
+
+## 2026-12-06 — M19 tenant fence and README (branch `m19/hardening-readme`)
+
+- `extraction_runs` gets row-level security with the organization fence (migration 0070); it was the only tenant table without one. A new test fails if any future tenant table lacks RLS with an organization-fenced policy.
+- README rewritten to describe what exists, what is not yet proven (no customer, real tenant or live model run) and how to run it; the deployment note no longer says CI runs bootstrap checks only. One unused import removed.
