@@ -426,6 +426,43 @@
     "title": "ClientApprover",
     "type": "object"
    },
+   "ConnectionDisconnect": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_rules": {
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "title": "Expected Rules",
+      "type": "integer"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 3,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expected_rules",
+     "reason"
+    ],
+    "title": "ConnectionDisconnect",
+    "type": "object"
+   },
+   "ConnectionPause": {
+    "additionalProperties": false,
+    "properties": {
+     "paused": {
+      "title": "Paused",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "paused"
+    ],
+    "title": "ConnectionPause",
+    "type": "object"
+   },
    "ConnectionRequest": {
     "additionalProperties": false,
     "properties": {
@@ -3082,6 +3119,182 @@
      }
     ],
     "summary": "Request Connection"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/connections/{request_id}/disconnect": {
+   "post": {
+    "operationId": "disconnect_connection_v1_workspaces__workspace_id__governance_connections__request_id__disconnect_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "request_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9-]{1,64}$",
+       "title": "Request Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConnectionDisconnect"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Disconnect Connection"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/connections/{request_id}/disconnect-impact": {
+   "get": {
+    "operationId": "connection_impact_v1_workspaces__workspace_id__governance_connections__request_id__disconnect_impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "request_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9-]{1,64}$",
+       "title": "Request Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Connection Impact"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/connections/{request_id}/pause": {
+   "post": {
+    "operationId": "pause_connection_v1_workspaces__workspace_id__governance_connections__request_id__pause_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "request_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9-]{1,64}$",
+       "title": "Request Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConnectionPause"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Pause Connection"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/connector-health": {

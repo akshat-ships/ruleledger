@@ -121,7 +121,7 @@ class TeamsChannelDatabaseTests(base.ApprovalChainDatabaseTests):
             check_governance_role(self.db)
             self.assertEqual(signal_channel_message(self.db, organization_id='a', team_id=TEAM, channel=CHANNEL, root_message_id='1001', reply=True), 1)
             with self.assertRaises(Exception):
-                self.db.execute("UPDATE connector_connections SET status='active'")  # no wider write
+                self.db.execute("UPDATE connector_connections SET cursor='forged'")  # no wider write (status/pause: owner switch, M16)
         finally:
             self.db.execute('RESET ROLE')
             self.db.execute(sql.SQL('DROP OWNED BY {}').format(role))

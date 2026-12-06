@@ -42,3 +42,47 @@ test("an administrator approves only after the three checks", async ({ page }) =
   const decided = (await calls(page)).find((c) => c.path.endsWith("/microsoft-admin-reviews/req-9"));
   expect(decided?.body).toEqual({ approved: true, consent_verified: true, collection_verified: true, identity_mapping_verified: true });
 });
+
+test("an owner pauses and resumes a connection, and keeps rules by pausing instead of disconnecting", async ({ page }) => {
+  await page.goto("/sources");
+  await page.getByRole("tab", { name: "Connections" }).click();
+  const slack = page.getByRole("list", { name: "Connections" }).getByRole("listitem").filter({ hasText: "Northwind floor" });
+  await slack.getByRole("button", { name: "Pause" }).click();
+  await expect(slack).toContainText("Paused since");
+  await expect(slack).toContainText("what was read stays citable");
+  await slack.getByRole("button", { name: "Resume" }).click();
+  await expect(slack).not.toContainText("Paused since");
+  const pauses = (await calls(page)).filter((c) => c.path.endsWith("/connections/req-2/pause")).map((c) => c.body);
+  expect(pauses).toEqual([{ paused: true }, { paused: false }]);
+  await slack.getByRole("button", { name: "Disconnect…" }).click();
+  const confirm = slack.getByRole("group", { name: "Disconnect this connection" });
+  await expect(confirm).toContainText("2 current rules quote it and will stop being answered");
+  await expect(confirm).toContainText("Northwind pays MSME vendors within 45 days.");
+  await confirm.getByRole("button", { name: "Pause instead" }).click();
+  await expect(slack).toContainText("Paused since");
+  expect((await calls(page)).some((c) => c.path.endsWith("/disconnect"))).toBe(false);
+});
+
+test("disconnecting needs a reason and the impact acknowledged, and is refused if the impact changed", async ({ page }) => {
+  await page.goto("/sources");
+  await page.getByRole("tab", { name: "Connections" }).click();
+  const slack = page.getByRole("list", { name: "Connections" }).getByRole("listitem").filter({ hasText: "Northwind floor" });
+  await slack.getByRole("button", { name: "Disconnect…" }).click();
+  const confirm = slack.getByRole("group", { name: "Disconnect this connection" });
+  const go = confirm.getByRole("button", { name: "Disconnect for good" });
+  await expect(go).toBeDisabled();
+  await confirm.getByLabel("Why disconnect?").fill("Channel archived; client moved to email");
+  await expect(go).toBeDisabled();
+  await confirm.getByRole("checkbox").check();
+  await page.request.get(`${MOCK}/__impact?rules=3`);  // a rule was published from it meanwhile
+  await go.click();
+  await expect(slack.getByRole("alert")).toContainText("3 current rules now quote this connection, not 2");
+  await expect(confirm).toContainText("3 current rules quote it");
+  await confirm.getByRole("checkbox").check();
+  await go.click();
+  await expect(slack).toContainText("Disconnected");
+  await expect(slack.getByRole("button", { name: "Pause" })).toHaveCount(0);
+  const sent = (await calls(page)).filter((c) => c.path.endsWith("/connections/req-2/disconnect")).map((c) => c.body);
+  expect(sent).toEqual([{ expected_rules: 2, reason: "Channel archived; client moved to email" },
+    { expected_rules: 3, reason: "Channel archived; client moved to email" }]);
+});

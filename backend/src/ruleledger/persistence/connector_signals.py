@@ -16,7 +16,7 @@ def signal(connection, *, organization_id, provider, collection_id, resource_id,
     signalled = 0
     with connection.transaction(), connection.cursor() as cur:
         cur.execute("""SELECT id FROM connector_connections WHERE organization_id=%s AND provider=%s AND collection_id=%s
-            AND status IN ('active','degraded')""", (organization_id, provider, collection_id))
+            AND status IN ('active','degraded') AND paused_at IS NULL""", (organization_id, provider, collection_id))
         for (connection_id,) in cur.fetchall():
             known = False
             if reply:
