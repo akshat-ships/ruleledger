@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import approval_chains, approval_delivery, connections as connection_requests, lead_time
+from ruleledger.persistence import approval_chains, approval_delivery, connections as connection_requests, knowledge_scan, lead_time
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -64,6 +64,18 @@ class ConnectionRequest(Body):
     link: Annotated[str|None,Field(max_length=2000)]=None
     collection_id: Annotated[str|None,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]=None
     authorized: StrictBool
+
+
+class FindingDecision(Body):
+    dismiss: StrictBool
+    rationale: Annotated[str,Field(min_length=3,max_length=2000)]
+
+
+class FindingRetirement(Body):
+    version_id: Annotated[str,Field(min_length=1,max_length=200)]
+    retire_on: date  # first day the rule no longer applies, in the workspace's time zone
+    reviewer_id: Annotated[str,Field(min_length=1,max_length=200)]
+    rationale: Annotated[str,Field(min_length=3,max_length=2000)]
 
 
 class ConnectionPause(Body):
@@ -227,6 +239,17 @@ def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,r
         return candidate
 
 
+def _retire_and_assign(conn,*,organization_id,workspace_id,identity,finding_id,version_id,retire_on,reviewer_id,rationale):
+    """A retirement candidate and its independent reviewer, atomically (same as staging a proposal)."""
+    with conn.transaction(),conn.cursor() as cur:
+        retire_at=start_of_day(cur,(organization_id,workspace_id),retire_on)
+        result=knowledge_scan.propose_retirement(conn,organization_id=organization_id,workspace_id=workspace_id,identity=identity,
+            finding_id=finding_id,version_id=version_id,retire_at=retire_at,rationale=rationale)
+        assign_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,identity=identity,
+                         candidate_id=result['candidate_id'],reviewer_id=reviewer_id,rationale=rationale)
+        return result
+
+
 def _reviewers(conn,*,organization_id,workspace_id,identity):
     with conn.transaction(),conn.cursor() as cur:
         actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
@@ -255,6 +278,8 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             raise HTTPException(409,'Upload key conflict') from None
         except UploadLimit:
             raise HTTPException(429,'Quarantine intake limit reached') from None
+        except knowledge_scan.FindingUnavailable as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
         except connection_requests.ConnectionStateConflict as exc:
             raise HTTPException(409,str(exc)[:200]) from None  # counts and fixed text only
         except connection_requests.ConnectionUnavailable:
@@ -378,6 +403,19 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.post('/connections',status_code=202)
     def request_connection(workspace_id:str,body:ConnectionRequest,identity=Depends(verified_identity)):
         return invoke(connection_requests.request_connection,workspace_id,identity,**body.model_dump())
+
+    @router.get('/findings')
+    def findings(workspace_id:str,status:Literal['open','resolved','dismissed']='open',identity=Depends(verified_identity)):
+        return {'findings':invoke(knowledge_scan.list_findings,workspace_id,identity,status=status)}
+
+    @router.post('/findings/{finding_id}/decision')
+    def finding_decision(workspace_id:str,finding_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:FindingDecision,identity=Depends(verified_identity)):
+        invoke(knowledge_scan.decide_finding,workspace_id,identity,finding_id=finding_id,**body.model_dump())
+        return {'status':'dismissed' if body.dismiss else 'resolved'}
+
+    @router.post('/findings/{finding_id}/retirement',status_code=201)
+    def finding_retirement(workspace_id:str,finding_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:FindingRetirement,identity=Depends(verified_identity)):
+        return invoke(_retire_and_assign,workspace_id,identity,finding_id=finding_id,**body.model_dump())
 
     @router.post('/connections/{request_id}/pause')
     def pause_connection(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:ConnectionPause,identity=Depends(verified_identity)):

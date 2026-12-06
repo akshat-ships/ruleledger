@@ -54,6 +54,15 @@ const fresh = () => ({
     { position: 1, name: "Team lead", members: ["priya"], required: 1, deadline_days: 1, escalate_to: "owner", external: false, share_evidence: false },
     { position: 2, name: "Client", members: ["client-1"], required: 1, deadline_days: 2, escalate_to: null, external: true, share_evidence: false }],
     people: { "client-1": "Anita Rao (Northwind)" } }],
+  findings: [
+    { id: "f-1", kind: "outdated_source", reason: "Still in force, but every source for it is superseded (upload:sop31.docx). Confirm it from the current source or retire it.",
+      first_seen: "2026-12-01T09:00:00Z", label: "percent of line", version_id: "v31", statement: "Price excess is allowed up to 2% of line value.",
+      valid_from: "2026-04-01T00:00:00Z", valid_to: null, current: true, other_version_id: null, other_statement: null, other_valid_from: null,
+      other_valid_to: null, other_current: null },
+    { id: "f-2", kind: "value_disagreement", reason: "Two current rules read as the same rule but set different values.",
+      first_seen: "2026-12-02T09:00:00Z", label: "allowed price excess", version_id: "v40", statement: "Price excess up to 1% of line value is accepted.",
+      valid_from: "2026-05-01T00:00:00Z", valid_to: null, current: true, other_version_id: "vfaq", other_statement: "The FAQ allows 2% price excess.",
+      other_valid_from: "2026-02-01T00:00:00Z", other_valid_to: null, other_current: true }],
   connections: [{ request_id: "req-1", provider: "microsoft-teams-channel", kind: "Teams channel", label: "AP floor", status: "degraded", requested_by: "owner",
     requested_at: "2026-11-01T09:00:00Z", reviewed_at: "2026-11-02T09:00:00Z", sources: 42, last_sync_at: "2026-12-05T08:55:00Z", failures: 3,
     last_error: "throttled", blocked_until: "2026-12-05T09:10:00Z", paused_at: null },
@@ -123,6 +132,10 @@ const changes = [
   { change_id: "pub-1", claim_id: "c2", topic: "Payments", label: "run days", applicability: "{}", version_id: "v9",
     statement: "Payments run on Fridays.", effective_from: "2026-01-01T00:00:00+00:00", effective_to: null, previous_statement: null,
     kind: "new", approved_by: "priya", published_at: "2026-01-02T10:00:00+00:00", risk: "normal", acknowledged_at: "2026-01-03T10:00:00+00:00" },
+  { change_id: "pub-0", claim_id: "c3", topic: "Invoices", label: "paper copies", applicability: "{}", version_id: "v8",
+    statement: "Keep a paper copy of every invoice over 1 lakh.", effective_from: "2025-01-01T00:00:00+00:00", effective_to: "2026-01-01T00:00:00+00:00",
+    previous_statement: "Keep a paper copy of every invoice over 1 lakh.", kind: "retired", approved_by: "priya", published_at: "2025-12-20T10:00:00+00:00",
+    risk: "normal", acknowledged_at: "2025-12-21T10:00:00+00:00" },
 ];
 
 function send(res, status, body) {
@@ -249,6 +262,14 @@ createServer(async (req, res) => {
       label: b.label, status: "awaiting_admin_validation", requested_by: "owner", requested_at: "2026-12-05T09:00:00Z", reviewed_at: null, sources: 0,
       last_sync_at: null, failures: 0, last_error: null, blocked_until: null });
     return send(res, 202, { request_id: `req-${calls.length}`, status: "awaiting_admin_validation" });
+  }
+  if (p === `${W}/governance/findings` && req.method === "GET") return send(res, 200, { findings: state.findings });
+  const finding = /\/governance\/findings\/([^/]+)\/(retirement|decision)$/.exec(p);
+  if (finding) {
+    const b = JSON.parse(body);
+    if (finding[2] === "retirement" && b.retire_on < "2026-04-02") return send(res, 409, { detail: "The end date must fall while the rule is in force" });
+    state.findings = state.findings.filter((f) => f.id !== finding[1]);
+    return send(res, finding[2] === "retirement" ? 201 : 200, finding[2] === "retirement" ? { candidate_id: "cand-retire" } : { status: "dismissed" });
   }
   const control = /\/governance\/connections\/([^/]+)\/(pause|disconnect-impact|disconnect)$/.exec(p);
   if (control) {

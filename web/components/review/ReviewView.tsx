@@ -1,17 +1,17 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, Timer, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, ShieldCheck, Timer, XCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Approvals, ChainProgress } from "@/components/review/Approvals";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
-import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
+import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
 import { cx, fmtDate, fmtDateTime } from "@/lib/format";
-import type { Action, CandidatePreview, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
+import type { Action, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
 
 const ACTION: Record<Action, string> = {
   publish: "Publish as a new rule",
@@ -20,6 +20,7 @@ const ACTION: Record<Action, string> = {
   reject: "Reject",
   practice_tip: "Keep as a practice tip, not a rule",
   owner_decision: "Needs the process owner's decision",
+  retire: "Retire the rule from this date",
 };
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -78,10 +79,10 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
   return (
     <article className="space-y-6" aria-label="Candidate review">
       <div>
-        <p className="eyebrow">Proposed rule</p>
-        <p className="mt-2 font-display text-xl font-semibold leading-snug">{preview.proposed_statement}</p>
+        <p className="eyebrow">{rec.action === "retire" ? "Proposed retirement" : "Proposed rule"}</p>
+        <p className={`mt-2 font-display text-xl font-semibold leading-snug ${rec.action === "retire" ? "text-muted line-through" : ""}`}>{preview.proposed_statement}</p>
         <p className="mt-2 font-mono text-[11px] text-muted">
-          effective {fmtDate(from)}{to ? ` – ${fmtDate(to)}` : ""}
+          {rec.action === "retire" ? `no longer applies from ${fmtDate(from)}; still the answer for earlier dates` : `effective ${fmtDate(from)}${to ? ` – ${fmtDate(to)}` : ""}`}
           {Object.entries(preview.applicability).map(([k, v]) => ` · ${k}: ${v}`).join("")}
         </p>
       </div>
@@ -499,6 +500,119 @@ function Proposals() {
   );
 }
 
+const FINDING: Record<Finding["kind"], string> = {
+  outdated_source: "Its source was replaced",
+  value_disagreement: "Two rules disagree",
+};
+
+function RuleLine({ statement, from, to, current }: { statement: string; from: string; to: string | null; current: boolean }) {
+  return (
+    <div>
+      <p className="text-[15px] text-ink">{statement}</p>
+      <p className="font-mono text-[11px] text-muted">
+        {current ? "in force" : "changed since"} · from {fmtDate(from)}{to ? ` until ${fmtDate(to)}` : ""}
+      </p>
+    </div>
+  );
+}
+
+/** One finding: retire one of its rules (goes to review like any change) or record why it is fine. */
+function FindingCard({ finding, reviewers, onDone }: { finding: Finding; reviewers: Reviewer[]; onDone: (note: string) => void }) {
+  const pair = finding.kind === "value_disagreement" && finding.other_version_id;
+  const [mode, setMode] = useState<"" | "retire" | "dismiss">("");
+  const [which, setWhich] = useState(pair ? "" : finding.version_id);
+  const [on, setOn] = useState("");
+  const [reviewer, setReviewer] = useState("");
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const send = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      if (mode === "retire") {
+        await api(`/governance/findings/${encodeURIComponent(finding.id)}/retirement`, { method: "POST",
+          body: { version_id: which, retire_on: on, reviewer_id: reviewer, rationale: why.trim() } });
+        onDone("Retirement sent for review");
+      } else {
+        await api(`/governance/findings/${encodeURIComponent(finding.id)}/decision`, { method: "POST", body: { dismiss: true, rationale: why.trim() } });
+        onDone("Marked as fine");
+      }
+    } catch (e) {
+      setError(message(e, "Could not save."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ready = why.trim().length >= 3 && (mode === "dismiss" || (which && on && reviewer));
+  return (
+    <Card as="li" className="space-y-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-ink">{finding.label ?? "Rule"}</p>
+        <Pill icon={AlertTriangle}>{FINDING[finding.kind]}</Pill>
+      </div>
+      <RuleLine statement={finding.statement} from={finding.valid_from} to={finding.valid_to} current={finding.current} />
+      {pair && finding.other_statement && finding.other_valid_from && (
+        <RuleLine statement={finding.other_statement} from={finding.other_valid_from} to={finding.other_valid_to} current={!!finding.other_current} />
+      )}
+      <p className="text-sm text-muted">{finding.reason}</p>
+      <p className="font-mono text-[11px] text-muted">found {fmtDate(finding.first_seen)}</p>
+      {!mode && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="rose-outline" onClick={() => setMode("retire")}>{pair ? "Retire one of them…" : "Retire this rule…"}</Button>
+          <Button variant="ghost" onClick={() => setMode("dismiss")}>It&apos;s fine…</Button>
+        </div>
+      )}
+      {mode && (
+        <div className="space-y-3 border-t border-hairline pt-3" role="group" aria-label={mode === "retire" ? "Retire a rule" : "Mark as fine"}>
+          {mode === "retire" && pair && (
+            <Select label="Which rule ends?" value={which} onChange={setWhich} placeholder="Choose the rule that ends"
+              options={[{ value: finding.version_id, label: finding.statement }, { value: finding.other_version_id!, label: finding.other_statement ?? "" }]} />
+          )}
+          {mode === "retire" && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextInput label="No longer applies from" type="date" value={on} onChange={setOn} required />
+              <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
+                options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
+            </div>
+          )}
+          <TextArea label={mode === "retire" ? "Why it ends (for the reviewer)" : "Why it is fine"} value={why} onChange={setWhy} rows={2} required />
+          {mode === "retire" && <p className="text-xs text-muted">Nothing changes until the reviewer (and any approval chain) agrees. Answers for earlier dates keep using the rule.</p>}
+          {error && <ErrorNote message={error} />}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" busy={busy} disabled={!ready || busy} onClick={send}>{mode === "retire" ? "Send for review" : "Mark as fine"}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => { setMode(""); setError(""); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Owner: published rules the background scan flagged as outdated or in disagreement. */
+function Health() {
+  const [findings, setFindings] = useState<Finding[] | null>(null);
+  const [reviewers, setReviewers] = useState<Reviewer[]>([]);
+  const [error, setError] = useState("");
+  const toast = useToast();
+  const load = useCallback(() => {
+    api<{ findings: Finding[] }>("/governance/findings").then((r) => { setError(""); setFindings(r.findings); },
+      (e) => setError(message(e, "Could not load rule health.")));
+  }, []);
+  useEffect(() => {
+    load();
+    api<{ reviewers: Reviewer[] }>("/governance/reviewers").then((r) => setReviewers(r.reviewers), () => setReviewers([]));
+  }, [load]);
+  if (error) return <ErrorNote message={error} onRetry={load} />;
+  if (!findings) return <SkeletonRows rows={3} />;
+  if (!findings.length) return <Empty icon={ShieldCheck} title="No rules need attention">Rules whose source was replaced, or that disagree with another rule, appear here.</Empty>;
+  return (
+    <ul className="space-y-3" aria-label="Rules that need attention">
+      {findings.map((f) => <FindingCard key={f.id} finding={f} reviewers={reviewers} onDone={(note) => { toast(note); load(); }} />)}
+    </ul>
+  );
+}
+
 function Submissions() {
   const [items, setItems] = useState<Submission[] | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -566,7 +680,7 @@ function Queue() {
   );
 }
 
-type Tab = "assigned" | "approvals" | "proposals" | "submissions" | "queue";
+type Tab = "assigned" | "approvals" | "proposals" | "health" | "submissions" | "queue";
 
 export function ReviewView() {
   const { me } = useMe();
@@ -581,12 +695,14 @@ export function ReviewView() {
         <Tabs value={tab} onChange={setTab} tabs={[
           { value: "assigned", label: "Assigned to you" },
           { value: "approvals", label: "Approvals" },
-          ...(owner ? [{ value: "proposals" as Tab, label: "Found in sources" }, { value: "submissions" as Tab, label: "Answers and know-how" },
+          ...(owner ? [{ value: "proposals" as Tab, label: "Found in sources" }, { value: "health" as Tab, label: "Rule health" },
+            { value: "submissions" as Tab, label: "Answers and know-how" },
             { value: "queue" as Tab, label: "Deadlines" }] : []),
         ]} />
         {tab === "assigned" && <Assigned />}
         {tab === "approvals" && <Approvals />}
         {tab === "proposals" && owner && <Proposals />}
+        {tab === "health" && owner && <Health />}
         {tab === "submissions" && owner && <Submissions />}
         {tab === "queue" && owner && <Queue />}
       </div>

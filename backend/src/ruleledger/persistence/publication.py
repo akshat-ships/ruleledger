@@ -125,13 +125,19 @@ def _publish_candidate(connection, *, organization_id, workspace_id, candidate_i
             if old is None:
                 raise PublicationRejected("Replacement target is no longer current")
             _, _, old_start, old_end, _, _, _ = old
-            if valid_from < old_start or (old_end is not None and (valid_to is None or valid_to > old_end)):
+            retiring = _typed(cur, scope, candidate_id)[0] == 'retirement'
+            if not retiring and (valid_from < old_start or (old_end is not None and (valid_to is None or valid_to > old_end))):
                 raise PublicationRejected("Replacement must be contained in one target interval")
             cur.execute("""SELECT source_id,revision_id,locator FROM version_evidence
                 WHERE organization_id=%s AND workspace_id=%s AND version_id=%s FOR SHARE""", (*scope,target))
             old_evidence = cur.fetchall()
             if not evidence_accessible(cur, scope[0], reviewer_id, old_evidence):
                 raise PublicationRejected("Replacement evidence unavailable")
+        kind, typed_value = _typed(cur, scope, candidate_id)
+        if kind == 'retirement':
+            # Ends the target from valid_from: it must start before that and not already end by then.
+            if old is None or not (old[2] < valid_from and (old[3] is None or valid_from < old[3])) or valid_to is not None:
+                raise PublicationRejected("Retirement date must fall inside the rule's current validity")
         publication_id = str(uuid4())
         cur.execute("SELECT clock_timestamp()")
         recorded_at = cur.fetchone()[0]
@@ -142,6 +148,13 @@ def _publish_candidate(connection, *, organization_id, workspace_id, candidate_i
                VALUES (%s,%s,%s,%s,%s,%s,%s)""",
             (*scope, publication_id, candidate_id, reviewer_id, recorded_at, reviewed_digest),
         )
+        if kind == 'retirement':
+            old_publication, old_statement, old_start, old_end, _, old_kind, old_value = old
+            cur.execute("""UPDATE claim_versions SET retracted_at=%s WHERE organization_id=%s
+                AND workspace_id=%s AND id=%s AND retracted_at IS NULL""", (recorded_at,*scope,target))
+            # The same rule, now ending: recorded by this publication so it appears as a change.
+            _insert_version(cur,scope,claim_id,publication_id,old_statement,old_start,valid_from,recorded_at,old_evidence,target,old_kind,old_value)
+            return publication_id
         if old is not None:
             old_publication, old_statement, old_start, old_end, _, old_kind, old_value = old
             cur.execute("""UPDATE claim_versions SET retracted_at=%s WHERE organization_id=%s
@@ -150,6 +163,5 @@ def _publish_candidate(connection, *, organization_id, workspace_id, candidate_i
                 _insert_version(cur,scope,claim_id,old_publication,old_statement,old_start,valid_from,recorded_at,old_evidence,target,old_kind,old_value)
             if valid_to is not None and (old_end is None or valid_to < old_end):
                 _insert_version(cur,scope,claim_id,old_publication,old_statement,valid_to,old_end,recorded_at,old_evidence,target,old_kind,old_value)
-        kind, typed_value = _typed(cur, scope, candidate_id)
         _insert_version(cur,scope,claim_id,publication_id,statement,valid_from,valid_to,recorded_at,evidence,target,kind,typed_value)
         return publication_id

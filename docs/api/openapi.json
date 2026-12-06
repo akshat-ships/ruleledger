@@ -718,6 +718,63 @@
     "title": "Feedback",
     "type": "object"
    },
+   "FindingDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "dismiss": {
+      "title": "Dismiss",
+      "type": "boolean"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 3,
+      "title": "Rationale",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dismiss",
+     "rationale"
+    ],
+    "title": "FindingDecision",
+    "type": "object"
+   },
+   "FindingRetirement": {
+    "additionalProperties": false,
+    "properties": {
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 3,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "retire_on": {
+      "format": "date",
+      "title": "Retire On",
+      "type": "string"
+     },
+     "reviewer_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Reviewer Id",
+      "type": "string"
+     },
+     "version_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Version Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "version_id",
+     "retire_on",
+     "reviewer_id",
+     "rationale"
+    ],
+    "title": "FindingRetirement",
+    "type": "object"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -3733,6 +3790,187 @@
      }
     ],
     "summary": "Entity Merge"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/findings": {
+   "get": {
+    "operationId": "findings_v1_workspaces__workspace_id__governance_findings_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "default": "open",
+       "enum": [
+        "open",
+        "resolved",
+        "dismissed"
+       ],
+       "title": "Status",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Findings"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/findings/{finding_id}/decision": {
+   "post": {
+    "operationId": "finding_decision_v1_workspaces__workspace_id__governance_findings__finding_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "finding_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9-]{1,64}$",
+       "title": "Finding Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FindingDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Finding Decision"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/findings/{finding_id}/retirement": {
+   "post": {
+    "operationId": "finding_retirement_v1_workspaces__workspace_id__governance_findings__finding_id__retirement_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "finding_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9-]{1,64}$",
+       "title": "Finding Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FindingRetirement"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Finding Retirement"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/lead-times": {

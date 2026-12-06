@@ -305,3 +305,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Found in the full review: every Microsoft source used the delegated pilot model (at most five consenting people could ever see it), the employee consent screen existed only in the old prototype, and the consent API was not mounted by any runtime. A 20-person team could not have used rules from its own Teams channel.
 - Teams channels can now be activated by membership (ADR-097, migration 0068): the Teams app reads messages and members with its own resource-specific consent; every member in the tenant who is a Ruleledger person can see the channel's threads; leaving the channel removes access at the next refresh; guests from other tenants and shared channels are excluded. Admin command `activate-teams-channel`; manifest adds `ChannelMember.Read.Group`.
 - Not done: mailboxes/SharePoint still capped at five people; no runtime wires any connector factory yet (Microsoft or Slack); not run against a real tenant.
+
+## 2026-12-06 — M18 rule health and retiring rules (branch `m18/knowledge-health`)
+
+- Found in the full review: the scan for outdated and disagreeing rules ran but nobody could see its findings; and a published rule could not be ended at all, only overwritten (a replacement for a period kept the old statement alive after it).
+- Retirement candidates (ADR-098, migration 0069): end one current rule from a date, through the usual review and approvals; the rule is re-recorded ending on that date, still answers for earlier dates, and appears in Changes as "Retired". Nothing is deleted.
+- Review → Rule health for owners: each finding with its rule(s); retire one (date, reviewer, reason) or mark it fine with a reason; audited; the scan stops re-flagging a rule whose ending is published.
+- Not done: retiring a rule without a finding from the screen; the separate saved-conflicts queue.

@@ -225,3 +225,49 @@ test("text read from a scan says so, and a doubtful read asks for a check agains
   const typed = page.getByRole("listitem").filter({ hasText: "Payments run on Fridays." });
   await expect(typed.getByText(/Read from a scan/)).toHaveCount(0);
 });
+
+test("an owner retires an outdated rule from Rule health; it goes to review, not straight out", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Rule health" }).click();
+  const list = page.getByRole("list", { name: "Rules that need attention" });
+  const outdated = list.getByRole("listitem").filter({ hasText: "Its source was replaced" });
+  await expect(outdated).toContainText("Price excess is allowed up to 2% of line value.");
+  await outdated.getByRole("button", { name: "Retire this rule…" }).click();
+  const form = outdated.getByRole("group", { name: "Retire a rule" });
+  const send = form.getByRole("button", { name: "Send for review" });
+  await expect(send).toBeDisabled();
+  await form.getByLabel("No longer applies from").fill("2026-01-15");
+  await form.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await form.getByLabel("Why it ends (for the reviewer)").fill("Dropped in SOP v4.0");
+  await send.click();
+  await expect(form.getByRole("alert")).toContainText("The end date must fall while the rule is in force");
+  await form.getByLabel("No longer applies from").fill("2027-01-01");
+  await send.click();
+  await expect(list.getByRole("listitem").filter({ hasText: "Its source was replaced" })).toHaveCount(0);
+  const sent = (await (await page.request.get(`${MOCK}/__calls`)).json()).filter((c: { path: string }) => c.path.endsWith("/findings/f-1/retirement")).pop();
+  expect(sent.body).toEqual({ version_id: "v31", retire_on: "2027-01-01", reviewer_id: "priya", rationale: "Dropped in SOP v4.0" });
+});
+
+test("for two disagreeing rules the owner picks which ends, or records why both stand", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Rule health" }).click();
+  const pair = page.getByRole("listitem").filter({ hasText: "Two rules disagree" });
+  await expect(pair).toContainText("The FAQ allows 2% price excess.");
+  await pair.getByRole("button", { name: "Retire one of them…" }).click();
+  await expect(pair.getByLabel("Which rule ends?")).toBeVisible();
+  await pair.getByRole("button", { name: "Cancel" }).click();
+  await pair.getByRole("button", { name: "It's fine…" }).click();
+  await pair.getByLabel("Why it is fine").fill("The FAQ is for a different client");
+  await pair.getByRole("button", { name: "Mark as fine" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Two rules disagree" })).toHaveCount(0);
+});
+
+test("a retired rule shows in Changes as retired, with the date it stops applying", async ({ page }) => {
+  await page.goto("/changes");
+  const item = page.getByRole("listitem").filter({ hasText: "Invoices: paper copies" });
+  await expect(item).toContainText("Retired");
+  await expect(item).toContainText("no longer applies from");
+  await expect(item.locator(".line-through")).toHaveCount(0);
+});

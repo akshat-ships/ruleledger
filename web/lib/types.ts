@@ -86,7 +86,7 @@ export interface Change {
   effective_to: string | null;
   previous_statement: string | null;
   previous_hidden?: boolean;
-  kind: "new" | "changed";
+  kind: "new" | "changed" | "retired";
   approved_by: string;
   published_at: string;
   risk: "normal" | "high";
@@ -101,7 +101,7 @@ export interface AcknowledgementReport {
   outstanding: string[];
 }
 
-export type Action = "publish" | "replace" | "corroborate" | "reject" | "practice_tip" | "owner_decision";
+export type Action = "publish" | "replace" | "corroborate" | "reject" | "practice_tip" | "owner_decision" | "retire";
 
 export interface CandidatePreview {
   decision_digest: string;
@@ -438,4 +438,23 @@ export interface LeadTimeReport {
   changes: LeadTimeChange[];
   in_flight: { candidate_id: string; statement: string; said_at: string; age_hours: number; waiting_on: string[] }[];
   not_yet_proposed: { open_cases: number; oldest_said_at: string | null };
+}
+
+/** A published rule the background scan thinks needs the owner: its sources were replaced, or it disagrees with another rule. */
+export interface Finding {
+  id: string;
+  kind: "outdated_source" | "value_disagreement";
+  reason: string;
+  first_seen: string;
+  label: string | null;
+  version_id: string;
+  statement: string;
+  valid_from: string;
+  valid_to: string | null;
+  current: boolean;
+  other_version_id: string | null;
+  other_statement: string | null;
+  other_valid_from: string | null;
+  other_valid_to: string | null;
+  other_current: boolean | null;
 }
