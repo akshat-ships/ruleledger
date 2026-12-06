@@ -89,10 +89,13 @@ def _app_link(app_url, path):
 def render(kind, message, app_url):
     """Subject, short text and link for one notification; never the rule text."""
     what = f"{message['topic']}: {message['label']}"
-    verb = 'New rule' if message['kind'] == 'new' else 'Rule changed'
-    when = str(message.get('effective_from') or '')[:10]
+    verb = {'new': 'New rule', 'retired': 'Rule retired'}.get(message['kind'], 'Rule changed')
+    when = str(message.get('effective_to' if message['kind'] == 'retired' else 'effective_from') or '')[:10]
     subject = f'{verb} - {what}'[:150]
-    lines = [f'{verb}: {what}, effective {when}.' if when else f'{verb}: {what}.']
+    if message['kind'] == 'retired':
+        lines = [f'{verb}: {what}, no longer applies from {when}.']
+    else:
+        lines = [f'{verb}: {what}, effective {when}.' if when else f'{verb}: {what}.']
     if message.get('risk') == 'high':
         lines.append('This is a high-risk topic; please read and acknowledge it.')
     if kind == 'recall':

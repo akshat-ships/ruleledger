@@ -11,6 +11,7 @@ label are fetched, never the whole knowledge base.
 import json
 from uuid import uuid4
 
+from ruleledger.domain.temporal import utc_instant
 from ruleledger.domain.authority import GENERAL, Assertion, recommend
 from ruleledger.domain.values import compare_values
 from ruleledger.persistence.authorization import evidence_accessible
@@ -67,6 +68,13 @@ def assess_candidate(cur, scope, *, candidate, evidence, applicability, reviewer
     cur.execute('SELECT kind,typed_value FROM candidates WHERE organization_id=%s AND workspace_id=%s AND id=%s',
                 (*scope, candidate_id))
     kind, typed_value = cur.fetchone()
+    if kind == 'retirement':  # ends one named rule; nothing to compare values with
+        rank, status, label = _source_policy(cur, scope, evidence)
+        target = candidate[5]
+        return dict(basis='deterministic', action='retire',
+                    reason=f'Ends the current rule from {utc_instant(start).date().isoformat()}; it stays on record and answers for earlier dates.',
+                    replaces_version_id=target, candidate_source=dict(source_id=label, rank=rank, status=status),
+                    assessments=[], conflicts=[])
     candidate_scope = _scope_key(applicability)
     claims = _related_claims(cur, scope, claim_id, candidate_scope)
     cur.execute("""SELECT id,claim_id,statement,valid_from,valid_to,kind,typed_value FROM claim_versions

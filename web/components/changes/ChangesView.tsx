@@ -41,16 +41,18 @@ function ChangeCard({ change, owner, onAcknowledged }: { change: Change; owner: 
         <p className="text-sm font-semibold text-ink">{change.topic}: {change.label}</p>
         <div className="flex flex-wrap gap-1.5">
           {change.risk === "high" && <Pill icon={ShieldAlert}>High risk</Pill>}
-          <Pill>{change.kind === "new" ? "New rule" : "Changed"}</Pill>
+          <Pill>{change.kind === "new" ? "New rule" : change.kind === "retired" ? "Retired" : "Changed"}</Pill>
         </div>
       </div>
       <div className="mt-3 space-y-1 text-[15px]">
-        {change.previous_statement && <p className="text-muted line-through">{change.previous_statement}</p>}
+        {change.previous_statement && change.kind !== "retired" && <p className="text-muted line-through">{change.previous_statement}</p>}
         {change.previous_hidden && <p className="text-xs text-muted">The earlier wording is in a document you can&apos;t open.</p>}
         <p className="text-ink">{change.statement}</p>
       </div>
       <p className="mt-2 font-mono text-[11px] text-muted">
-        effective {fmtDate(change.effective_from)}{change.effective_to ? ` – ${fmtDate(change.effective_to)}` : ""} · approved by {change.approved_by} · published {fmtDate(change.published_at)}
+        {change.kind === "retired" && change.effective_to
+          ? `no longer applies from ${fmtDate(change.effective_to)}`
+          : `effective ${fmtDate(change.effective_from)}${change.effective_to ? ` – ${fmtDate(change.effective_to)}` : ""}`} · approved by {change.approved_by} · published {fmtDate(change.published_at)}
       </p>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         {change.acknowledged_at ? (

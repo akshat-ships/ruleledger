@@ -53,7 +53,13 @@ def _current_versions(cur, scope, now):
 
 def _outdated(cur, scope, versions):
     found = []
+    cur.execute("""SELECT v.id FROM claim_versions v JOIN publications p ON (p.organization_id,p.workspace_id,p.id)=(v.organization_id,v.workspace_id,v.publication_id)
+        JOIN candidates k ON (k.organization_id,k.workspace_id,k.id)=(p.organization_id,p.workspace_id,p.candidate_id)
+        WHERE v.organization_id=%s AND v.workspace_id=%s AND v.retracted_at IS NULL AND k.kind='retirement'""", scope)
+    retiring = {row[0] for row in cur.fetchall()}  # an ending is already decided and published
     for version_id, *_ in versions:
+        if version_id in retiring:
+            continue
         cur.execute("""SELECT e.source_id,a.status,r.origin_uri FROM version_evidence e
             LEFT JOIN source_authority a ON (a.organization_id,a.workspace_id,a.source_id)=(e.organization_id,e.workspace_id,e.source_id)
             JOIN source_resources r ON (r.organization_id,r.id)=(e.organization_id,e.source_id)
@@ -146,17 +152,64 @@ def list_findings(connection, *, organization_id, workspace_id, identity, status
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         actor = _actor(cur, scope, identity, ('owner', 'reviewer'))
-        cur.execute("""SELECT f.id,f.kind,f.version_id,f.other_version_id,f.reason,f.first_seen,f.last_seen,v.claim_id,v.statement,f.rationale
+        cur.execute("""SELECT f.id,f.kind,f.version_id,f.other_version_id,f.reason,f.first_seen,f.last_seen,v.claim_id,v.statement,f.rationale,
+                v.valid_from,v.valid_to,v.retracted_at IS NULL,o.statement,o.valid_from,o.valid_to,o.retracted_at IS NULL,
+                (SELECT c.label FROM claim_catalog c WHERE (c.organization_id,c.workspace_id,c.claim_id)=(v.organization_id,v.workspace_id,v.claim_id))
             FROM knowledge_findings f JOIN claim_versions v ON (v.organization_id,v.workspace_id,v.id)=(f.organization_id,f.workspace_id,f.version_id)
+            LEFT JOIN claim_versions o ON (o.organization_id,o.workspace_id,o.id)=(f.organization_id,f.workspace_id,f.other_version_id)
             WHERE f.organization_id=%s AND f.workspace_id=%s AND f.status=%s ORDER BY f.first_seen,f.id LIMIT 500""", (*scope, status))
         out = []
         for row in cur.fetchall():
             if len(out) >= limit:
                 break
             if evidence_accessible(cur, organization_id, actor, _evidence(cur, scope, row[2], row[3])):
-                out.append(dict(zip(('id', 'kind', 'version_id', 'other_version_id', 'reason', 'first_seen', 'last_seen',
-                                     'claim_id', 'statement', 'rationale'), row)))
+                item = dict(zip(('id', 'kind', 'version_id', 'other_version_id', 'reason', 'first_seen', 'last_seen',
+                                 'claim_id', 'statement', 'rationale', 'valid_from', 'valid_to', 'current', 'other_statement',
+                                 'other_valid_from', 'other_valid_to', 'other_current', 'label'), row))
+                if not item['other_version_id']:
+                    item.update(other_version_id=None, other_statement=None, other_valid_from=None, other_valid_to=None, other_current=None)
+                out.append(item)
         return out
+
+
+def propose_retirement(connection, *, organization_id, workspace_id, identity, finding_id, version_id, retire_at, rationale):
+    """Owner: turn a finding into a retirement candidate for one of its rules; review and approvals follow as usual.
+
+    The candidate ends that version from `retire_at` (it keeps answering for earlier dates). Its evidence is the
+    version's own evidence, so the reviewer sees exactly what is being ended. The finding is resolved with a
+    rationale naming the candidate.
+    """
+    if not isinstance(rationale, str) or not 3 <= len(rationale.strip()) <= 2000:
+        raise FindingUnavailable('Say why the rule should end')
+    retire_at = utc_instant(retire_at)
+    scope = (organization_id, workspace_id)
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _actor(cur, scope, identity, ('owner',))
+        cur.execute("""SELECT version_id,other_version_id FROM knowledge_findings WHERE organization_id=%s AND workspace_id=%s
+            AND id=%s AND status IN ('open','cleared') FOR UPDATE""", (*scope, finding_id))
+        row = cur.fetchone()
+        if row is None or version_id not in (row[0], row[1] or None) or not evidence_accessible(cur, organization_id, actor, _evidence(cur, scope, *row)):
+            raise FindingUnavailable('Finding unavailable')
+        cur.execute("""SELECT claim_id,statement,valid_from,valid_to FROM claim_versions WHERE organization_id=%s AND workspace_id=%s
+            AND id=%s AND retracted_at IS NULL FOR SHARE""", (*scope, version_id))
+        version = cur.fetchone()
+        if version is None:
+            raise FindingUnavailable('That rule has changed since this was found; look again')
+        claim_id, statement, start, end = version
+        if not (start < retire_at and (end is None or retire_at < end)):
+            raise FindingUnavailable('The end date must fall while the rule is in force')
+        candidate_id = str(uuid4())
+        cur.execute("""INSERT INTO candidates (organization_id,workspace_id,id,claim_id,statement,valid_from,valid_to,submitted_by,submitted_at,
+            replaces_version_id,kind) VALUES (%s,%s,%s,%s,%s,%s,NULL,%s,clock_timestamp(),%s,'retirement')""",
+            (*scope, candidate_id, claim_id, statement, retire_at, actor, version_id))
+        cur.execute("""INSERT INTO candidate_evidence SELECT organization_id,workspace_id,%s,source_id,revision_id,locator
+            FROM version_evidence WHERE organization_id=%s AND workspace_id=%s AND version_id=%s""", (candidate_id, *scope, version_id))
+        note = f'Retirement proposed (candidate {candidate_id}): {rationale.strip()}'[:2000]
+        cur.execute("""UPDATE knowledge_findings SET status='resolved',decided_by=%s,decided_at=clock_timestamp(),rationale=%s
+            WHERE organization_id=%s AND workspace_id=%s AND id=%s""", (actor, note, *scope, finding_id))
+        audit(cur, scope, actor=actor, action='propose_retirement', subject_type='finding', subject_id=finding_id,
+              candidate_id=candidate_id, version_id=version_id, retire_at=retire_at.isoformat(), rationale=rationale.strip())
+        return dict(candidate_id=candidate_id)
 
 
 def decide_finding(connection, *, organization_id, workspace_id, identity, finding_id, dismiss, rationale):

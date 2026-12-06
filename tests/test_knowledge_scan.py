@@ -158,5 +158,88 @@ class KnowledgeScanTests(unittest.TestCase):
                          'Retirement candidate raised for the old tolerance')
 
 
+    def test_retiring_an_outdated_rule_from_the_finding(self):
+        from datetime import datetime, timedelta, timezone
+        from ruleledger.persistence.catalog import set_source_authority
+        from ruleledger.persistence.changes import change_feed
+        from ruleledger.persistence.human_review import assign_candidate, decide_candidate, preview_candidate
+        from ruleledger.persistence.knowledge_read import read_claim
+        from ruleledger.persistence.knowledge_scan import FindingUnavailable, list_findings, propose_retirement
+        from ruleledger.persistence.publication import PublicationRejected
+        old = self.publish('sop31', self.price, 2)
+        set_source_authority(self.db, **self.scope, owner_id='owner', source_id='sop31', revision_id='r1', rank=2,
+                             rationale='v4.0 accepted; this rule was dropped', status='superseded')
+        self.scan()
+        (finding,) = list_findings(self.db, **self.scope, identity=self.owner)
+        self.assertEqual((finding['statement'], finding['current'], finding['other_statement'], finding['label']),
+                         ('Price excess is allowed up to 2% of line value', True, None, 'percent of line'))
+        end = datetime.now(timezone.utc) - timedelta(minutes=1)  # ends now: answers for today stop, history stays
+        with self.assertRaises(PublicationRejected):
+            propose_retirement(self.db, **self.scope, identity=self.reviewer, finding_id=finding['id'], version_id=old,
+                               retire_at=end, rationale='Dropped in v4.0')  # owners only
+        with self.assertRaisesRegex(FindingUnavailable, 'while the rule is in force'):
+            propose_retirement(self.db, **self.scope, identity=self.owner, finding_id=finding['id'], version_id=old,
+                               retire_at=datetime(2026, 1, 1, tzinfo=timezone.utc), rationale='Dropped in v4.0')
+        with self.assertRaises(FindingUnavailable):
+            propose_retirement(self.db, **self.scope, identity=self.owner, finding_id=finding['id'], version_id='another-rule',
+                               retire_at=end, rationale='Dropped in v4.0')
+        candidate = propose_retirement(self.db, **self.scope, identity=self.owner, finding_id=finding['id'], version_id=old,
+                                       retire_at=end, rationale='Dropped in v4.0')['candidate_id']
+        self.assertEqual(list_findings(self.db, **self.scope, identity=self.owner), [])  # handled: resolved with the candidate named
+        (resolved,) = list_findings(self.db, **self.scope, identity=self.owner, status='resolved')
+        self.assertIn(candidate, resolved['rationale'])
+        # Nothing changes until the retirement passes review.
+        when = dict(valid_at=datetime.now(timezone.utc), known_at=datetime.now(timezone.utc), context={})
+        self.assertIsNotNone(read_claim(self.db, **self.scope, identity=self.owner, claim_id=self.price, **when))
+        assign_candidate(self.db, **self.scope, identity=self.owner, candidate_id=candidate, reviewer_id='reviewer', rationale='route')
+        preview = preview_candidate(self.db, **self.scope, identity=self.reviewer, candidate_id=candidate)
+        self.assertEqual(preview['recommendation']['action'], 'retire')
+        decide_candidate(self.db, **self.scope, identity=self.reviewer, candidate_id=candidate,
+                         decision_digest=preview['decision_digest'], approve=True, rationale='Confirmed dropped in v4.0')
+        now = dict(valid_at=datetime.now(timezone.utc), known_at=datetime.now(timezone.utc), context={})
+        self.assertIsNone(read_claim(self.db, **self.scope, identity=self.owner, claim_id=self.price, **now))  # no longer answered today
+        earlier = dict(valid_at=datetime(2026, 5, 1, tzinfo=timezone.utc), known_at=datetime.now(timezone.utc), context={})
+        self.assertEqual(read_claim(self.db, **self.scope, identity=self.owner, claim_id=self.price, **earlier)['statement'],
+                         'Price excess is allowed up to 2% of line value')  # still the answer for earlier dates
+        change = change_feed(self.db, **self.scope, identity=self.owner)[0]
+        self.assertEqual((change['kind'], change['previous_version_id']), ('retired', old))
+        self.assertEqual(self.scan()['new'], 0)  # the ending is decided: no fresh finding for the re-recorded version
+        self.assertEqual(self.db.execute("SELECT count(*) FROM claim_versions WHERE claim_id=%s", (self.price,)).fetchone()[0], 2)  # nothing deleted
+
+
+    def test_the_least_privilege_governance_role_can_handle_findings(self):
+        from datetime import datetime, timedelta, timezone
+        from psycopg import sql
+        from ruleledger.api.governance_database import INSERT, TABLES, UPDATE, check_governance_role
+        from ruleledger.persistence.catalog import set_source_authority
+        from ruleledger.persistence.knowledge_scan import list_findings, propose_retirement
+        old = self.publish('sop31', self.price, 2)
+        set_source_authority(self.db, **self.scope, owner_id='owner', source_id='sop31', revision_id='r1', rank=2, rationale='v4', status='superseded')
+        self.scan()
+        role = sql.Identifier('ruleledger_governance_' + uuid4().hex)
+        self.db.execute(sql.SQL('CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS').format(role))
+        try:
+            self.db.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(self.schema), role))
+            self.db.execute(sql.SQL('GRANT SELECT ON {} TO {}').format(sql.SQL(',').join(sql.Identifier(t) for t in TABLES), role))
+            for action, grants in (('INSERT', INSERT), ('UPDATE', UPDATE)):
+                for table, cols in grants.items():
+                    self.db.execute(sql.SQL('GRANT {} ({}) ON {} TO {}').format(sql.SQL(action), sql.SQL(',').join(sql.Identifier(c) for c in cols),
+                                                                               sql.Identifier(table), role))
+            self.db.execute(sql.SQL('SET ROLE {}').format(role))
+            self.db.execute("SELECT set_config('ruleledger.organization_id','a',false)")
+            check_governance_role(self.db)
+            (finding,) = list_findings(self.db, **self.scope, identity=self.owner)
+            from ruleledger.api.governance import _retire_and_assign
+            _retire_and_assign(self.db, **self.scope, identity=self.owner, finding_id=finding['id'], version_id=old,
+                               retire_on=(datetime.now(timezone.utc) + timedelta(days=30)).date(), reviewer_id='reviewer',
+                               rationale='Dropped in v4.0')
+        finally:
+            self.db.execute('RESET ROLE')
+            self.db.execute(sql.SQL('DROP OWNED BY {}').format(role))
+            self.db.execute(sql.SQL('DROP ROLE {}').format(role))
+        self.assertEqual(self.db.execute("SELECT kind FROM candidates WHERE replaces_version_id=%s", (old,)).fetchone(), ('retirement',))
+        self.assertEqual(self.db.execute("SELECT reviewer_id,status FROM candidate_reviews").fetchone(), ('reviewer', 'pending'))
+
+
 if __name__ == '__main__':
     unittest.main()

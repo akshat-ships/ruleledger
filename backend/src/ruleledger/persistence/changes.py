@@ -59,7 +59,8 @@ def _risk(cur, scope, topic_id, topic_label):
 
 def _change(cur, scope, publication_id):
     cur.execute('''SELECT p.id,p.approved_by,p.recorded_at,v.id,v.claim_id,v.statement,v.valid_from,v.valid_to,v.predecessor_version_id,
-            c.topic_id,t.label,c.label,c.scope_key,o.statement,o.valid_from,o.valid_to
+            c.topic_id,t.label,c.label,c.scope_key,o.statement,o.valid_from,o.valid_to,
+            (SELECT k.kind FROM candidates k WHERE (k.organization_id,k.workspace_id,k.id)=(p.organization_id,p.workspace_id,p.candidate_id))
         FROM publications p
         JOIN claim_versions v ON (v.organization_id,v.workspace_id,v.publication_id)=(p.organization_id,p.workspace_id,p.id)
         JOIN claim_catalog c ON (c.organization_id,c.workspace_id,c.claim_id)=(v.organization_id,v.workspace_id,v.claim_id)
@@ -70,11 +71,12 @@ def _change(cur, scope, publication_id):
     if row is None:
         return None
     (pid, approved_by, recorded_at, version_id, claim_id, statement, valid_from, valid_to, previous_id,
-     topic_id, topic, label, scope_key, previous, previous_from, previous_to) = row
+     topic_id, topic, label, scope_key, previous, previous_from, previous_to, candidate_kind) = row
     return dict(change_id=pid, claim_id=claim_id, topic_id=topic_id, topic=topic, label=label, applicability=scope_key,
                 version_id=version_id, statement=statement, effective_from=valid_from, effective_to=valid_to,
                 previous_version_id=previous_id, previous_statement=previous, previous_from=previous_from, previous_to=previous_to,
-                kind='new' if previous_id is None else 'changed', approved_by=approved_by, published_at=recorded_at,
+                kind='retired' if candidate_kind == 'retirement' else 'new' if previous_id is None else 'changed',
+                approved_by=approved_by, published_at=recorded_at,
                 risk=_risk(cur, scope, topic_id, topic))
 
 

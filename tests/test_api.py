@@ -336,6 +336,36 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(req.call_args.kwargs['label'],'Northwind')
         self.assertEqual(client.post(path,json={**body,'authorized':'yes'},headers=headers).status_code,422)
 
+    def test_finding_routes(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.persistence.knowledge_scan import FindingUnavailable
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        base='/v1/workspaces/admissions/governance/findings'
+        headers={'Authorization':f'Bearer {self.token()}'}
+        with patch('ruleledger.persistence.knowledge_scan.list_findings',return_value=[]) as listing:
+            self.assertEqual(client.get(base,headers=headers).json(),{'findings':[]})
+            self.assertEqual(listing.call_args.kwargs['status'],'open')
+            self.assertEqual(client.get(base+'?status=cleared',headers=headers).status_code,422)
+            self.assertEqual(client.get(base).status_code,401)
+        body={'version_id':'v1','retire_on':'2026-12-31','reviewer_id':'reviewer','rationale':'Dropped in v4.0'}
+        with patch('ruleledger.api.governance._retire_and_assign',return_value={'candidate_id':'c1'}) as retire:
+            result=client.post(base+'/f1/retirement',json=body,headers=headers)
+            self.assertEqual((result.status_code,result.json()),(201,{'candidate_id':'c1'}))
+            self.assertEqual((retire.call_args.kwargs['finding_id'],str(retire.call_args.kwargs['retire_on'])),('f1','2026-12-31'))
+            self.assertEqual(client.post(base+'/f1/retirement',json={**body,'retire_on':'soon'},headers=headers).status_code,422)
+        with patch('ruleledger.api.governance._retire_and_assign',side_effect=FindingUnavailable('The end date must fall while the rule is in force')):
+            result=client.post(base+'/f1/retirement',json=body,headers=headers)
+            self.assertEqual((result.status_code,result.json()['detail']),(409,'The end date must fall while the rule is in force'))
+        with patch('ruleledger.persistence.knowledge_scan.decide_finding') as decide:
+            self.assertEqual(client.post(base+'/f1/decision',json={'dismiss':True,'rationale':'Known exception'},headers=headers).json(),{'status':'dismissed'})
+            self.assertEqual(client.post(base+'/f1/decision',json={'dismiss':'yes','rationale':'x'},headers=headers).status_code,422)
+            self.assertEqual(decide.call_count,1)
+
     def test_connector_admin_decisions_use_only_deployment_authority(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient
