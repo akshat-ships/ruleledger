@@ -40,7 +40,7 @@ test("only binary uploads may exceed the normal body limit", async ({ request })
   expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads", { headers, data: big })).status()).toBe(413);
   const binary = { title: "x", media_type: "application/pdf", payload_base64: "a".repeat(1_100_000), request_key: "k", authorized: true };
   expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: binary })).status()).toBe(202);
-  const tooBig = { ...binary, payload_base64: "a".repeat(1_500_000) };
+  const tooBig = { ...binary, payload_base64: "a".repeat(22_400_000) };  // over a 16 MiB document as base64
   expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: tooBig })).status()).toBe(413);
 });
 

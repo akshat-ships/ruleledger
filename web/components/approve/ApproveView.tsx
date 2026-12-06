@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/shell/AppShell";
 import { TextArea } from "@/components/ui/Fields";
 import { Button, Card, ErrorNote, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
+import { ScanNote } from "@/components/ui/ScanNote";
 import { conflictDetail } from "@/lib/client";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { LinkPreview } from "@/lib/types";
@@ -103,6 +104,7 @@ export function ApproveView() {
                       <Card className="p-3">
                         <p className="font-mono text-[11px] text-muted">{[p.title ?? p.source_id, p.citation].filter(Boolean).join(" · ")}</p>
                         <p className="mt-1 text-sm text-ink">{p.text ?? "The passage is no longer available."}</p>
+                        <ScanNote confidence={p.ocr_confidence} />
                       </Card>
                     </li>
                   ))}

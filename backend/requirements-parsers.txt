@@ -3,3 +3,4 @@ openpyxl==3.1.5
 python-pptx==1.0.2
 pypdf==7.1.0
 pdfminer.six==20260107
+pillow==13.0.0

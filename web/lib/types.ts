@@ -108,7 +108,8 @@ export interface CandidatePreview {
   proposed_statement: string;
   candidate: [string, string, string, string | null, ...unknown[]]; // claim_id, statement, valid_from, valid_to, ...
   applicability: Record<string, string>;
-  passages: { source_id: string; revision_id: string; locator: string; text: string | null; citation: string | null; title: string | null }[];
+  /** ocr_confidence: set when the passage was read from a scan or photo (weakest word, 0-100). */
+  passages: { source_id: string; revision_id: string; locator: string; text: string | null; citation: string | null; title: string | null; ocr_confidence?: number | null }[];
   source_ranks: [string, number | null][];
   overlaps: { version_id: string; statement: string; valid_from: string; valid_to: string | null; relation: string }[];
   recommendation: {
@@ -149,6 +150,8 @@ export interface Proposal {
   contradictions?: number;
   /** Why the source looks like instructions to an AI system; shown to the owner, never a reason to drop it. */
   warnings?: string[];
+  /** Set when the quoted passage was read from a scan or photo by OCR: its weakest word's confidence (0-100). */
+  ocr_confidence?: number | null;
 }
 
 export interface Mention {

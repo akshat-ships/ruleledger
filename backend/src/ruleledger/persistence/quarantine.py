@@ -15,6 +15,7 @@ from ruleledger.ingestion.quarantine_objects import quarantine_source
 MAX_BYTES = 65536
 MAX_BINARY_BYTES = MAX_PAYLOAD
 BINARY_MEDIA = {'application/pdf':b'%PDF-',DOCX:b'PK\x03\x04',XLSX:b'PK\x03\x04',PPTX:b'PK\x03\x04',
+                'image/png':b'\x89PNG\r\n\x1a\n','image/jpeg':b'\xff\xd8\xff','image/tiff':(b'II*\x00',b'MM\x00*'),
                 **{media:None for media in COMMUNICATION_MEDIA}}  # None: checked by content signature
 
 
@@ -23,8 +24,8 @@ def media_signature_ok(media_type, payload):
     return communication_signature_ok(media_type,payload) if prefix is None else payload.startswith(prefix)
 MAX_WORKSPACE = 50
 MAX_ORGANIZATION = 200
-MAX_WORKSPACE_BYTES = 32*1024*1024
-MAX_ORGANIZATION_BYTES = 128*1024*1024
+MAX_WORKSPACE_BYTES = 256*1024*1024  # pending quarantine, not stored evidence; sized for 16 MiB scans (0066)
+MAX_ORGANIZATION_BYTES = 1024*1024*1024
 
 
 class UploadConflict(ValueError):

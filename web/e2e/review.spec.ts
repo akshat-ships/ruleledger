@@ -35,6 +35,7 @@ test("policy blocks approval but allows rejection; an expert answers a question"
   await expect(review.getByRole("button", { name: "Approve" })).toBeDisabled();
   await review.getByRole("button", { name: "Reject" }).click();
   await expect(page.getByRole("article", { name: "Candidate review" })).toContainText("Friday run");  // next rule
+  await expect(page.getByRole("article", { name: "Candidate review" })).toContainText("Read from a scan · 93% sure");  // OCR'd evidence says so
   await page.getByRole("list", { name: "Assigned to you" }).getByRole("button", { name: "Question 1" }).click();
   const question = page.getByRole("article", { name: "Question review" });
   await expect(question).toContainText("Does the 2% tolerance apply to Contoso?");
@@ -213,4 +214,14 @@ test("a proposal whose source reads like instructions to an AI carries a warning
   await expect(item.getByRole("alert")).toContainText("reads like instructions to an AI system (tells the system to approve or skip checks)");
   const ordinary = page.getByRole("listitem").filter({ hasText: "Payments run on Fridays." });
   await expect(ordinary.getByRole("alert")).toHaveCount(0);
+});
+
+test("text read from a scan says so, and a doubtful read asks for a check against the original", async ({ page }) => {
+  await page.request.get(`${MOCK}/__reset`);
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Found in sources" }).click();
+  const scanned = page.getByRole("listitem").filter({ hasText: "Capex invoices above 4,00,000 need Board approval." });
+  await expect(scanned.getByRole("alert")).toContainText("Read from a scan, and some words were hard to read (41% sure)");
+  const typed = page.getByRole("listitem").filter({ hasText: "Payments run on Fridays." });
+  await expect(typed.getByText(/Read from a scan/)).toHaveCount(0);
 });

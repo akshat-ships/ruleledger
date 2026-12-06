@@ -4,8 +4,8 @@
  * JSON bodies only, a bounded size, and same-origin requests for anything that changes state.
  */
 export const MAX_BODY = 1_000_000;
-/** A 1 MiB document as base64 JSON; the API enforces the exact limit. Only this path gets it. */
-export const MAX_BINARY_UPLOAD_BODY = 1_410_000;
+/** A 16 MiB document (a scan, a long SOP) as base64 JSON; the API enforces the exact limit. Only this path gets it. */
+export const MAX_BINARY_UPLOAD_BODY = 22_380_000;
 
 export function bodyLimit(path: string): number {
   return /^\/v1\/workspaces\/[^/]+\/governance\/uploads\/binary$/.test(path) ? MAX_BINARY_UPLOAD_BODY : MAX_BODY;

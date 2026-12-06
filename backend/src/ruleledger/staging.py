@@ -202,11 +202,12 @@ class SyntheticModel:
 
 def build_worker():
     _enabled()
+    from ruleledger.ingestion.ocr import ocr_from_env
     models={'embedding':SyntheticEmbedding(),**{s:SyntheticModel(s) for s in ('rerank','generate','verify')}}
     routes={s:Route(m.model_id,1000,0 if s=='embedding' else 100,1,0 if s=='embedding' else 1) for s,m in models.items()}
     extraction=SyntheticModel('extract')
     return WorkerConfig(ORG,postgres_factory((WORKER_DIR/'database.txt').read_text(),ORG),lambda *_:SyntheticConnector(),
-                        Route(extraction.model_id,1000,100,1,1),extraction,routes,models)
+                        Route(extraction.model_id,1000,100,1,1),extraction,routes,models,ocr=ocr_from_env())
 
 
 def create_staging_app():
