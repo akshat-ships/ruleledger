@@ -13,6 +13,7 @@ test("an owner connects a Slack channel by pasting its address and sees live con
   await expect(list).toContainText("AP floor");
   await expect(list).toContainText("Live, with problems");
   await expect(list).toContainText("42 threads or items");
+  await expect(list.getByRole("listitem").filter({ hasText: "ap-changes inbox" })).toContainText("Readable by: Members of AP Team");
   await expect(list.getByRole("alert")).toContainText("3 failed attempts (the provider asked us to slow down)");
   const form = page.getByLabel("Connect a source");
   await form.getByLabel("What to connect").selectOption("slack-channel");

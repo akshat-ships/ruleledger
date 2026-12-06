@@ -26,6 +26,7 @@ interface Connection {
   last_error: string | null;
   blocked_until: string | null;
   paused_at: string | null;
+  readers: string | null;  // who can read what it brings in: channel members, an Entra group's members, or consenting people
 }
 
 interface Impact { request_id: string; sources: number; rules: number; examples: string[] }
@@ -274,6 +275,7 @@ export function Connections() {
                     {live ? `${c.sources} ${c.sources === 1 ? "thread or item" : "threads or items"} · last checked ${c.last_sync_at ? fmtDateTime(c.last_sync_at) : "not yet"}`
                       : `Asked by ${c.requested_by} on ${fmtDate(c.requested_at)}`}
                   </p>
+                  {live && c.readers && <p className="text-xs text-muted">Readable by: <span className="text-ink">{c.readers}</span></p>}
                   {live && c.paused_at && (
                     <p className="text-xs text-muted">Paused since {fmtDateTime(c.paused_at)}. Nothing new is read; what was read stays citable.</p>
                   )}

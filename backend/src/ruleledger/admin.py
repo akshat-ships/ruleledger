@@ -176,6 +176,15 @@ def main(argv=None):
                               '(needs RULELEDGER_TEAMS_TENANT_ID, RULELEDGER_TEAMS_BOT_APP_ID, RULELEDGER_TEAMS_APP_SECRET)')
     cmd.add_argument('--workspace', required=True)
     cmd.add_argument('--request', required=True, help='onboarding request ID, approved by an administrator')
+    cmd = commands.add_parser('activate-group-connection', help='activate an approved shared mailbox or SharePoint library request for a '
+                              'whole team: the members of one Entra group read it (needs RULELEDGER_MICROSOFT_TENANT_ID, '
+                              'RULELEDGER_MICROSOFT_APP_ID, RULELEDGER_MICROSOFT_APP_SECRET)')
+    cmd.add_argument('--workspace', required=True)
+    cmd.add_argument('--request', required=True, help='onboarding request ID, approved by an administrator')
+    cmd.add_argument('--readers-group', required=True, help='Entra group object ID whose members read the mailbox or library')
+    cmd.add_argument('--by', required=True)
+    cmd.add_argument('--statement', required=True, help='why this group may read it, e.g. "AP Team has Full Access to ap-changes@"')
+    cmd.add_argument('--download-host', action='append', default=[], help='SharePoint download host for libraries, e.g. contoso.sharepoint.com')
     purge = commands.add_parser('purge-source', help='remove a source and everything derived from it (cannot be undone)')
     purge.add_argument('--source', required=True)
     purge.add_argument('--revision', action='append', help='only these revisions (repeatable); default all')
@@ -286,6 +295,21 @@ def main(argv=None):
                 except Exception as exc:
                     raise AdminRejected(f'Slack activation failed: {exc}'[:300]) from None
                 print(f"Activated: connection {result['connection_id']}, {result['members']} channel members.")
+                return 0
+            if args.command == 'activate-group-connection':
+                from ruleledger.ingestion.microsoft_transport import EntraApplicationToken
+                from ruleledger.persistence.group_activation import activate_group_connection
+                tenant, app = os.environ.get('RULELEDGER_MICROSOFT_TENANT_ID'), os.environ.get('RULELEDGER_MICROSOFT_APP_ID')
+                secret = os.environ.get('RULELEDGER_MICROSOFT_APP_SECRET')
+                try:
+                    token = EntraApplicationToken(tenant_id=tenant, client_id=app, secret_provider=lambda: secret, enabled=bool(secret))
+                    result = activate_group_connection(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
+                                                       tenant_id=tenant, group_id=args.readers_group, token_source=token, actor=args.by,
+                                                       statement=args.statement, download_hosts=frozenset(h.lower() for h in args.download_host))
+                except Exception as exc:
+                    raise AdminRejected(f'Activation failed: {exc}'[:300]) from None
+                print(f"Activated: connection {result['connection_id']}; the {result['members']} members of {result['group_name']} "
+                      'can see what it brings in.')
                 return 0
             if args.command == 'activate-teams-channel':
                 from ruleledger.ingestion.microsoft_transport import EntraApplicationToken

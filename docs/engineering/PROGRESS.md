@@ -342,3 +342,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Organization administrators, granted only from the command line (`grant-admin`), get an Administration page: people with status, roles and linked chat accounts; suspend (reason, reference) and lift; link, move and unlink Teams and Slack accounts; Entra group to role mappings; retention periods; service health counts (ADR-101, migration 0073).
 - Every action reuses the command line's audited function; the actor comes from the sign-in. Administrators cannot suspend themselves or each other in the app. Own database role with exact columns, column-level reads for health counts, provisioning-group membership and a startup check (tested by running every action under that role).
 - Not done: purge and erasure stay on the command line by design; retention is applied by the operator's scheduled job; no runtime creates the administration role yet.
+
+## 2026-12-06 — M24 shared mailboxes and SharePoint libraries for whole teams (branch `m24/group-access`)
+
+- An organization administrator activates an approved mailbox or library request with a readers group (an Entra group) and a recorded statement (`activate-group-connection`); the group's current members are the audience, read with the app's own token, instead of up to five consenting people (ADR-102, migration 0074, setup in integrations/microsoft).
+- Libraries must be owned by that group and each file must inherit its permissions; files with unique permissions are withheld. Membership changes re-grant or revoke at the next access refresh. Owners see "Readable by" on each connection.
+- Not done: not verified against a real tenant (fails closed); mailbox Full Access and library-level permissions rest on the administrator's statement; no runtime wires the group factory yet.
