@@ -4,6 +4,7 @@ import { Lightbulb, Shield, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApprovalChains } from "@/components/setup/ApprovalChains";
+import { AuditLog } from "@/components/setup/AuditLog";
 import { ClientApprovers } from "@/components/setup/ClientApprovers";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
@@ -290,7 +291,7 @@ function Suggestions() {
   );
 }
 
-type Tab = "topics" | "chains" | "clients" | "deadlines" | "people" | "names" | "suggestions";
+type Tab = "topics" | "chains" | "clients" | "deadlines" | "people" | "names" | "suggestions" | "audit";
 
 export function SetupView() {
   const { me } = useMe();
@@ -310,7 +311,7 @@ export function SetupView() {
         <Tabs value={tab} onChange={setTab} tabs={[
           { value: "topics", label: "Topics and owners" }, { value: "chains", label: "Approval chains" }, { value: "clients", label: "Client approvers" }, { value: "deadlines", label: "Review deadlines" },
           { value: "people", label: "People" },
-          { value: "names", label: "Clients and vendors" }, { value: "suggestions", label: "Catalogue suggestions" },
+          { value: "names", label: "Clients and vendors" }, { value: "suggestions", label: "Catalogue suggestions" }, { value: "audit", label: "Audit log" },
         ]} />
         {needsSetup && error && <ErrorNote message={error} onRetry={() => { setError(""); load(); }} />}
         {needsSetup && !setup && !error && <SkeletonRows rows={4} height="h-16" />}
@@ -321,6 +322,7 @@ export function SetupView() {
         {tab === "people" && setup && <People setup={setup} reload={load} />}
         {tab === "names" && <Entities />}
         {tab === "suggestions" && <Suggestions />}
+        {tab === "audit" && <AuditLog />}
       </div>
     </main>
   );

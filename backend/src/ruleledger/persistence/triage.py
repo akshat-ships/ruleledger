@@ -138,13 +138,15 @@ def open_questions(connection, *, organization_id, workspace_id, identity, limit
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         owner = _actor(cur, scope, identity, ('owner',))
-        cur.execute("""SELECT source_id,revision_id,unit,question,decided_at FROM message_triage
-            WHERE organization_id=%s AND workspace_id=%s AND label='question' AND question IS NOT NULL
-            ORDER BY decided_at DESC, source_id, revision_id, unit LIMIT %s""", (*scope, limit * 4))
+        cur.execute("""SELECT t.source_id,t.revision_id,t.unit,t.question,t.decided_at,
+                (SELECT m.value FROM revision_metadata m WHERE (m.organization_id,m.source_id,m.revision_id)=(t.organization_id,t.source_id,t.revision_id)
+                 AND m.field='title') FROM message_triage t
+            WHERE t.organization_id=%s AND t.workspace_id=%s AND t.label='question' AND t.question IS NOT NULL
+            ORDER BY t.decided_at DESC, t.source_id, t.revision_id, t.unit LIMIT %s""", (*scope, limit * 4))
         out = []
-        for source_id, revision_id, unit, question, decided_at in cur.fetchall():
+        for source_id, revision_id, unit, question, decided_at, title in cur.fetchall():
             if evidence_accessible(cur, organization_id, owner, [(source_id, revision_id, unit)]):
-                out.append(dict(source_id=source_id, revision_id=revision_id, unit=unit, question=question, asked_at=decided_at))
+                out.append(dict(source_id=source_id, revision_id=revision_id, unit=unit, question=question, asked_at=decided_at, title=title))
             if len(out) == limit:
                 break
         return out

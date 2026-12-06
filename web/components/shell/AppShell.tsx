@@ -23,7 +23,7 @@ const NAV: NavItem[] = [
   { href: "/review", label: "Review", icon: ClipboardCheck, roles: ["reviewer", "owner"] },
   { href: "/sources", label: "Sources", icon: FileStack, roles: ["owner"] },
   { href: "/capture", label: "Capture", icon: BookOpen },
-  { href: "/insights", label: "Lead time", icon: Timer, roles: ["owner"] },
+  { href: "/insights", label: "Insights", icon: Timer, roles: ["owner"] },
   { href: "/setup", label: "Setup", icon: Settings2, roles: ["owner"] },
 ];
 
