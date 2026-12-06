@@ -1,27 +1,72 @@
 # Ruleledger
 
-Working codename (not a cleared commercial brand). Enterprise operational knowledge infrastructure: maintain authoritative, time-aware rules across departments and deliver verified answers in existing workflows.
+Working name. Ruleledger keeps a team's operating rules current and answerable. It reads the places where rules
+change (Teams and Slack channels, shared mailboxes, SOPs, spreadsheets, scans), proposes the change, routes it
+through the team's own approval chain (including the client), publishes it with exact citations and tells the people
+it affects. Anyone can then ask what the rule is, today or as of any date, and get an answer quoted from the source.
+
+The first problem it is built for: in outsourced accounts payable, getting a client's rule change from "agreed in a
+chat" to "every processor applies it" takes about two weeks. The target is one day.
 
 ## Status
 
-Pre-commercial engineering bootstrap. The legacy enterprise-knowledge-engine MVP remains separate; its validated components will be ported incrementally, with compatibility tests. This repository does not yet contain a deployable enterprise product. No customer data or production credentials are permitted.
+Pre-pilot. The full loop below is built and tested against synthetic data, fake Microsoft/Slack APIs and scripted
+models. It has **not** yet run with a customer, a real Microsoft or Slack tenant, or a live model in a deployed
+environment, and no deployment runtime wires the connectors yet. No customer data or production credentials belong
+in this repository. Progress, open issues and first-run evaluation numbers are in
+[docs/engineering/PROGRESS.md](docs/engineering/PROGRESS.md); every design decision has an ADR in
+[docs/architecture/](docs/architecture/).
+
+## What it does
+
+| Step | What exists |
+|---|---|
+| **Capture** | Connectors for Teams channels (by channel membership), Slack channels, shared mailboxes, SharePoint/OneDrive and meeting transcripts; document upload through a reviewed quarantine (Word, Excel, PowerPoint, PDF including scans and page photos via local OCR, email, chat exports, transcripts). Owners connect, pause and disconnect sources from the app. |
+| **Understand** | Messages are triaged; rule changes are extracted with their effective date ("from Monday", "ab se", "new FY"), grouped into one change case per setting, and checked for text that tries to instruct the AI. |
+| **Decide** | An owner confirms each proposal; an independent reviewer and the configured approval chain (parallel steps, k-of-n, deadlines, delegation, client approvers by single-use link) approve it. Source authority decides between conflicting sources, not recency. |
+| **Publish** | Bitemporal rules: every version records when it is true and when it was known, links to its exact passage, and is replaced or retired, never deleted. |
+| **Tell people** | Change feed, email and Teams notifications, acknowledgement tracking, recall of answers that relied on the old rule. |
+| **Answer** | Questions in the web app, Teams or an API get answers only from published rules the asker may see, with citations; "as of" any date; otherwise a not-covered card routed to a named expert. |
+| **Keep it healthy** | A background scan flags rules whose sources were replaced and rules that disagree; owners retire or confirm them (Review → Rule health). Lead time per change is measured step by step (Insights). |
+
+Security model: PostgreSQL row-level security fences every tenant table by organization; each service runs as a
+least-privilege role with an exact column contract; evidence access is checked per person; model calls go through
+one gateway with redaction. See [SECURITY.md](SECURITY.md).
 
 ## Layout
 
 | Directory | Purpose |
 |---|---|
-| `backend/` | Generic temporal domain, application services, adapters and API |
-| `frontend/` | Enterprise user and administration experiences |
-| `integrations/` | Provider adapters and embedded assistants |
-| `infrastructure/` | Deployment templates and operations configuration |
-| `tests/` | Automated tests and acceptance fixtures |
-| `evaluation/` | Independent quality and performance evaluation |
-| `docs/` | Product, architecture, engineering and operations decisions |
+| `backend/` | Python 3.12 domain, persistence, connectors, worker and FastAPI API; SQL migrations in `backend/migrations/` |
+| `web/` | The product web app (Next.js, React, Tailwind) |
+| `integrations/` | Teams app and Slack app packages and setup guides |
+| `evaluation/` | Offline evaluation suites (answers, capture accuracy) with CI gates |
+| `ops/` | Load, crash and backup drills |
+| `infrastructure/` | Container images, security gates, AWS staging templates |
+| `tests/` | Unit, database and API tests |
+| `docs/` | Product, architecture decisions, engineering progress, operations |
+| `frontend/` | The first dependency-free prototype; superseded by `web/` and kept only for its contract tests |
 
-## Getting started
+## Running it
 
-Use Python 3.12. From the repository root, run `PYTHONPATH=backend/src python3.12 -m unittest discover -s tests -v`. No database, model API or cloud resource is needed. The first backend package defines immutable dual-clock intervals and published-claim/evidence contracts. It is not an API or authorization system; the service and persistence adapters remain future milestones.
+Backend tests (Python 3.12; without a database the database tests are skipped):
 
-Read [product charter](docs/product/CHARTER.md), [migration assessment](docs/architecture/MIGRATION_ASSESSMENT.md), [engineering workflow](docs/engineering/WORKFLOW.md), and [deployment plan](docs/operations/DEPLOYMENT.md) before making changes.
+```
+python3.12 -m venv .venv && .venv/bin/pip install -r backend/requirements-db.txt -r backend/requirements-api.txt -r backend/requirements-parsers.txt
+PYTHONPATH=backend/src .venv/bin/python -m unittest discover -s tests
+```
 
-The prior enterprise planning documents are copied into the corresponding `docs/` categories as reference snapshots. Where they describe unresolved collaborator permission, the founder has since confirmed permission; other licensing, customer data rights and legal/entity assumptions remain subject to review. The charter and migration assessment describe the current bootstrap status.
+With PostgreSQL 16 + pgvector, set `RULELEDGER_TEST_DATABASE_URL` to an isolated test database; each test creates and
+drops its own schema. OCR tests also need `tesseract-ocr` and `poppler-utils`.
+
+Evaluation: `PYTHONPATH=evaluation:backend/src python -m ruleledger_eval run --database-url ...` and `... capture`.
+
+Web app: see [web/README.md](web/README.md) (`npm ci`, `npm run dev`; `npm run test:e2e` runs against a synthetic API).
+
+A synthetic end-to-end staging stack (database, API, worker, screening) runs with `docker compose -f compose.staging.yml`;
+see [docs/operations/DEPLOYMENT.md](docs/operations/DEPLOYMENT.md).
+
+## Contributing
+
+Read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Changes to rule semantics, evidence, permissions,
+model policy or the database schema need an ADR and regression tests. Synthetic data only.

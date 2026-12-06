@@ -19,7 +19,7 @@ from ruleledger.persistence import approval_chains, approval_delivery, connectio
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
-from ruleledger.persistence.connector_onboarding import request_microsoft_collection,request_microsoft_drive,list_microsoft_requests,list_admin_reviews,decide_admin_review
+from ruleledger.persistence.connector_onboarding import request_microsoft_collection,list_microsoft_requests,list_admin_reviews,decide_admin_review
 from ruleledger.persistence.extraction_jobs import pending_proposals
 from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,corroborate_candidate,list_pending,
     escalate_question,preview_question,close_question)
