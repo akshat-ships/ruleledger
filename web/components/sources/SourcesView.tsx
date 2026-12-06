@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/Me";
 import { Connections } from "@/components/sources/Connections";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
-import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows } from "@/components/ui/Primitives";
+import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
 import type { EditDraft, Revision, Reviewer, TriageLabel, TriageUnit, Upload } from "@/lib/types";
@@ -85,6 +85,61 @@ function Messages({ revision }: { revision: Revision }) {
   );
 }
 
+const AUDIENCE: Record<Revision["audience"], string> = {
+  connection: "Readable by: members of the connected channel or mailbox",
+  undecided: "Readable by: owners only (not decided yet)",
+  owners: "Readable by: owners",
+  reviewers: "Readable by: reviewers and owners",
+  workspace: "Readable by: everyone in the workspace",
+};
+
+/** Owner decides who may read an uploaded document; answers only quote rules whose source the asker may read. */
+function Audience({ revision, onChanged }: { revision: Revision; onChanged: (audience: Revision["audience"]) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [choice, setChoice] = useState(revision.audience === "undecided" ? "" : revision.audience);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const toast = useToast();
+  if (revision.audience === "connection") return <p className="mt-2 text-xs text-muted">{AUDIENCE.connection}</p>;
+  return (
+    <div className="mt-2">
+      <p className={revision.audience === "undecided" ? "text-xs text-rose" : "text-xs text-muted"}>
+        {AUDIENCE[revision.audience]}
+        {revision.audience === "undecided" && ". Processors get no answers from it until you decide."}
+        {!editing && <button type="button" className="ml-2 underline" onClick={() => setEditing(true)}>Change</button>}
+      </p>
+      {editing && (
+        <div className="mt-3 space-y-3 rounded-2xl border border-hairline p-3" role="group" aria-label="Who can read it">
+          <Select label="Who can read it" value={choice} onChange={setChoice} placeholder="Choose"
+            options={[{ value: "workspace", label: "Everyone in the workspace" }, { value: "reviewers", label: "Reviewers and owners" }, { value: "owners", label: "Owners only" }]} />
+          <TextArea label="Why" value={reason} onChange={setReason} rows={2} required />
+          <p className="text-xs text-muted">People in it can open the passages that answers quote. It follows membership: new joiners get access within minutes, leavers lose it.</p>
+          {error && <ErrorNote message={error} />}
+          <div className="flex gap-2">
+            <Button variant="primary" busy={busy} disabled={!choice || reason.trim().length < 3 || busy} onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                await api(`/governance/sources/${encodeURIComponent(revision.source_id)}/audience`, { method: "PUT", body: { audience: choice, reason: reason.trim() } });
+                onChanged(choice as Revision["audience"]);
+                setEditing(false);
+                setReason("");
+                toast("Saved; access updates within a few minutes");
+              } catch (e) {
+                setError(message(e, "Could not save."));
+              } finally {
+                setBusy(false);
+              }
+            }}>Save</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Documents() {
   const [rows, setRows] = useState<Revision[] | null>(null);
   const [next, setNext] = useState<number | null>(null);
@@ -105,7 +160,7 @@ function Documents() {
       {rows.map((r) => {
         const key = `${r.source_id}/${r.revision_id}`;
         return (
-          <Card key={key} className="p-4">
+          <Card key={key} className="p-4" aria-label={`Document ${r.source_id}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-ink">{r.source_id}</p>
@@ -119,6 +174,7 @@ function Documents() {
                 )}
               </div>
             </div>
+            <Audience revision={r} onChanged={(audience) => setRows((all) => all?.map((x) => (x.source_id === r.source_id ? { ...x, audience } : x)) ?? null)} />
             {r.error_code && <p className="mt-2 text-sm text-rose">{r.error_code === "parse_review_required" ? "Needs a person to check how it was read." : "Reading failed; an administrator has to look at it."}</p>}
             {open === key && <div className="mt-4 border-t border-hairline pt-4"><Messages revision={r} /></div>}
           </Card>

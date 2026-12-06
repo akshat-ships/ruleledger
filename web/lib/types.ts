@@ -225,6 +225,8 @@ export interface Revision {
   parse_attempts: number;
   error_code: string | null;
   extraction_status: string;
+  /** Who may read it: connected sources follow the provider; uploads follow the owner's choice. */
+  audience: "connection" | "undecided" | "owners" | "reviewers" | "workspace";
 }
 
 export type TriageLabel = "decision" | "proposal" | "practice" | "discussion" | "question" | "noise" | "spoof";
@@ -458,3 +460,21 @@ export interface Finding {
   other_valid_to: string | null;
   other_current: boolean | null;
 }
+
+/** A question someone asked in a connected channel or mailbox (owner view; input for filling gaps). */
+export interface AskedQuestion { source_id: string; revision_id: string; unit: string; question: string; asked_at: string; title: string | null }
+
+/** One of my own notifications: a change, or a recall when an answer I got relied on the earlier rule. */
+export interface MyNotification extends Omit<Change, "acknowledged_at"> {
+  notification_id: string;
+  notification_kind: "change" | "recall";
+  notified_at: string;
+  delivery: string;
+  your_question?: string;
+}
+
+export interface AuditEntry { recorded_at: string; stream: "governance" | "review" | "publication"; action: string; actor: string;
+  subject_type: string; subject_id: string; details: Record<string, unknown> }
+
+export interface ApprovalAlert { candidate_id: string; step: string; kind: "opened" | "reminder" | "escalation"; due_at: string | null;
+  raised_at: string; notify: string[] }

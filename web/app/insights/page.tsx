@@ -1,5 +1,5 @@
-import { LeadTimeView } from "@/components/insights/LeadTimeView";
+import { InsightsView } from "@/components/insights/InsightsView";
 
 export default function Page() {
-  return <LeadTimeView />;
+  return <InsightsView />;
 }

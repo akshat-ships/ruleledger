@@ -1,0 +1,26 @@
+"use client";
+
+import { Timer } from "lucide-react";
+import { useState } from "react";
+
+import { LeadTimeView } from "@/components/insights/LeadTimeView";
+import { QuestionsAsked } from "@/components/insights/QuestionsAsked";
+import { useMe } from "@/components/shell/Me";
+import { Tabs } from "@/components/ui/Fields";
+import { Empty, PageHeader } from "@/components/ui/Primitives";
+
+type Tab = "lead" | "questions";
+
+/** Owner insights: how long changes take, and what people keep asking. */
+export function InsightsView() {
+  const { me } = useMe();
+  const [tab, setTab] = useState<Tab>("lead");
+  if (me && me.role !== "owner") return <Empty icon={Timer} title="For process owners">Insights are shown to process owners.</Empty>;
+  return (
+    <div>
+      <PageHeader eyebrow="Insights" title={tab === "lead" ? "How long rule changes take" : "What people ask"} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "lead", label: "Lead time" }, { value: "questions", label: "Questions people asked" }]} />
+      {tab === "lead" ? <LeadTimeView embedded /> : <QuestionsAsked />}
+    </div>
+  );
+}

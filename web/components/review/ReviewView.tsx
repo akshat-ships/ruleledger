@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, ShieldCheck, Timer, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, BellRing, ClipboardCheck, Download, FileCheck2, FileText, Inbox, Link2, MessageSquare, ShieldCheck, Timer, XCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -11,7 +11,7 @@ import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, Skeleto
 import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
 import { cx, fmtDate, fmtDateTime } from "@/lib/format";
-import type { Action, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
+import type { Action, ApprovalAlert, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
 
 const ACTION: Record<Action, string> = {
   publish: "Publish as a new rule",
@@ -656,6 +656,35 @@ function Submissions() {
   );
 }
 
+const ALERT: Record<ApprovalAlert["kind"], string> = { opened: "Asked", reminder: "Reminder", escalation: "Escalated" };
+
+/** Owner: the approval requests, reminders and escalations sent for changes still in their chain. */
+function Alerts() {
+  const [alerts, setAlerts] = useState<ApprovalAlert[] | null>(null);
+  useEffect(() => {
+    api<{ alerts: ApprovalAlert[] }>("/governance/approval-alerts").then((r) => setAlerts(r.alerts), () => setAlerts([]));
+  }, []);
+  if (!alerts?.length) return null;
+  return (
+    <section className="mt-8">
+      <SectionLabel icon={BellRing} count={alerts.length}>Approval requests, reminders and escalations sent</SectionLabel>
+      <Card className="mt-3 overflow-hidden">
+        <ul aria-label="Approval alerts sent">
+          {alerts.map((a) => (
+            <li key={`${a.candidate_id}/${a.step}/${a.kind}`} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-sm last:border-0">
+              <span className="text-ink">
+                <span className={a.kind === "escalation" ? "font-semibold text-rose" : "font-semibold"}>{ALERT[a.kind]}</span>
+                {" "}· step &ldquo;{a.step}&rdquo; · to {a.notify.join(", ") || "nobody configured"}
+              </span>
+              <span className="font-mono text-[11px] text-muted">{fmtDateTime(a.raised_at)}{a.due_at ? ` · due ${fmtDateTime(a.due_at)}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </section>
+  );
+}
+
 function Queue() {
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [error, setError] = useState("");
@@ -664,7 +693,10 @@ function Queue() {
   }, []);
   if (error) return <ErrorNote message={error} />;
   if (!items) return <SkeletonRows rows={3} height="h-12" />;
-  if (!items.length) return <Empty icon={Timer} title="No reviews in progress">Assigned reviews and their deadlines appear here.</Empty>;
+  return <>{items.length ? <QueueList items={items} /> : <Empty icon={Timer} title="No reviews in progress">Assigned reviews and their deadlines appear here.</Empty>}<Alerts /></>;
+}
+
+function QueueList({ items }: { items: QueueItem[] }) {
   return (
     <Card className="overflow-hidden">
       {items.map((q) => (

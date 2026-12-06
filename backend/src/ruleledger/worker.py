@@ -12,16 +12,17 @@ from time import monotonic
 from ruleledger.ai.governance import Route
 from ruleledger.ingestion import intake
 from ruleledger.observability import configure_logging,emit_metrics,event
-from ruleledger.persistence import answer_jobs,approval_chains,approval_delivery,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,ops_metrics,teams
+from ruleledger.persistence import answer_jobs,approval_chains,approval_delivery,changes,connector_scheduler,delivery,document_edits,embedding_index,extraction_jobs,knowledge_scan,ops_metrics,source_audience,teams
 
 LOG=logging.getLogger('ruleledger.worker')
 NAMESPACE='Ruleledger'
 
 
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract','draft'),
-       'answer':('index','answer','teams'),'governance':('scan','approvals','distribute','deliver'),
-       'all':('connector','parse','discover','extract','draft','index','answer','teams','scan','approvals','distribute','deliver')}
+       'answer':('index','answer','teams'),'governance':('scan','audience','approvals','distribute','deliver'),
+       'all':('connector','parse','discover','extract','draft','index','answer','teams','scan','audience','approvals','distribute','deliver')}
 SCAN_INTERVAL_SECONDS=900
+AUDIENCE_INTERVAL_SECONDS=300  # who may read uploaded documents follows membership within minutes
 ALERT_INTERVAL_SECONDS=300  # approval reminders and escalations  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
 
 
@@ -93,6 +94,7 @@ class Worker:
         self._metrics={stage:{'worked':0,'idle':0,'errors':0} for stage in self.stages}
         self._last_scan=None
         self._last_alerts=None
+        self._last_audience=None
 
     def _step(self,stage,connection):
         c=self.config
@@ -124,6 +126,12 @@ class Worker:
             knowledge_scan.scan_organization(connection,organization_id=org)
             self._last_scan=self.clock()
             return False  # periodic work: do not keep the loop busy
+        if stage=='audience':
+            if self._last_audience is not None and self.clock()-self._last_audience<AUDIENCE_INTERVAL_SECONDS:
+                return False
+            source_audience.refresh(connection,org)
+            self._last_audience=self.clock()
+            return False
         if stage=='approvals':
             # Approval steps: opened, reminder at half time, escalation once passed. Periodic and idempotent; sent by 'deliver'.
             if self._last_alerts is not None and self.clock()-self._last_alerts<ALERT_INTERVAL_SECONDS:

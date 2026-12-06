@@ -317,3 +317,16 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 
 - `extraction_runs` gets row-level security with the organization fence (migration 0070); it was the only tenant table without one. A new test fails if any future tenant table lacks RLS with an organization-fenced policy.
 - README rewritten to describe what exists, what is not yet proven (no customer, real tenant or live model run) and how to run it; the deployment note no longer says CI runs bootstrap checks only. One unused import removed.
+
+## 2026-12-06 — M20 screens for features that had none (branch `m20/missing-screens`)
+
+- Insights (was "Lead time") gains "Questions people asked": questions found in connected channels and mailboxes, with their source and a filter; repeated questions point at missing or unclear rules.
+- Changes gains "Sent to you": each person's own notifications, including recalls ("an answer you got relied on the earlier rule") and whether it was delivered.
+- Setup gains "Audit log": every governance action, review event and publication in a period, viewable and downloadable as CSV (cells that a spreadsheet would run as formulas are defused; viewing is itself audited).
+- Review → Deadlines shows the approval requests, reminders and escalations sent, and to whom.
+- Not done: large uploads still go as base64 JSON (works up to 16 MiB); administrator tasks (suspend, link accounts, erasure, retention, activation) are still command-line only.
+
+## 2026-12-06 — M21 who may read an uploaded document (branch `m21/source-audience`)
+
+- Found while starting the email connector: a released upload was readable by its owner (and optionally one reviewer) for 24 hours and by nobody else, ever, so rules published from uploaded SOPs were never answered for processors, and after a day not for the owner.
+- Owners now choose who may read each uploaded document (everyone in the workspace, reviewers and owners, owners only) with a reason, on Sources; the worker keeps per-person grants in step with membership every five minutes (ADR-099, migration 0071). Undecided uploads stay with the owners, renewed. The governance role still cannot create grants.

@@ -62,7 +62,7 @@ function ChangeRow({ change, longest }: { change: LeadTimeChange; longest: numbe
 }
 
 /** Owner: how long rule changes take from being said to being published, and where they wait. */
-export function LeadTimeView() {
+export function LeadTimeView({ embedded = false }: { embedded?: boolean }) {
   const { me } = useMe();
   const [days, setDays] = useState("90");
   const [report, setReport] = useState<LeadTimeReport | null>(null);
@@ -77,9 +77,11 @@ export function LeadTimeView() {
   const longest = Math.max(0, ...(report?.changes ?? []).map((c) => c.lead_hours));
   return (
     <div>
-      <PageHeader eyebrow="Lead time" title="How long rule changes take"
-        actions={<div className="w-40"><Select label="Period" value={days} onChange={(v) => { setReport(null); setDays(v); }}
-          options={[{ value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }, { value: "366", label: "Last year" }]} /></div>} />
+      {(() => {
+        const period = <div className="w-40"><Select label="Period" value={days} onChange={(v) => { setReport(null); setDays(v); }}
+          options={[{ value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }, { value: "366", label: "Last year" }]} /></div>;
+        return embedded ? <div className="mb-4 flex justify-end">{period}</div> : <PageHeader eyebrow="Lead time" title="How long rule changes take" actions={period} />;
+      })()}
       {error && <ErrorNote message={error} onRetry={load} />}
       {!report && !error && <SkeletonRows rows={3} height="h-24" />}
       {report && s && (

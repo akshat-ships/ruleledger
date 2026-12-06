@@ -1,14 +1,15 @@
 "use client";
 
-import { Bell, Check, ShieldAlert, Users } from "lucide-react";
+import { Bell, Check, History, Inbox, ShieldAlert, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
+import { Tabs } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { fmtDate } from "@/lib/format";
-import type { AcknowledgementReport, Change } from "@/lib/types";
+import { fmtDate, fmtDateTime } from "@/lib/format";
+import type { AcknowledgementReport, Change, MyNotification } from "@/lib/types";
 
 function Seen({ changeId }: { changeId: string }) {
   const [report, setReport] = useState<AcknowledgementReport | null>(null);
@@ -147,6 +148,41 @@ function Preferences() {
   );
 }
 
+/** What Ruleledger told me, newest first, including recalls of answers that relied on an earlier rule. */
+function ForYou() {
+  const [items, setItems] = useState<MyNotification[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    api<{ notifications: MyNotification[] }>("/notifications?limit=100").then((r) => { setError(""); setItems(r.notifications); },
+      (e) => setError(e instanceof ApiError ? e.message : "Could not load your notifications."));
+  }, []);
+  useEffect(load, [load]);
+  if (error) return <ErrorNote message={error} onRetry={load} />;
+  if (!items) return <SkeletonRows rows={3} height="h-16" />;
+  if (!items.length) return <Empty icon={Inbox} title="Nothing sent to you yet">Changes to rules you follow, and answers you got that a change affects, appear here.</Empty>;
+  return (
+    <ul className="space-y-2" aria-label="Your notifications">
+      {items.map((n) => (
+        <Card as="li" key={n.notification_id} className={n.notification_kind === "recall" ? "border-l-[3px] border-l-rose p-4" : "p-4"}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-ink">{n.topic}: {n.label}</p>
+            <Pill icon={n.notification_kind === "recall" ? History : Bell}>
+              {n.notification_kind === "recall" ? "Affects an answer you got" : n.kind === "retired" ? "Retired" : n.kind === "new" ? "New rule" : "Changed"}
+            </Pill>
+          </div>
+          {n.notification_kind === "recall" && n.your_question && (
+            <p className="mt-2 text-sm text-ink">You asked &ldquo;{n.your_question}&rdquo;. The answer relied on the earlier rule; ask again for the current one.</p>
+          )}
+          <p className="mt-2 text-[15px] text-ink">{n.statement}</p>
+          <p className="mt-2 font-mono text-[11px] text-muted">
+            sent {fmtDateTime(n.notified_at)} · {n.delivery === "sent" ? "delivered" : n.delivery === "pending" ? "being delivered" : "shown here only (your notification settings)"}
+          </p>
+        </Card>
+      ))}
+    </ul>
+  );
+}
+
 export function ChangesView() {
   const { me } = useMe();
   const [changes, setChanges] = useState<Change[] | null>(null);
@@ -162,10 +198,13 @@ export function ChangesView() {
   }, []);
   useEffect(load, [load]);
   const open = changes?.filter((c) => !c.acknowledged_at).length ?? 0;
+  const [tab, setTab] = useState<"all" | "mine">("all");
 
   const main = (
     <div>
       <PageHeader eyebrow="Changes" title="What changed in the rules" meta={changes ? <span>{open} to acknowledge</span> : null} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "all", label: "All changes" }, { value: "mine", label: "Sent to you" }]} />
+      {tab === "mine" ? <ForYou /> : <>
       {error && <ErrorNote message={error} onRetry={load} />}
       {!changes && !error && <SkeletonRows rows={3} height="h-32" />}
       {changes?.length === 0 && <Empty icon={Bell} title="No changes yet">Approved rule changes you can see will appear here.</Empty>}
@@ -177,6 +216,7 @@ export function ChangesView() {
           ))}
         </ul>
       )}
+      </>}
     </div>
   );
   return <PageColumns main={main} rail={<Preferences />} railLabel="Notification settings" />;

@@ -104,7 +104,7 @@ def _roles(conn):
     grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies','source_authority','claim_catalog','workspace_capabilities','capability_bindings','entities','entity_aliases',
         'change_subscriptions','topic_policies','knowledge_topics','publications','claim_versions','version_evidence',
         'principal_contacts','notification_preferences','workspaces','candidates','approval_chains','approval_chain_steps',
-        'approval_chain_members','candidate_chains','candidate_approval_votes','candidate_approval_delegations','external_approvers'})))
+        'approval_chain_members','candidate_chains','candidate_approval_votes','candidate_approval_delegations','external_approvers','source_audiences'})))
     grant(worker,'UPDATE',('candidate_step_alerts',),('delivered_at','delivered_to'))
     grant(worker,'UPDATE',('approval_links',),('revoked_at',))
     grant(worker,'UPDATE',('notification_preferences',),('last_digest_at',))

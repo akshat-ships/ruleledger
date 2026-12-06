@@ -54,6 +54,7 @@ const fresh = () => ({
     { position: 1, name: "Team lead", members: ["priya"], required: 1, deadline_days: 1, escalate_to: "owner", external: false, share_evidence: false },
     { position: 2, name: "Client", members: ["client-1"], required: 1, deadline_days: 2, escalate_to: null, external: true, share_evidence: false }],
     people: { "client-1": "Anita Rao (Northwind)" } }],
+  sopAudience: "undecided",
   findings: [
     { id: "f-1", kind: "outdated_source", reason: "Still in force, but every source for it is superseded (upload:sop31.docx). Confirm it from the current source or retire it.",
       first_seen: "2026-12-01T09:00:00Z", label: "percent of line", version_id: "v31", statement: "Price excess is allowed up to 2% of line value.",
@@ -193,9 +194,16 @@ createServer(async (req, res) => {
   }
   // Sources
   if (p === `${W}/governance/source-revisions`) return send(res, 200, { next_offset: null, revisions: [
-    { source_id: "teams:ap-channel", revision_id: "r1", received_at: "2026-11-20T10:00:00+00:00", parse_status: "parsed", parse_attempts: 1, error_code: null, extraction_status: "ready" },
+    { source_id: "teams:ap-channel", revision_id: "r1", received_at: "2026-11-20T10:00:00+00:00", parse_status: "parsed", parse_attempts: 1, error_code: null,
+      extraction_status: "ready", audience: "connection" },
     { source_id: "manual:ap-sop-scan", revision_id: "r2", received_at: "2026-11-19T10:00:00+00:00", parse_status: "failed", parse_attempts: 3,
-      error_code: "parse_review_required", extraction_status: "awaiting_parse" }] });
+      error_code: "parse_review_required", extraction_status: "awaiting_parse", audience: state.sopAudience }] });
+  const audience = /\/governance\/sources\/([^/]+)\/audience$/.exec(p);
+  if (audience && req.method === "PUT") {
+    if (decodeURIComponent(audience[1]).startsWith("connector:")) return send(res, 409, { detail: "Connected sources follow their own access" });
+    state.sopAudience = JSON.parse(body).audience;
+    return send(res, 200, { source_id: decodeURIComponent(audience[1]), audience: state.sopAudience });
+  }
   if (p === `${W}/governance/sources/teams%3Aap-channel/revisions/r1/triage` || p === `${W}/governance/sources/teams:ap-channel/revisions/r1/triage`)
     return send(res, 200, { units: state.units });
   if (p === `${W}/governance/triage/relabel`) {
@@ -376,6 +384,24 @@ createServer(async (req, res) => {
     author_id: "priya", title: "Expert reply: Does the 2% apply to Contoso?", messages: ["Does the 2% apply to Contoso?", "Yes, there is no client exception."],
     submitted_at: "2026-12-01T10:00:00+00:00" }] });
   if (/\/governance\/submissions\/sub-1\/decision$/.test(p)) return send(res, 200, { status: "accepted", upload_id: "up-1" });
+  if (p === `${W}/governance/questions-asked`) return send(res, 200, { questions: [
+    { source_id: "connector:1", revision_id: "r1", unit: "msg:4", question: "Does the 2% tolerance apply to Contoso?", asked_at: "2026-12-04T10:00:00Z", title: "AP floor (Teams)" },
+    { source_id: "connector:2", revision_id: "r1", unit: "msg:9", question: "Who approves Kestrel invoices over 5 lakh?", asked_at: "2026-12-03T10:00:00Z", title: null }] });
+  if (p === `${W}/notifications`) return send(res, 200, { notifications: [
+    { ...changes[0], notification_id: "n-2", notification_kind: "recall", notified_at: "2026-04-20T10:05:00Z", delivery: "sent",
+      your_question: "What is the price tolerance for Northwind?" },
+    { ...changes[1], notification_id: "n-1", notification_kind: "change", notified_at: "2026-01-02T10:05:00Z", delivery: "suppressed" }] });
+  if (p === `${W}/governance/audit-export`) {
+    const q = new URL(req.url, "http://x").searchParams;
+    if (!q.get("since") || !q.get("until")) return send(res, 422, { detail: "Invalid request" });
+    return send(res, 200, { entries: [
+      { recorded_at: "2026-12-01T09:00:00Z", stream: "governance", action: "set_topic_risk", actor: "owner", subject_type: "topic", subject_id: "=SUM(1)",
+        details: { rationale: "=HYPERLINK(\"x\")" } },
+      { recorded_at: "2026-12-02T09:00:00Z", stream: "publication", action: "publish", actor: "priya", subject_type: "candidate", subject_id: "cand-9", details: {} }] });
+  }
+  if (p === `${W}/governance/approval-alerts`) return send(res, 200, { alerts: [
+    { candidate_id: "cand-2", step: "Client", kind: "escalation", due_at: "2026-12-04T10:00:00Z", raised_at: "2026-12-04T10:01:00Z", notify: ["meena"] },
+    { candidate_id: "cand-2", step: "Client", kind: "reminder", due_at: "2026-12-04T10:00:00Z", raised_at: "2026-12-03T10:00:00Z", notify: ["client-1"] }] });
   if (p === `${W}/governance/review-queue`) return send(res, 200, { reviews: [{ candidate_id: "cand-2", reviewer_id: "ravi", risk: "high", requires: "topic_owner",
     reviewer_allowed: false, due_at: "2026-11-28T10:00:00+00:00", overdue: true, waiting_hours: 90 }] });
   if (p === `${W}/capture/questions`) return send(res, 200, { questions: [
