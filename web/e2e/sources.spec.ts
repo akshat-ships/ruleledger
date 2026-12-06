@@ -78,3 +78,20 @@ test("documents still stating an old rule show the suggested wording", async ({ 
     applied: true, rationale: "FAQ updated on the intranet." });
   await expect(page.getByText("No documents need updating")).toBeVisible();
 });
+
+test("an owner decides who can read an uploaded document; connected sources show their own access", async ({ page }) => {
+  await page.request.get("http://127.0.0.1:4010/__reset");
+  await page.goto("/sources");
+  const sop = page.getByLabel("Document manual:ap-sop-scan");
+  await expect(sop).toContainText("Readable by: owners only (not decided yet). Processors get no answers from it until you decide.");
+  await expect(page.getByLabel("Document teams:ap-channel")).toContainText("members of the connected channel");
+  await sop.getByRole("button", { name: "Change" }).click();
+  const form = sop.getByRole("group", { name: "Who can read it" });
+  await form.getByLabel("Who can read it").selectOption("workspace");
+  await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+  await form.getByLabel("Why").fill("AP SOP for all processors");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(sop).toContainText("Readable by: everyone in the workspace");
+  const sent = (await (await page.request.get("http://127.0.0.1:4010/__calls")).json()).filter((c: { path: string; method: string }) => c.path.endsWith("/audience")).pop();
+  expect(sent.body).toEqual({ audience: "workspace", reason: "AP SOP for all processors" });
+});

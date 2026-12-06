@@ -225,6 +225,8 @@ export interface Revision {
   parse_attempts: number;
   error_code: string | null;
   extraction_status: string;
+  /** Who may read it: connected sources follow the provider; uploads follow the owner's choice. */
+  audience: "connection" | "undecided" | "owners" | "reviewers" | "workspace";
 }
 
 export type TriageLabel = "decision" | "proposal" | "practice" | "discussion" | "question" | "noise" | "spoof";

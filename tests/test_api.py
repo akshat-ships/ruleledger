@@ -336,6 +336,26 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(req.call_args.kwargs['label'],'Northwind')
         self.assertEqual(client.post(path,json={**body,'authorized':'yes'},headers=headers).status_code,422)
 
+    def test_source_audience_route(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        from ruleledger.persistence.source_audience import AudienceRejected
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        headers={'Authorization':f'Bearer {self.token()}'}
+        path='/v1/workspaces/admissions/governance/sources/manual:sop-v4/audience'
+        with patch('ruleledger.persistence.source_audience.set_audience',return_value={'source_id':'manual:sop-v4','audience':'workspace'}) as setter:
+            self.assertEqual(client.put(path,json={'audience':'workspace','reason':'AP SOP for all'},headers=headers).status_code,200)
+            self.assertEqual(setter.call_args.kwargs['source_id'],'manual:sop-v4')
+            self.assertEqual(client.put(path,json={'audience':'everyone','reason':'AP SOP for all'},headers=headers).status_code,422)
+            self.assertEqual(client.put(path,json={'audience':'workspace','reason':'AP SOP for all'}).status_code,401)
+        with patch('ruleledger.persistence.source_audience.set_audience',side_effect=AudienceRejected('Connected sources follow their own access')):
+            result=client.put(path,json={'audience':'workspace','reason':'AP SOP for all'},headers=headers)
+            self.assertEqual((result.status_code,result.json()['detail']),(409,'Connected sources follow their own access'))
+
     def test_finding_routes(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

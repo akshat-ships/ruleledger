@@ -1145,6 +1145,32 @@
     "title": "SearchQuery",
     "type": "object"
    },
+   "SourceAudience": {
+    "additionalProperties": false,
+    "properties": {
+     "audience": {
+      "enum": [
+       "workspace",
+       "reviewers",
+       "owners"
+      ],
+      "title": "Audience",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 3,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "audience",
+     "reason"
+    ],
+    "title": "SourceAudience",
+    "type": "object"
+   },
    "SubmissionDecision": {
     "additionalProperties": false,
     "properties": {
@@ -4948,6 +4974,68 @@
      }
     ],
     "summary": "Source Revisions"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/sources/{source_id}/audience": {
+   "put": {
+    "operationId": "source_audience_route_v1_workspaces__workspace_id__governance_sources__source_id__audience_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "source_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9:_.!-]{1,300}$",
+       "title": "Source Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SourceAudience"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Source Audience Route"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/sources/{source_id}/revisions/{revision_id}/triage": {

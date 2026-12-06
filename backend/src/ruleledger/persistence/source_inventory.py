@@ -11,8 +11,10 @@ def list_revisions(connection, *, organization_id, workspace_id, identity, limit
         cur.execute('''SELECT r.source_id,r.id,r.received_at,j.status,j.attempts,j.error_code,
             CASE WHEN p.enabled IS DISTINCT FROM true THEN 'not_enabled'
                  WHEN j.status <> 'parsed' OR j.status IS NULL THEN 'awaiting_parse'
-                 ELSE COALESCE(x.status,'awaiting_discovery') END AS extraction_status
+                 ELSE COALESCE(x.status,'awaiting_discovery') END AS extraction_status,
+            CASE WHEN r.source_id LIKE 'connector:%%' THEN 'connection' ELSE COALESCE(a.audience,'undecided') END
             FROM workspace_sources w
+            LEFT JOIN source_audiences a ON (a.organization_id,a.workspace_id,a.source_id)=(w.organization_id,w.workspace_id,w.source_id)
             JOIN source_revisions r ON (r.organization_id,r.source_id)=(w.organization_id,w.source_id)
             JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(r.organization_id,r.source_id,r.id)
             LEFT JOIN ingestion_jobs j ON (j.organization_id,j.source_id,j.revision_id)=(r.organization_id,r.source_id,r.id)
@@ -27,5 +29,5 @@ def list_revisions(connection, *, organization_id, workspace_id, identity, limit
     return {'revisions': [{'source_id': r[0], 'revision_id': r[1], 'received_at': r[2],
         'parse_status': r[3] or 'not_queued', 'parse_attempts': r[4] or 0,
         'error_code': r[5] if r[5] in ('attempts_exhausted','parse_review_required','processing_error') else None,
-        'extraction_status': r[6]} for r in rows[:limit]],
+        'extraction_status': r[6], 'audience': r[7]} for r in rows[:limit]],
         'next_offset': offset+limit if len(rows)>limit and offset+limit<=100000 else None}
