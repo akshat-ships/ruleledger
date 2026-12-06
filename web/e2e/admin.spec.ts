@@ -32,7 +32,7 @@ test("an administrator suspends with a reason, sees it, and lifts it", async ({ 
   const sent = (await calls(page)).find((c) => c.path === "/v1/admin/people/ravi/suspension");
   expect(sent?.body).toEqual({ reason: "Lost laptop", reference: "INC-42" });  // no actor: the API takes it from the sign-in
   await expect(access).toContainText("Lost laptop");
-  await expect(page.getByRole("region", { name: "Chat accounts" })).toContainText("Lift the suspension before linking accounts");
+  await expect(page.getByRole("region", { name: "Linked accounts" })).toContainText("Lift the suspension before linking accounts");
   await access.getByLabel("Reason (recorded)").fill("Laptop found");
   await access.getByRole("button", { name: "Lift suspension" }).click();
   await expect(page.getByRole("button", { name: "Person ravi" })).toContainText("Active");
@@ -41,7 +41,7 @@ test("an administrator suspends with a reason, sees it, and lifts it", async ({ 
 test("an administrator links and unlinks chat accounts; a taken account needs an explicit move", async ({ page }) => {
   await page.goto("/admin");
   await page.getByRole("button", { name: "Person meena" }).click();
-  const chat = page.getByRole("region", { name: "Chat accounts" });
+  const chat = page.getByRole("region", { name: "Linked accounts" });
   await chat.getByLabel("Microsoft object ID").fill("0f0f0f0f-1111-2222-3333-444444444444");
   await chat.getByRole("button", { name: "Link account" }).click();
   await expect(chat).toContainText("linked to someone else; choose to move it");
@@ -54,7 +54,11 @@ test("an administrator links and unlinks chat accounts; a taken account needs an
   await chat.getByRole("button", { name: "Link account" }).click();
   await chat.getByRole("button", { name: "Unlink Slack U0MEENA" }).click();
   await expect(chat.getByRole("button", { name: "Unlink Slack U0MEENA" })).toHaveCount(0);
-  const unlink = (await calls(page)).filter((c) => c.path === "/v1/admin/accounts").pop();
+  await chat.getByLabel("Link an account").selectOption("google");
+  await chat.getByLabel("Google account ID (digits)").fill("100000000000000000003");
+  await chat.getByRole("button", { name: "Link account" }).click();
+  await expect(chat.getByRole("button", { name: "Unlink Google 100000000000000000003" })).toBeVisible();
+  const unlink = (await calls(page)).filter((c) => c.path === "/v1/admin/accounts" && c.body?.active === false).pop();
   expect(unlink?.body).toEqual({ workspace_id: "ap", kind: "slack", account: "U0MEENA", slack_team: "T0RULES1", active: false });
 });
 

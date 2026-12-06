@@ -19,7 +19,7 @@ const TITLE: Record<Tab, string> = {
   operations: "Service health",
 };
 const ROLE = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
-const ACCOUNT: Record<AdminAccount["kind"], string> = { teams: "Teams", slack: "Slack", entra: "Microsoft sign-in", other: "Sign-in" };
+const ACCOUNT: Record<AdminAccount["kind"], string> = { teams: "Teams", slack: "Slack", google: "Google", entra: "Microsoft sign-in", other: "Sign-in" };
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -183,13 +183,13 @@ function PersonPanel({ person: p, onChanged }: { person: AdminPerson; onChanged:
 
 function ChatAccounts({ person: p, onChanged }: { person: AdminPerson; onChanged: () => void }) {
   const toast = useToast();
-  const [kind, setKind] = useState<"teams" | "slack">("teams");
+  const [kind, setKind] = useState<"teams" | "slack" | "google">("teams");
   const [account, setAccount] = useState("");
   const [team, setTeam] = useState("");
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const chat = p.accounts.filter((a) => a.active && (a.kind === "teams" || a.kind === "slack"));
+  const chat = p.accounts.filter((a) => a.active && (a.kind === "teams" || a.kind === "slack" || a.kind === "google"));
   const send = async (body: Record<string, unknown>, done: string) => {
     setBusy(true);
     setError("");
@@ -207,9 +207,9 @@ function ChatAccounts({ person: p, onChanged }: { person: AdminPerson; onChanged
   };
   const ready = account.trim() && (kind === "teams" || team.trim()) && !p.suspended;
   return (
-    <section aria-label="Chat accounts" className="space-y-3">
-      <h3 className="text-sm font-semibold text-ink">Chat accounts</h3>
-      <p className="text-xs text-muted">A linked account can ask and act as this person in the Teams or Slack app. People added from Microsoft are linked to Teams automatically.</p>
+    <section aria-label="Linked accounts" className="space-y-3">
+      <h3 className="text-sm font-semibold text-ink">Linked accounts</h3>
+      <p className="text-xs text-muted">A linked Teams or Slack account can ask and act as this person in that app; a linked Google account lets this person read what comes in from Google Drive and Gmail. People added from Microsoft are linked to Teams automatically.</p>
       {chat.length > 0 && (
         <ul className="space-y-1.5">
           {chat.map((a) => (
@@ -227,10 +227,10 @@ function ChatAccounts({ person: p, onChanged }: { person: AdminPerson; onChanged
         <p className="text-sm text-muted">Lift the suspension before linking accounts.</p>
       ) : (
         <div className="space-y-3">
-          <Select label="Link an account" value={kind} onChange={(v) => setKind(v as "teams" | "slack")}
-            options={[{ value: "teams", label: "Microsoft Teams" }, { value: "slack", label: "Slack" }]} />
+          <Select label="Link an account" value={kind} onChange={(v) => setKind(v as "teams" | "slack" | "google")}
+            options={[{ value: "teams", label: "Microsoft Teams" }, { value: "slack", label: "Slack" }, { value: "google", label: "Google Workspace" }]} />
           {kind === "slack" && <TextInput label="Slack workspace ID (starts with T)" value={team} onChange={setTeam} maxLength={40} />}
-          <TextInput label={kind === "teams" ? "Microsoft object ID" : "Slack member ID (starts with U or W)"} value={account} onChange={setAccount} maxLength={200} />
+          <TextInput label={kind === "teams" ? "Microsoft object ID" : kind === "slack" ? "Slack member ID (starts with U or W)" : "Google account ID (digits)"} value={account} onChange={setAccount} maxLength={200} />
           <label className="flex items-center gap-2 text-sm text-muted">
             <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
             Move it here if it is linked to someone else

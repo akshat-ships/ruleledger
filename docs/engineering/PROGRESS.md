@@ -348,3 +348,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - An organization administrator activates an approved mailbox or library request with a readers group (an Entra group) and a recorded statement (`activate-group-connection`); the group's current members are the audience, read with the app's own token, instead of up to five consenting people (ADR-102, migration 0074, setup in integrations/microsoft).
 - Libraries must be owned by that group and each file must inherit its permissions; files with unique permissions are withheld. Membership changes re-grant or revoke at the next access refresh. Owners see "Readable by" on each connection.
 - Not done: not verified against a real tenant (fails closed); mailbox Full Access and library-level permissions rest on the administrator's statement; no runtime wires the group factory yet.
+
+## 2026-12-06 — M25 Google Workspace (branch `m25/google-workspace`)
+
+- Google shared drives and Gmail labels as connectors, read with a service account (one scope per token, delegation only for Gmail and group membership). The audience is a Google group named by an organization administrator; members map to people through linked Google account IDs (ADR-103, migration 0075, setup in integrations/google).
+- Drive files are granted only when their own permissions include the group; Docs, Sheets and Slides are exported to Office formats. Gmail follows the label's history. Administrators link Google accounts in the app.
+- Not done: not verified against a real Workspace domain (fails closed); Gmail delegation rests on the administrator's statement; no runtime wires the Google factory yet.

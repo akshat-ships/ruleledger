@@ -40,6 +40,8 @@ def _kind(issuer: str) -> str:
         return 'slack'
     if issuer.startswith('https://login.microsoftonline.com/'):
         return 'entra'
+    if issuer == 'https://accounts.google.com':
+        return 'google'
     return 'other'
 
 
@@ -126,8 +128,8 @@ def set_group_role(connection, *, organization_id, identity, tenant_id, workspac
 
 def link_account(connection, *, organization_id, identity, kind, workspace_id, principal_id=None, tenant_id=None, object_id=None,
                  team=None, user=None, replace=False, active=True):
-    """Link (or unlink, active=False) a Teams or Slack account to a person, as the command line does."""
-    from ruleledger.admin import AdminRejected, link_slack, link_teams, unlink_teams
+    """Link (or unlink, active=False) a Teams, Slack or Google account to a person, as the command line does."""
+    from ruleledger.admin import AdminRejected, link_google, link_slack, link_teams, unlink_teams
     with connection.transaction(), connection.cursor() as cur:
         actor = _admin(cur, organization_id, identity)
         try:
@@ -140,6 +142,9 @@ def link_account(connection, *, organization_id, identity, kind, workspace_id, p
             elif kind == 'slack':
                 link_slack(connection, organization_id=organization_id, workspace_id=workspace_id, actor=actor, principal_id=principal_id,
                            team=team, user=user, replace=replace, active=active, admin_verified=True)
+            elif kind == 'google':
+                link_google(connection, organization_id=organization_id, workspace_id=workspace_id, actor=actor, principal_id=principal_id,
+                            account=user, replace=replace, active=active, admin_verified=True)
             else:
                 raise AdminRequestRejected('Unknown account kind')
         except AdminRejected as exc:

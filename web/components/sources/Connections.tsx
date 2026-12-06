@@ -9,7 +9,8 @@ import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows, useTo
 import { ApiError, api } from "@/lib/client";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 
-type Provider = "microsoft-teams-channel" | "slack-channel" | "microsoft-mailbox" | "microsoft-drive" | "microsoft-teams-transcripts";
+type Provider = "microsoft-teams-channel" | "slack-channel" | "microsoft-mailbox" | "microsoft-drive" | "microsoft-teams-transcripts" | "google-drive"
+  | "gmail-label";
 
 interface Connection {
   request_id: string;
@@ -41,6 +42,10 @@ const KINDS: { value: Provider; label: string; how: string; byLink: boolean }[] 
   { value: "microsoft-mailbox", label: "Shared mailbox folder", byLink: false, how: "Ask your Microsoft administrator for the folder's identifier." },
   { value: "microsoft-drive", label: "SharePoint or OneDrive library", byLink: false, how: "Ask your Microsoft administrator for the library's identifier." },
   { value: "microsoft-teams-transcripts", label: "Meeting transcripts", byLink: false, how: "The meeting organizer's identifier, from your Microsoft administrator." },
+  { value: "google-drive", label: "Google shared drive", byLink: true,
+    how: "Open the shared drive in Google Drive in a browser and copy the address (drive.google.com/drive/folders/…)." },
+  { value: "gmail-label", label: "Gmail label of a shared account", byLink: false,
+    how: "Ask your Google administrator for the label's identifier (written as mailbox!domain!!label)." },
 ];
 
 const STATUS: Record<string, { text: string; icon: typeof Clock }> = {
