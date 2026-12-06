@@ -90,20 +90,25 @@ def list_connections(connection, *, organization_id, workspace_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _actor(cur, (organization_id, workspace_id), identity, ('owner',))
         cur.execute("""SELECT r.id,r.label,(SELECT count(*) FROM connector_resources s WHERE s.organization_id=r.organization_id
-                AND s.connection_id=c.id AND s.status='active'),c.paused_at FROM connector_onboarding_requests r
+                AND s.connection_id=c.id AND s.status='active'),c.paused_at,
+                CASE WHEN a.readers_group_name IS NOT NULL THEN 'Members of ' || a.readers_group_name
+                     WHEN a.provider IN ('microsoft-teams-channel','slack-channel') AND a.broker_registration_id IS NULL THEN 'Channel members'
+                     WHEN a.broker_registration_id IS NOT NULL THEN 'People who consented individually' END
+            FROM connector_onboarding_requests r
             LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s""", (organization_id, workspace_id))
-        extra = {rid: (label, sources, paused_at) for rid, label, sources, paused_at in cur.fetchall()}
+        extra = {rid: (label, sources, paused_at, readers) for rid, label, sources, paused_at, readers in cur.fetchall()}
     out = []
     for r in requests:
-        label, sources, paused_at = extra.get(r['request_id'], (None, 0, None))
+        label, sources, paused_at, readers = extra.get(r['request_id'], (None, 0, None, None))
         h = live.get(r['connection_id']) or {}
         out.append(dict(request_id=r['request_id'], provider=r['provider'], kind=KINDS.get(r['provider'], r['provider']),
                         label=label or KINDS.get(r['provider'], r['provider']), status=r['status'], requested_by=r['requested_by'],
                         requested_at=r['requested_at'], reviewed_at=r['reviewed_at'], sources=sources,
                         last_sync_at=h.get('last_sync_at'), failures=(h.get('sync_failures') or 0) + (h.get('refresh_failures') or 0),
-                        last_error=h.get('last_error'), blocked_until=h.get('blocked_until'), paused_at=paused_at))
+                        last_error=h.get('last_error'), blocked_until=h.get('blocked_until'), paused_at=paused_at,
+                        readers=readers))
     return out
 
 
