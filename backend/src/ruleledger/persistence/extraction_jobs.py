@@ -8,6 +8,7 @@ from ruleledger.ingestion.extraction import EvidenceChanged, ExtractionRejected
 from ruleledger.ingestion.proposals import extract_revision
 from ruleledger.persistence.human_review import _actor
 from ruleledger.persistence.inference_usage import UsageLedger
+from ruleledger.persistence.source_inventory import source_names
 from ruleledger.persistence.triage import triage_revision
 
 
@@ -173,7 +174,12 @@ def pending_proposals(connection,*,organization_id,workspace_id,identity):
                 cases[case]['mentions'].append({k:item[k] for k in ('proposal_id','statement','source_id','revision_id','locator','quote',
                     'case_relation','effective_date_hint','effective_phrase','effective_reference','warnings','ocr_confidence')})
                 cases[case]['case_warnings']=sorted(set(cases[case].get('case_warnings') or cases[case]['warnings'])|set(item['warnings']))
+        # Only sources the owner holds a live grant for reach this point (the join above), so naming them reveals nothing new.
+        names=source_names(cur,organization_id,workspace_id,[e['source_id'] for e in entries]+[m['source_id'] for e in entries for m in e['mentions']])
         for entry in entries:
+            entry['source_title']=names.get(entry['source_id'])
+            for m in entry['mentions']:
+                m['source_title']=names.get(m['source_id'])
             entry['contradictions']=sum(m['case_relation']=='contradicts' for m in entry['mentions'])
             entry['warnings']=sorted(set(entry.pop('case_warnings',None) or entry['warnings']))  # any mention's warning shows on the change
         return entries[:100]

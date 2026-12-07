@@ -53,9 +53,19 @@ class Proposal:
 
 
 @dataclass(frozen=True, slots=True)
+class Drop:
+    """An item the model proposed that could not be checked against the text. Shown to owners, never trusted."""
+    reason: str                 # schema | fields | evidence | date | value
+    locator: str | None         # only when it names a real block of this document
+    kind: str | None            # only when it is a known kind
+    statement: str | None       # what the model read it as (bounded); unverified
+
+
+@dataclass(frozen=True, slots=True)
 class ExtractionResult:
     proposals: tuple[Proposal, ...]
     rejected: int  # items dropped for unsupported evidence, schema or values
+    drops: tuple[Drop, ...] = ()
 
 
 def model_input(blocks: tuple[Block,...]) -> str:
@@ -118,19 +128,36 @@ def extract_with_report(model: TextModel, blocks: tuple[Block,...]) -> Extractio
         raise ExtractionRejected('Invalid model JSON') from exc
     if not isinstance(rows,list) or len(rows)>20:
         raise ExtractionRejected('Invalid proposal array')
-    result, rejected = [], 0
+    result, drops = [], []
     for row in rows:
         try:
             proposal = _item(row, source, redacted)
-        except (TypeError, ValueError):  # includes InvalidTypedValue
-            rejected += 1
+        except (TypeError, ValueError) as exc:  # includes InvalidTypedValue
+            drops.append(_drop(row, source, exc))
             continue
         if proposal not in result:
             result.append(proposal)
-    if rows and not result:
-        raise ExtractionRejected('No supported proposals')
-    return ExtractionResult(tuple(result), rejected)
+    return ExtractionResult(tuple(result), len(drops), tuple(drops))
+
+
+_REASONS = {'schema': 'schema', 'fields': 'fields', 'evidence': 'evidence', 'noncanonical date': 'date'}
+
+
+def _drop(row, source, exc) -> Drop:
+    """Keep what an owner needs to judge a dropped item, and nothing the model could use to point elsewhere."""
+    reason = _REASONS.get(str(exc), 'date' if 'isoformat' in str(exc) else 'value')
+    if not isinstance(row, dict):
+        return Drop('schema', None, None, None)
+    locator = row.get('locator') if isinstance(row.get('locator'), str) and row.get('locator') in source else None
+    kind = row.get('kind') if row.get('kind') in KINDS else None
+    statement = row.get('statement')
+    statement = ' '.join(statement.split())[:1000] if isinstance(statement, str) and statement.strip() else None
+    return Drop(reason, locator, kind, statement)
 
 
 def extract_proposals(model: TextModel, blocks: tuple[Block,...]) -> tuple[Proposal,...]:
-    return extract_with_report(model, blocks).proposals
+    """Supported proposals only; output with items but none supported is rejected (callers that keep drops use the report)."""
+    report = extract_with_report(model, blocks)
+    if report.rejected and not report.proposals:
+        raise ExtractionRejected('No supported proposals')
+    return report.proposals

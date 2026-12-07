@@ -8,7 +8,7 @@ import { Connections } from "@/components/sources/Connections";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey, uploadDocument } from "@/lib/client";
-import { fmtDate, roleName } from "@/lib/format";
+import { fmtDate, locatorLabel, roleName } from "@/lib/format";
 import type { EditDraft, Revision, Reviewer, TriageLabel, TriageUnit, Upload } from "@/lib/types";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -405,7 +405,7 @@ function Edits() {
           const k = `${d.change_id}/${d.source_id}/${d.locator}`;
           return (
             <Card as="li" key={k} className="space-y-3 p-4">
-              <p className="font-mono text-[12px] text-muted">{d.source_id} · {d.locator}</p>
+              <p className="font-mono text-[12px] text-muted">{d.source_title ?? d.source_id} · {locatorLabel(d.locator)}</p>
               <Diff runs={d.diff} />
               {d.summary && <p className="text-sm text-muted">{d.summary}</p>}
               {d.problems.length > 0 && (

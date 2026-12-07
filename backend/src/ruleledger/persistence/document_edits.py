@@ -16,6 +16,7 @@ import re
 
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.authorization import evidence_accessible
+from ruleledger.persistence.source_inventory import source_names
 
 PROMPT_VERSION = 'document-edit-v1'
 SYSTEM = (
@@ -140,7 +141,8 @@ def list_edit_drafts(connection, *, organization_id, workspace_id, identity, sta
             if evidence_accessible(cur, organization_id, owner, [(source_id, revision_id, locator)]):
                 out.append(dict(change_id=pid, source_id=source_id, revision_id=revision_id, locator=locator, original_text=original,
                                 proposed_text=proposed, summary=summary, problems=problems, diff=diff(original, proposed), created_at=created_at))
-        return out
+        names = source_names(cur, organization_id, workspace_id, [d['source_id'] for d in out])
+        return [d | {'source_title': names.get(d['source_id'])} for d in out]
 
 
 def decide_edit_draft(connection, *, organization_id, workspace_id, identity, change_id, source_id, revision_id, locator, applied, rationale):

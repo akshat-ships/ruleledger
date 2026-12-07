@@ -601,6 +601,55 @@
     "title": "Decision",
     "type": "object"
    },
+   "DropDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "decision": {
+      "enum": [
+       "not_a_change",
+       "real_change"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "rule",
+         "procedure",
+         "definition",
+         "practice",
+         "proposed_change"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "statement": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Statement"
+     }
+    },
+    "required": [
+     "decision"
+    ],
+    "title": "DropDecision",
+    "type": "object"
+   },
    "EditDecision": {
     "additionalProperties": false,
     "properties": {
@@ -3854,6 +3903,123 @@
      }
     ],
     "summary": "Entity Merge"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/extraction-drops": {
+   "get": {
+    "operationId": "extraction_drops_list_v1_workspaces__workspace_id__governance_extraction_drops_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Extraction Drops List"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/extraction-drops/{drop_id}/decision": {
+   "post": {
+    "operationId": "extraction_drop_decision_v1_workspaces__workspace_id__governance_extraction_drops__drop_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "drop_id",
+      "required": true,
+      "schema": {
+       "maxLength": 64,
+       "minLength": 1,
+       "title": "Drop Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DropDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Extraction Drop Decision"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/findings": {

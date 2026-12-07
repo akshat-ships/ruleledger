@@ -725,6 +725,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/governance/extraction-drops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Extraction Drops List */
+        get: operations["extraction_drops_list_v1_workspaces__workspace_id__governance_extraction_drops_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/governance/extraction-drops/{drop_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extraction Drop Decision */
+        post: operations["extraction_drop_decision_v1_workspaces__workspace_id__governance_extraction_drops__drop_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/governance/findings": {
         parameters: {
             query?: never;
@@ -1674,6 +1708,18 @@ export interface components {
             decision_digest: string;
             /** Rationale */
             rationale: string;
+        };
+        /** DropDecision */
+        DropDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "not_a_change" | "real_change";
+            /** Kind */
+            kind?: ("rule" | "procedure" | "definition" | "practice" | "proposed_change") | null;
+            /** Statement */
+            statement?: string | null;
         };
         /** EditDecision */
         EditDecision: {
@@ -3503,6 +3549,75 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extraction_drops_list_v1_workspaces__workspace_id__governance_extraction_drops_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extraction_drop_decision_v1_workspaces__workspace_id__governance_extraction_drops__drop_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                drop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DropDecision"];
             };
         };
         responses: {

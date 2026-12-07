@@ -362,3 +362,28 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Attachments of accepted forwarded email (PDF, Office, CSV, images; content checked against format, at most ten) become sources with the address's readers.
 - The web app uploads documents as raw bytes with size and SHA-256 (the API's existing stream route) instead of base64 JSON; the proxy bounds and forwards them.
 - Not done: files added to an older Slack thread later are not picked up; attachments from mailbox and Gmail connectors are still recorded by name only.
+
+## 2026-12-07 — M27 the Ledger identity (branch `m27/ledger-identity`)
+
+- New visual identity across the web app: light and dark themes (chosen before first paint), Source Serif 4 for titles and rule text, Public Sans for the interface, a green accent for current rules, red for corrections, amber for anything waiting. Colour values live only in `web/tailwind.config.ts` (`npm run check:tokens`). The answer sits on ruled lines like a ledger entry. Design notes in `web/DESIGN.md`.
+- Not done: no user research behind the choices; the Teams and Slack apps were restyled in M28.
+
+## 2026-12-07 — M28 visual pass (branch `m28/visual-pass`)
+
+- Every page and tab screenshotted in both themes at desktop and phone width with an axe check (WCAG 2.1 AA): 0 findings, 0 console errors (`SWEEP=1 npx playwright test e2e/sweep.spec.ts`; `LIVE_URL=…` runs the same against a real API).
+- Fixed what the sweep and a run against synthetic staging found: warning colours, raw status and role codes on screen, sources shown by id (now by upload title, connection name or "Email sent to …", also in Review and Documents to update), passage locators in words ("page 3, line 12"), a rule sentence taken as a document's title, no branded sign-in page (expired sessions landed on next-auth's default page, whose logo the CSP blocked), keyboard gaps in the account panel, dates in cards and e-mails ("1 May 2026"), an HTML body for change e-mails, Teams and Slack app colours.
+- Not done: an answer citing a heading-less upload says "Source 1"; showing the uploader's title there needs the worker role to read upload titles, which was left for a deliberate decision.
+
+## 2026-12-07 — M29 parse leases renew (branch `m29/lease-and-drops`)
+
+- A parse renews its 60 s lease every 20 s while it works, only while it still owns the job, up to 2 min + 1 min per MiB (at most 15 min); a hung parse still lapses and is retried (ADR-104).
+- Evidence: a 15.7 MiB, 32-page scanned PDF (the largest tested, just under the 16 MiB cap) parsed in 76 s on attempt 1 with a rival worker polling every 5 s; on the previous code the rival took the job at about 60 s and the first attempt's work was refused (DRILLS.md). Six database tests with a 3 s lease cover renewal, crash recovery, lost leases, the ceiling and unchanged failure outcomes.
+- Hygiene, checked against the code rather than taken on trust: the "dead" verifier clause in `verified_answers.py` is not dead (`1 == True` in Python, so `{"complete": 1}` passes the dict comparison; the `is not True` check rejects it, and a test already covers it), so it stays with a comment. RLS reviewed on a migrated database: all 99 tenant tables have row security and an organization-fenced policy; the four identity-scope policies are RESTRICTIVE; no table forces RLS, so a table-owning role skips it — six of seven startup role checks already refuse that through `row_security_active`, and the worker's check now does too (tested with a real unprivileged owner role). CI never ran the M23, M24 and M25 database tests (`test_administration`, `test_group_access`, `test_google_workspace` silently skipped); the database job now runs them. `frontend/README.md` says it is superseded by `web/`.
+- Not done: base images are still unpinned (Docker Hub was not reachable from the build environment); upload screening still has a flat 60 s lease (not drilled; the scanner has its own timeout); renewal is time-based, not per page, so a parser stuck before the ceiling holds its job until the ceiling.
+
+## 2026-12-07 — M29 unchecked extraction items reach the owner (branch `m29/lease-and-drops`)
+
+- Items the model proposes but that fail validation (most often a paraphrased quote) are kept with their reason, the passage if the model named a real one, and the model's reading, instead of being dropped as a count; a run whose items all fail is recorded instead of failing (ADR-105, migration 0076).
+- Owners see them under Review → Found in sources and decide in one step: not a change, or a real change, which becomes an ordinary proposal with the passage as its quote and then follows the usual staging and review. Audited; only owners who can read the document see them; another organization never does (tested, including under the least-privilege governance role).
+- Measured per workspace over 90 days: items proposed, dropped, surfaced, judged real, judged not a change; shown under the list.
+- Not done: no live-model numbers yet (scripted models only), so the real drop rate is unknown; owner decisions are not yet turned into evaluation cases automatically; no confidence-based routing.

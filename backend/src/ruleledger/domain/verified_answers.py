@@ -72,6 +72,7 @@ def compose_answer(*, question, hits, reranker, generator, verifier, still_autho
                             'Return exactly {"sentences": ["supported"|"unsupported"|"unclear", ...], '
                             '"complete": true|false}. Use unclear if uncertain.',
                             {**payload, 'proposed': sentences})
+        # Not redundant: 1 == True in Python, so {"complete": 1} passes the comparison; only `is not True` rejects it.
         if verdict != {'sentences': ['supported'] * len(sentences), 'complete': True} or verdict['complete'] is not True:
             return abstain()
         if not still_authorized():

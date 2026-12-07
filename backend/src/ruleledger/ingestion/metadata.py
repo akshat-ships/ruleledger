@@ -153,6 +153,12 @@ def _file_name(origin_uri: str) -> str:
     return re.sub(r'\.[A-Za-z0-9]{1,5}$', '', name).replace('_', ' ').strip()
 
 
+def _looks_like_title(text: str) -> bool:
+    """A short line that is not a sentence: a rule such as "Leave is capped at 6 days." is content, not a name."""
+    text = text.strip()
+    return 0 < len(text) <= 120 and len(text.split()) <= 12 and '\n' not in text and text[-1] not in '.!?;:'
+
+
 def infer(blocks: tuple[Block, ...], *, media_type: str, origin_uri: str) -> dict[str, MetaField]:
     meta = _Meta()
     top = blocks[:HEADER_BLOCKS]
@@ -175,7 +181,7 @@ def infer(blocks: tuple[Block, ...], *, media_type: str, origin_uri: str) -> dic
                 if d := parse_date(m.group(1)):
                     meta.put('effective', d.isoformat(), b.locator, 0.8)
     heading = next((b for b in top if b.kind == 'heading' and not b.locator.startswith('header:')), None)
-    title_block = heading or next((b for b in top if b.kind == 'paragraph' and len(b.content) <= 120), None)
+    title_block = heading or next((b for b in top if b.kind == 'paragraph' and _looks_like_title(b.content)), None)
     if title_block is not None:
         meta.put('title', re.sub(r'^#{1,6}\s+', '', title_block.content), title_block.locator, 0.8 if heading else 0.6)
     title = meta.fields.get('title')

@@ -104,3 +104,29 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 export function roleName(role: string): string {
   return ({ employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as Record<string, string>)[role] ?? role;
 }
+
+const LOCATOR_PART: Record<string, string> = {
+  line: "line", page: "page", table: "table", row: "row", slide: "slide", shape: "shape", sheet: "sheet",
+  paragraph: "paragraph", message: "message", cue: "cue", attachment: "attachment", header: "header",
+};
+
+/** Where a passage sits, in words: "page:3:line:12" → "page 3, line 12". Unknown shapes are shown as they are. */
+export function locatorLabel(locator: string | null | undefined): string {
+  if (!locator) return "";
+  const parts = locator.split(":");
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const key = parts[i];
+    if (key === "body") continue;  // "body:paragraph:2" is just paragraph 2 of an email
+    const word = LOCATOR_PART[key];
+    if (!word) return locator;
+    let value = parts.slice(i + 1, key === "message" || key === "cue" || key === "header" ? undefined : i + 2).join(":");
+    i = key === "message" || key === "cue" || key === "header" ? parts.length : i + 1;
+    value = value.replace(/@\d{4}-\d{2}-\d{2}T[\d:.]+Z?$/, "");  // the time is shown separately
+    if (key === "message" && value.length > 12) out.push("a message");
+    else if (key === "cue") out.push(value.replace(/^(\d+)@([\d:]+)(\.\d+)?$/, "transcript at $2"));
+    else if (key === "header") out.push(`${value} header`);
+    else out.push(value ? `${word} ${value}` : word);
+  }
+  return out.join(", ") || locator;
+}

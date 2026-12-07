@@ -44,6 +44,13 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(out['title'], ('AP Standard Operating Procedure', 'line:1'))  # Markdown hashes removed
         self.assertEqual(out['doc_type'][0], 'sop')
 
+    def test_a_rule_sentence_is_not_a_title(self):
+        out = fields(parse_document(b'Annual leave carry-forward is capped at 6 days.\n', 'text/plain'), media='text/plain',
+                     origin='upload:leave-policy.txt')
+        self.assertEqual(out['title'], ('leave-policy', 'origin'))  # the file name, not the rule
+        out = fields(parse_document(b'Leave policy\n\nCarry-forward is capped at 6 days.\n', 'text/plain'), media='text/plain')
+        self.assertEqual(out['title'][0], 'Leave policy')
+
     @unittest.skipUnless(importlib.util.find_spec('docx'), 'docx dependency not installed')
     def test_docx_header_table(self):
         from docx import Document

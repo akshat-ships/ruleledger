@@ -134,6 +134,7 @@ export interface Proposal {
   kind: string;
   statement: string;
   source_id: string;
+  source_title?: string | null;
   revision_id: string;
   locator: string;
   quote: string;
@@ -158,6 +159,7 @@ export interface Mention {
   proposal_id: string;
   statement: string;
   source_id: string;
+  source_title?: string | null;
   revision_id: string;
   locator: string;
   quote: string;
@@ -275,6 +277,7 @@ export interface UploadPreview {
 export interface EditDraft {
   change_id: string;
   source_id: string;
+  source_title?: string | null;
   revision_id: string;
   locator: string;
   original_text: string;
@@ -516,3 +519,28 @@ export interface RetentionPolicy {
 }
 
 export type Operations = Record<string, number | null>;
+
+/** An item the model proposed that could not be checked against the text (ADR-105). */
+export interface ExtractionDrop {
+  drop_id: string;
+  source_id: string;
+  source_title?: string | null;
+  revision_id: string;
+  locator: string | null;
+  kind: string | null;
+  statement: string | null;
+  reason: string;
+  reason_text: string;
+  created_at: string;
+  passage: string | null;
+  warnings: string[];
+}
+
+export interface DropMeasures {
+  days: number;
+  items_proposed: number;
+  items_dropped: number;
+  surfaced: number;
+  judged_real: number;
+  judged_not_a_change: number;
+}

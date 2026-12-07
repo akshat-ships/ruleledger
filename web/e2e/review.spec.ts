@@ -273,3 +273,29 @@ test("a retired rule shows in Changes as retired, with the date it stops applyin
   await expect(item.locator(".line-through")).toHaveCount(1);
   await expect(item.locator(".line-through")).toHaveText("Keep a paper copy of every invoice over 1 lakh.");
 });
+
+test("items the model could not check reach the owner, who decides each in one step", async ({ page }) => {
+  await page.goto("/review");
+  await page.getByRole("tab", { name: "Found in sources" }).click();
+  const section = page.getByRole("region", { name: "Not checked against the text" });
+  await expect(section).toContainText("Not checked: its quote is not in the passage.");
+  const credit = section.getByRole("listitem", { name: /Northwind credit notes/ });
+  await expect(credit).toContainText("signed off by controller only");  // the passage itself
+  await expect(credit).toContainText("Northwind channel · message 52");
+  await credit.getByRole("button", { name: "It’s a real change" }).click();
+  const words = credit.getByLabel(/in your words/);
+  await expect(words).toHaveValue("Northwind credit notes now need the controller's sign-off.");  // prefilled, editable
+  await words.fill("Northwind credit notes need the controller's sign-off.");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/extraction-drops/drop-1/decision")),
+    credit.getByRole("button", { name: "Add as a proposal" }).click()]);
+  const sent = (await calls(page)).filter((c) => c.path.endsWith("/extraction-drops/drop-1/decision")).at(-1);
+  expect(sent?.body).toEqual({ decision: "real_change", statement: "Northwind credit notes need the controller's sign-off." });
+  await expect(section.getByRole("listitem", { name: /Northwind credit notes/ })).toHaveCount(0);
+
+  const freight = section.getByRole("listitem", { name: /Freight above/ });
+  await expect(freight).toContainText("did not point to a passage");
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/extraction-drops/drop-2/decision")),
+    freight.getByRole("button", { name: "Not a change" }).click()]);
+  expect((await calls(page)).filter((c) => c.path.endsWith("/drop-2/decision")).at(-1)?.body).toEqual({ decision: "not_a_change" });
+  await expect(section).toContainText("4 of 22 items the model found could not be checked");
+});

@@ -113,6 +113,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_publication_db.py' -v
           python -m unittest discover -s tests -p 'test_authority_db.py' -v
           python -m unittest discover -s tests -p 'test_metadata_versions.py' -v
+          python -m unittest discover -s tests -p 'test_parse_lease.py' -v
+          python -m unittest discover -s tests -p 'test_extraction_drops.py' -v
           python -m unittest discover -s tests -p 'test_knowledge_scan.py' -v
           python -m unittest discover -s tests -p 'test_capabilities_db.py' -v
           python -m unittest discover -s tests -p 'test_review_policy.py' -v
@@ -143,6 +145,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_source_audience.py' -v
           python -m unittest discover -s tests -p 'test_inbound_email.py' -v
           python -m unittest discover -s tests -p 'test_ocr.py' -v
+          python -m unittest discover -s tests -p 'test_group_access.py' -v
+          python -m unittest discover -s tests -p 'test_google_workspace.py' -v
+          python -m unittest discover -s tests -p 'test_administration.py' -v
   evaluation:
     runs-on: ubuntu-latest
     services:

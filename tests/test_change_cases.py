@@ -190,6 +190,7 @@ class ChangeCaseDatabaseTests(unittest.TestCase):
         mail = next(m for m in change['mentions'] if m['source_id'] == 'mail')
         self.assertEqual(mail['effective_reference'], datetime(2026, 12, 4, 11, 45, tzinfo=timezone.utc))  # the email's Date header
         self.assertEqual(mail['effective_date_hint'], date(2026, 12, 7))
+        self.assertIsNone(mail['source_title'])  # no upload title or connection name: nothing is invented
         contoso = next(e for e in entries if 'Contoso' in e['statement'])
         self.assertEqual((contoso['mentions'], contoso['contradictions']), ([], 0))
 
