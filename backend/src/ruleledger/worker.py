@@ -78,6 +78,11 @@ def postgres_factory(database_url,organization_id):
             role=conn.execute('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone()
             if role is None or any(role):
                 raise RuntimeError('Privileged worker database role rejected')
+            # A table owner is not a superuser but skips RLS on tables that do not force it; refuse that too.
+            if conn.execute('''SELECT EXISTS (SELECT 1 FROM pg_class c WHERE c.relkind='r' AND c.relrowsecurity
+                    AND c.relnamespace=to_regnamespace(current_schema()) AND has_table_privilege(c.oid,'SELECT')
+                    AND NOT row_security_active(c.oid))''').fetchone()[0]:
+                raise RuntimeError('Worker database role bypasses row security')
             conn.execute("SELECT set_config('ruleledger.organization_id',%s,false)",(organization_id,))
             conn.execute("SELECT set_config('statement_timeout','10000',false)")
             yield conn

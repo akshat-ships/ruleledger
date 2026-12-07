@@ -1,4 +1,8 @@
-# Frontend
+# Frontend (superseded)
+
+> **Superseded by [`web/`](../web/).** This dependency-free prototype is kept only because its contract tests
+> (`service.test.mjs`) check the API shapes it used. It is not the product interface, is not deployed, and gets no
+> new features.
 
 First dependency-free product interface, with synthetic demo and optional same-origin API mode. From the repository root run `python3 -m http.server 8765 --bind 127.0.0.1 --directory frontend`, then open `http://127.0.0.1:8765`. The synthetic demo contains fictional policy fixtures and in-memory review simulations, not real model results. It does not publish actual rules or persist customer data. Reload resets the demo. The temporal fixture represents selected dates, not full production bitemporal behavior.
 

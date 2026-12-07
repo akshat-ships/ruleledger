@@ -123,3 +123,40 @@ class ParseLeaseTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(DB, 'RULELEDGER_TEST_DATABASE_URL not set')
+class WorkerRoleTests(unittest.TestCase):
+    """The worker refuses a role that skips row security, such as the table owner (RLS is not forced)."""
+
+    def test_table_owner_is_refused_and_a_granted_role_is_accepted(self):
+        import psycopg
+        from psycopg import sql
+        from psycopg.conninfo import conninfo_to_dict, make_conninfo
+        from ruleledger.worker import postgres_factory
+        admin = psycopg.connect(DB, autocommit=True)
+        self.addCleanup(admin.close)
+        suffix = uuid4().hex[:10]
+        owner, reader, schema, password = f'rl_owner_{suffix}', f'rl_worker_{suffix}', f'ruleledger_test_{suffix}', uuid4().hex
+        for role in (owner, reader):
+            admin.execute(sql.SQL('CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD {}').format(sql.Identifier(role), sql.Literal(password)))
+        self.addCleanup(admin.execute, sql.SQL('DROP ROLE {}, {}').format(sql.Identifier(owner), sql.Identifier(reader)))
+        admin.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
+        self.addCleanup(admin.execute, sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
+        admin.execute(sql.SQL('SET search_path TO {}, public').format(sql.Identifier(schema)))
+        for migration in sorted((Path(__file__).resolve().parents[1] / 'backend/migrations').glob('*.sql')):
+            admin.execute(migration.read_text())
+        for (table,) in admin.execute("SELECT tablename FROM pg_tables WHERE schemaname=%s", (schema,)).fetchall():
+            admin.execute(sql.SQL('ALTER TABLE {}.{} OWNER TO {}').format(sql.Identifier(schema), sql.Identifier(table), sql.Identifier(owner)))
+        admin.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(schema), sql.Identifier(owner)))
+        admin.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(schema), sql.Identifier(reader)))
+        admin.execute(sql.SQL('GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}').format(sql.Identifier(schema), sql.Identifier(reader)))
+        base = conninfo_to_dict(DB)
+
+        def url(role):
+            return make_conninfo(**{**base, 'user': role, 'password': password, 'options': f'-csearch_path={schema}'})
+        with self.assertRaisesRegex(RuntimeError, 'bypasses row security'):
+            with postgres_factory(url(owner), 'a')():
+                pass
+        with postgres_factory(url(reader), 'a')() as conn:  # not the owner: row security applies, accepted
+            self.assertEqual(conn.execute('SELECT current_user').fetchone()[0], reader)
