@@ -92,7 +92,7 @@ function ChainEditor({ risk, title, current, people, reload }: {
     <Card className="space-y-3 p-4" aria-label={title}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-ink">{title}</p>
-        {current ? <span className="font-mono text-[11px] text-muted">{current.name} · since {fmtDate(current.created_at)} by {current.created_by}</span>
+        {current ? <span className="font-mono text-[12px] text-muted">{current.name} · since {fmtDate(current.created_at)} by {current.created_by}</span>
           : <Pill>No chain: the final reviewer decides alone</Pill>}
       </div>
       {current && !editing && (
@@ -128,7 +128,7 @@ function ChainEditor({ risk, title, current, people, reload }: {
         </div>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
-          <Button variant="rose-outline" icon={Stamp} onClick={() => setEditing(true)}>{current ? "Change this chain" : "Set up a chain"}</Button>
+          <Button variant="accent-outline" icon={Stamp} onClick={() => setEditing(true)}>{current ? "Change this chain" : "Set up a chain"}</Button>
           {current && (
             <>
               <div className="min-w-[220px] flex-1"><TextInput label="Why remove it" value={why} onChange={setWhy} /></div>

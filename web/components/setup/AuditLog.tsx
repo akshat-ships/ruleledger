@@ -73,11 +73,11 @@ export function AuditLog() {
             <tbody>
               {entries.map((e, n) => (
                 <tr key={n} className="border-b border-hairline last:border-0">
-                  <td className="whitespace-nowrap px-4 py-2 font-mono text-[11px] text-muted">{fmtDateTime(e.recorded_at)}</td>
+                  <td className="whitespace-nowrap px-4 py-2 font-mono text-[12px] text-muted">{fmtDateTime(e.recorded_at)}</td>
                   <td className="px-4 py-2 text-muted">{STREAM[e.stream]}</td>
                   <td className="px-4 py-2 text-ink">{e.action.replaceAll("_", " ")}</td>
                   <td className="px-4 py-2 text-ink">{e.actor}</td>
-                  <td className="px-4 py-2 font-mono text-[11px] text-muted">{e.subject_type} {e.subject_id.slice(0, 12)}</td>
+                  <td className="px-4 py-2 font-mono text-[12px] text-muted">{e.subject_type} {e.subject_id.slice(0, 12)}</td>
                 </tr>
               ))}
             </tbody>

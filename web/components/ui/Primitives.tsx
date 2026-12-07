@@ -7,13 +7,14 @@ import { cx } from "@/lib/format";
 
 /* ---------------------------------------------------------------- buttons */
 
-type ButtonVariant = "primary" | "outline" | "ghost" | "rose-outline";
+type ButtonVariant = "primary" | "outline" | "ghost" | "accent-outline" | "danger";
 
 const BUTTON: Record<ButtonVariant, string> = {
-  primary: "bg-rose text-surface hover:bg-rose-hover border border-rose hover:border-rose-hover",
+  primary: "border border-accent bg-accent text-accent-on hover:border-accent-hover hover:bg-accent-hover",
   outline: "border border-hairline bg-surface text-ink hover:border-muted",
-  ghost: "text-muted hover:bg-fill hover:text-ink",
-  "rose-outline": "border border-rose bg-surface text-rose hover:bg-rose-tint",
+  ghost: "border border-transparent text-muted hover:bg-fill hover:text-ink",
+  "accent-outline": "border border-accent-line bg-surface text-accent hover:border-accent hover:bg-accent-tint",
+  danger: "border border-correction-line bg-surface text-correction hover:border-correction hover:bg-correction-tint",
 };
 
 export function Button({
@@ -34,7 +35,7 @@ export function Button({
       type="button"
       disabled={disabled || busy}
       className={cx(
-        "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3.5 text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         BUTTON[variant],
         className,
       )}
@@ -52,7 +53,7 @@ export function Button({
 
 /* ---------------------------------------------------------------- pills and cards */
 
-/** Neutral status pill (DESIGN.md §2): fill background, muted text, optional icon or rose dot. */
+/** Status tag (DESIGN.md): quiet by default; "struck" for retired or superseded, "pending" for waiting, "current" for in force. */
 export function Pill({
   children,
   icon: Icon,
@@ -63,20 +64,23 @@ export function Pill({
   children: React.ReactNode;
   icon?: LucideIcon;
   dot?: boolean;
-  tone?: "neutral" | "outline" | "ink";
+  tone?: "neutral" | "outline" | "ink" | "current" | "struck" | "pending";
   className?: string;
 }) {
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-[12px] font-medium",
         tone === "neutral" && "bg-fill text-muted",
         tone === "outline" && "border border-hairline bg-surface text-muted",
         tone === "ink" && "bg-fill text-ink",
+        tone === "current" && "bg-accent-tint text-accent",
+        tone === "struck" && "bg-correction-tint text-correction",
+        tone === "pending" && "bg-pending-tint text-pending",
         className,
       )}
     >
-      {dot && <span className="h-1.5 w-1.5 rounded-full bg-rose" aria-hidden />}
+      {dot && <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />}
       {Icon && <Icon className="h-3.5 w-3.5" aria-hidden />}
       {children}
     </span>
@@ -90,7 +94,7 @@ export function Card({
   ...rest
 }: React.HTMLAttributes<HTMLElement> & { as?: "section" | "div" | "li" | "article" }) {
   return (
-    <Tag className={cx("rounded-2xl border border-hairline bg-surface shadow-card", className)} {...rest}>
+    <Tag className={cx("rounded-lg border border-hairline bg-surface", className)} {...rest}>
       {children}
     </Tag>
   );
@@ -113,10 +117,10 @@ export function PageHeader({
     <header className="mb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="eyebrow">{eyebrow}</p>
-        {meta && <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">{meta}</div>}
+        {meta && <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-muted">{meta}</div>}
       </div>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-ink md:text-[30px] md:leading-[1.15]">
+        <h1 className="font-serif text-[28px] font-semibold leading-[1.15] text-ink md:text-[34px]">
           {title}
         </h1>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -131,18 +135,18 @@ export function SectionLabel({ children, icon: Icon, count }: { children: React.
     <div className="mb-3 flex items-center gap-2">
       {Icon && <Icon className="h-4 w-4 text-muted" aria-hidden />}
       <h2 className="eyebrow">{children}</h2>
-      {count !== undefined && <span className="font-mono text-[11px] text-muted">{count}</span>}
+      {count !== undefined && <span className="font-mono text-[12px] text-muted">{count}</span>}
     </div>
   );
 }
 
 export function Empty({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-dashed border-hairline px-6 py-12 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-fill text-muted">
+    <div className="flex flex-col items-center rounded-lg border border-dashed border-hairline bg-surface px-6 py-12 text-center">
+      <span className="flex h-10 w-10 items-center justify-center rounded-md border border-hairline bg-surface text-muted">
         <Icon className="h-5 w-5" aria-hidden />
       </span>
-      <p className="mt-3 font-display text-base font-semibold text-ink">{title}</p>
+      <p className="mt-3 font-serif text-lg font-semibold text-ink">{title}</p>
       {children && <div className="mt-1 max-w-sm text-sm leading-relaxed text-muted">{children}</div>}
     </div>
   );
@@ -152,7 +156,7 @@ export function SkeletonRows({ rows = 4, height = "h-16" }: { rows?: number; hei
   return (
     <ul aria-hidden className="space-y-2.5">
       {Array.from({ length: rows }, (_, i) => (
-        <li key={i} className={cx(height, "animate-pulse rounded-2xl bg-fill")} />
+        <li key={i} className={cx(height, "animate-pulse rounded-lg bg-fill")} />
       ))}
     </ul>
   );
@@ -160,11 +164,11 @@ export function SkeletonRows({ rows = 4, height = "h-16" }: { rows?: number; hei
 
 export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-2xl border border-hairline bg-surface p-4 shadow-card">
-      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+    <div role="alert" className="flex items-start gap-3 rounded-lg border border-correction-line bg-correction-tint p-3.5">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-correction" aria-hidden />
       <p className="flex-1 text-sm text-ink">{message}</p>
       {onRetry && (
-        <button type="button" onClick={onRetry} className="text-sm font-medium text-rose hover:text-rose-hover">
+        <button type="button" onClick={onRetry} className="text-sm font-medium text-correction underline-offset-2 hover:underline">
           Try again
         </button>
       )}
@@ -175,10 +179,10 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
 /** A labelled number for rails and summaries. */
 export function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
   return (
-    <div className="rounded-2xl border border-hairline bg-surface p-3.5">
+    <div className="rounded-lg border border-hairline bg-surface p-4">
       <p className="eyebrow">{label}</p>
-      <p className="mt-1 font-display text-2xl font-bold leading-none text-ink">{value}</p>
-      {hint && <p className="mt-1.5 font-mono text-[11px] text-muted">{hint}</p>}
+      <p className="mt-1.5 font-serif text-[28px] font-semibold leading-none text-ink">{value}</p>
+      {hint && <p className="mt-1.5 font-mono text-[12px] text-muted">{hint}</p>}
     </div>
   );
 }
@@ -218,8 +222,8 @@ function ToastItem({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   }, [onDone]);
   const Icon = toast.kind === "ok" ? CheckCircle2 : AlertCircle;
   return (
-    <div className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-hairline bg-surface p-3.5 shadow-card">
-      <Icon className={cx("mt-0.5 h-4 w-4 shrink-0", toast.kind === "ok" ? "text-ink" : "text-rose")} aria-hidden />
+    <div className="pointer-events-auto flex items-start gap-2.5 rounded-lg border border-hairline bg-surface p-3.5 shadow-lg shadow-ink/10">
+      <Icon className={cx("mt-0.5 h-4 w-4 shrink-0", toast.kind === "ok" ? "text-accent" : "text-correction")} aria-hidden />
       <p className="flex-1 text-sm text-ink">{toast.text}</p>
       <button type="button" onClick={onDone} aria-label="Dismiss" className="text-muted hover:text-ink">
         <X className="h-4 w-4" aria-hidden />

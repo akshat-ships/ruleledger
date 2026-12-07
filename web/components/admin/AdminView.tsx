@@ -77,7 +77,7 @@ function People() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="w-full max-w-xs"><TextInput label="Find a person" value={filter} onChange={setFilter} /></div>
-        <p className="font-mono text-[11px] text-muted">{people.length} people · {suspended} suspended</p>
+        <p className="font-mono text-[12px] text-muted">{people.length} people · {suspended} suspended</p>
       </div>
       {shown.length === 0 ? (
         <Empty icon={Search} title="No one matches" />
@@ -213,8 +213,8 @@ function ChatAccounts({ person: p, onChanged }: { person: AdminPerson; onChanged
       {chat.length > 0 && (
         <ul className="space-y-1.5">
           {chat.map((a) => (
-            <li key={`${a.kind}:${a.scope}:${a.subject}`} className="flex items-center justify-between gap-2 rounded-xl bg-fill px-3 py-2 text-sm">
-              <span><span className="text-ink">{ACCOUNT[a.kind]}</span> <span className="font-mono text-[11px] text-muted">{a.subject}</span></span>
+            <li key={`${a.kind}:${a.scope}:${a.subject}`} className="flex items-center justify-between gap-2 rounded-md bg-fill px-3 py-2 text-sm">
+              <span><span className="text-ink">{ACCOUNT[a.kind]}</span> <span className="font-mono text-[12px] text-muted">{a.subject}</span></span>
               <Button variant="ghost" icon={Unlink} disabled={busy} aria-label={`Unlink ${ACCOUNT[a.kind]} ${a.subject}`}
                 onClick={() => send({ kind: a.kind, account: a.subject, slack_team: a.kind === "slack" ? a.scope : null, active: false }, "Account unlinked")}>
                 Unlink
@@ -372,7 +372,7 @@ function Retention() {
         </div>
         {error && <ErrorNote message={error} />}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="font-mono text-[11px] text-muted">
+          <p className="font-mono text-[12px] text-muted">
             {policy ? `Set by ${policy.set_by} · ${fmtDateTime(policy.set_at)}` : "Not set: nothing is removed automatically"}
           </p>
           <Button variant="primary" icon={Archive} busy={busy} disabled={numbers.some((n) => n === null)} onClick={save}>Save</Button>
@@ -431,7 +431,7 @@ function Health() {
           {failing.length ? `Needs a look: ${failing.map((h) => h.label.toLowerCase()).join(", ")}.` : "Nothing is failing."}
         </p>
         <div className="flex items-center gap-3">
-          <span className="font-mono text-[11px] text-muted">Checked {fmtDateTime(at)}</span>
+          <span className="font-mono text-[12px] text-muted">Checked {fmtDateTime(at)}</span>
           <Button variant="outline" icon={Activity} onClick={load}>Refresh</Button>
         </div>
       </div>

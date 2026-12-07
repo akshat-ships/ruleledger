@@ -32,7 +32,7 @@ function Row({ approver, reload }: { approver: ClientApprover; reload: () => voi
     <Card as="li" className="space-y-3 p-4">
       <div>
         <p className="text-sm font-semibold text-ink">{approver.display_name} · {approver.company}</p>
-        <p className="mt-1 font-mono text-[11px] text-muted">{approver.email}</p>
+        <p className="mt-1 font-mono text-[12px] text-muted">{approver.email}</p>
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[220px] flex-1"><TextInput label={`Why remove ${approver.display_name}`} value={why} onChange={setWhy} /></div>

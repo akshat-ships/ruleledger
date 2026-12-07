@@ -44,8 +44,8 @@ export function RetireRule({ versionId, statement }: { versionId: string; statem
     }
   };
   return (
-    <div role="group" aria-label="Retire a rule" className="space-y-3 rounded-2xl border border-hairline bg-surface p-3">
-      <p className="line-clamp-2 text-[13px] text-ink">{statement}</p>
+    <div role="group" aria-label="Retire a rule" className="space-y-3 rounded-lg border border-hairline bg-surface p-3">
+      <p className="line-clamp-2 font-serif text-[15px] text-ink">{statement}</p>
       <TextInput label="No longer applies from" type="date" value={on} onChange={setOn} required />
       <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
         options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />

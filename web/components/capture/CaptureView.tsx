@@ -30,9 +30,9 @@ function MyQuestions() {
         {items?.length === 0 && <p className="text-sm text-muted">When the rules don&apos;t cover a question, you can send it to an expert from Ask.</p>}
         <ul className="space-y-2">
           {items?.map((q) => (
-            <li key={q.job_id} className="rounded-2xl border border-hairline bg-surface p-3">
+            <li key={q.job_id} className="rounded-lg border border-hairline bg-surface p-3">
               <p className="text-sm text-ink">{q.question}</p>
-              <p className="mt-1 font-mono text-[11px] text-muted">to {q.expert_id} · {fmtDate(q.escalated_at)}</p>
+              <p className="mt-1 font-mono text-[12px] text-muted">to {q.expert_id} · {fmtDate(q.escalated_at)}</p>
               <p className="mt-1 text-xs text-ink">{q.review_status === "dismissed" ? "Closed by the expert" : REPLY_LABEL[q.reply] ?? q.reply}</p>
             </li>
           ))}

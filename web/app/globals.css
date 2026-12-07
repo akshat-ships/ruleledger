@@ -3,20 +3,27 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --font-hanken: "Hanken Grotesk";
-    --font-inter: "Inter";
-    --font-jetbrains: "JetBrains Mono";
-  }
   html {
     @apply bg-canvas text-ink antialiased;
-    color-scheme: light;
+    font-feature-settings: "kern";
   }
   body {
-    @apply min-h-screen bg-canvas font-sans text-ink;
+    @apply min-h-screen bg-canvas font-sans text-[15px] leading-6 text-ink;
   }
   :focus-visible {
-    @apply outline outline-2 outline-offset-2 outline-rose;
+    @apply outline outline-2 outline-offset-2 outline-accent;
+  }
+  ::selection {
+    @apply bg-accent-tint text-ink;
+  }
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
@@ -27,7 +34,13 @@
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+  /* A short label above a heading: quiet, sentence case. */
   .eyebrow {
-    @apply font-display text-xs font-semibold uppercase tracking-eyebrow text-muted;
+    @apply font-sans text-[13px] font-medium text-muted;
+  }
+  /* The ledger: ruled lines under rule text, one line per 28px. */
+  .ruled {
+    background-image: repeating-linear-gradient(to bottom, transparent 0 27px, rgb(var(--c-rule) / 1) 27px 28px);
+    background-origin: content-box;
   }
 }

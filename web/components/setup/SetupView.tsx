@@ -72,10 +72,10 @@ function TopicRow({ topic, people, reload }: { topic: SetupTopic; people: Setup[
           </li>
         )}
         {topic.owners.map((o) => (
-          <li key={o.principal_id + scopeText(o.applicability)} className="flex items-center gap-1 rounded-full bg-fill py-1 pl-3 pr-1 text-xs text-ink">
+          <li key={o.principal_id + scopeText(o.applicability)} className="flex items-center gap-1 rounded bg-fill py-1 pl-2.5 pr-1 text-xs text-ink">
             {o.principal_id} · {scopeText(o.applicability)}
             <button type="button" aria-label={`Remove ${o.principal_id} as owner (${scopeText(o.applicability)})`} disabled={busy}
-              className="rounded-full p-1 text-muted hover:bg-surface hover:text-ink"
+              className="rounded p-1 text-muted hover:bg-surface hover:text-ink"
               onClick={() => save(() => owner({ principal_id: o.principal_id, applicability: o.applicability, active: false }), "Owner removed")}>
               <X className="h-3 w-3" aria-hidden />
             </button>
