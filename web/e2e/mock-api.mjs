@@ -472,6 +472,24 @@ createServer(async (req, res) => {
   if (p === `${W}/governance/proposals/prop-1/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-pay", label: "run days", score: 0.5 }] });
   if (p === `${W}/governance/catalog`) return send(res, 201, { claim_id: "claim-new" });
   if (p === `${W}/governance/proposals/prop-1/candidate`) return send(res, 201, { candidate_id: "cand-9" });
+  if (p === `${W}/governance/extraction-drops` && req.method === "GET") return send(res, 200, {
+    drops: [
+      { drop_id: "drop-1", source_id: "teams:northwind", source_title: "Northwind channel", revision_id: "r7", locator: "message:52@2026-12-05T09:00:00Z",
+        kind: "proposed_change", statement: "Northwind credit notes now need the controller's sign-off.", reason: "evidence",
+        reason_text: "its quote is not in the passage", created_at: "2026-12-05T09:05:00Z", warnings: [],
+        passage: "fyi from monday onwards CN for northwind to be signed off by controller only, not team lead" },
+      { drop_id: "drop-2", source_id: "manual:sop", source_title: "AP SOP v4", revision_id: "r1", locator: null, kind: null,
+        statement: "Freight above Rs 10,000 is booked to cost centre 4100.", reason: "evidence", reason_text: "its quote is not in the passage",
+        created_at: "2026-12-04T11:00:00Z", warnings: [], passage: null },
+    ].filter((d) => !decided.has(d.drop_id)),
+    measures: { days: 90, items_proposed: 18, items_dropped: 4, surfaced: 4, judged_real: 1, judged_not_a_change: 1 },
+  });
+  const dropDecision = p.match(/\/governance\/extraction-drops\/([^/]+)\/decision$/);
+  if (dropDecision && req.method === "POST") {
+    decided.add(dropDecision[1]);
+    const real = calls[calls.length - 1]?.body?.decision === "real_change";
+    return send(res, 200, { status: real ? "real_change" : "not_a_change", proposal_id: real && dropDecision[1] === "drop-1" ? "prop-9" : null });
+  }
   if (p === `${W}/governance/submissions` && req.method === "GET") return send(res, 200, { submissions: [{ submission_id: "sub-1", kind: "expert_reply", job_id: "j",
     author_id: "priya", title: "Expert reply: Does the 2% apply to Contoso?", messages: ["Does the 2% apply to Contoso?", "Yes, there is no client exception."],
     submitted_at: "2026-12-01T10:00:00+00:00" }] });

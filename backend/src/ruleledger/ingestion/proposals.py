@@ -113,7 +113,22 @@ def extract_revision(connection, *, organization_id,workspace_id,source_id,revis
                 proposal.effective_phrase,when.basis,when.note,reference,warnings))
             change_cases.attach(cur,scope,proposal_id,subject=proposal.parameter,scope_hint=dict(proposal.scope),
                                 value=proposal.typed_value,sent_at=reference)
+        _keep_drops(cur,scope,run_id,source_id,revision_id,extracted.drops)
         return run_id
+
+
+def _keep_drops(cur,scope,run_id,source_id,revision_id,drops):
+    """Unchecked items go to the owner (ADR-105); one open entry per passage and reading, nothing without either."""
+    for drop in drops:
+        if drop.locator is None and drop.statement is None:
+            continue  # nothing an owner could look at; it stays a count on the run
+        cur.execute("""SELECT 1 FROM extraction_drops WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s
+            AND locator IS NOT DISTINCT FROM %s AND statement IS NOT DISTINCT FROM %s AND decision IS NULL""",
+            (*scope,source_id,revision_id,drop.locator,drop.statement))
+        if cur.fetchone():
+            continue
+        cur.execute("""INSERT INTO extraction_drops (organization_id,workspace_id,id,run_id,source_id,revision_id,locator,kind,statement,reason)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(*scope,str(uuid4()),run_id,source_id,revision_id,drop.locator,drop.kind,drop.statement,drop.reason))
 
 
 def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owner_id,claim_id,

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Approvals, ChainProgress } from "@/components/review/Approvals";
+import { Unchecked } from "@/components/review/Unchecked";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
@@ -505,6 +506,12 @@ function Proposals() {
   );
 }
 
+/** Proposals, then the items the model could not check; a real change reloads the proposals above. */
+function ProposalsAndUnchecked() {
+  const [round, setRound] = useState(0);
+  return <><Proposals key={round} /><Unchecked onProposed={() => setRound((n) => n + 1)} /></>;
+}
+
 const FINDING: Record<Finding["kind"], string> = {
   outdated_source: "Its source was replaced",
   value_disagreement: "Two rules disagree",
@@ -738,7 +745,7 @@ export function ReviewView() {
         ]} />
         {tab === "assigned" && <Assigned />}
         {tab === "approvals" && <Approvals />}
-        {tab === "proposals" && owner && <Proposals />}
+        {tab === "proposals" && owner && <ProposalsAndUnchecked />}
         {tab === "health" && owner && <Health />}
         {tab === "submissions" && owner && <Submissions />}
         {tab === "queue" && owner && <Queue />}

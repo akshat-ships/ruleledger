@@ -9,11 +9,11 @@ request 422, anything else 503.
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from psycopg import IntegrityError
 
-from ruleledger.persistence import capture, changes, delivery, document_edits, entities, review_operations, review_policy, schema_suggestions, triage, workspace_setup
+from ruleledger.persistence import capture, changes, delivery, document_edits, entities, extraction_drops, review_operations, review_policy, schema_suggestions, triage, workspace_setup
 from ruleledger.persistence.publication import PublicationRejected
 
 Id = Annotated[str, Field(min_length=1, max_length=512)]
@@ -59,6 +59,12 @@ class Relabel(Body):
     unit: Id
     label: Literal['decision', 'proposal', 'practice', 'discussion', 'question', 'noise', 'spoof']
     rationale: Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class DropDecision(Body):
+    decision: Literal['not_a_change', 'real_change']
+    statement: Reason | None = None
+    kind: Literal['rule', 'procedure', 'definition', 'practice', 'proposed_change'] | None = None
 
 
 class EditDecision(Body):
@@ -215,6 +221,16 @@ def knowledge_router(settings, verified_identity, connection_factory, *, quarant
     @router.get('/governance/questions-asked')
     def questions_asked(workspace_id: str, limit: Annotated[int, Query(ge=1, le=500)] = 100, identity=Depends(verified_identity)):
         return {'questions': invoke(triage.open_questions, workspace_id, identity, limit=limit)}
+
+    @router.get('/governance/extraction-drops')
+    def extraction_drops_list(workspace_id: str, limit: Annotated[int, Query(ge=1, le=200)] = 100, identity=Depends(verified_identity)):
+        return invoke(extraction_drops.list_drops, workspace_id, identity, limit=limit)
+
+    @router.post('/governance/extraction-drops/{drop_id}/decision')
+    def extraction_drop_decision(workspace_id: str, drop_id: Annotated[str, Path(min_length=1, max_length=64)], body: DropDecision,
+                                 identity=Depends(verified_identity)):
+        proposal = invoke(extraction_drops.decide_drop, workspace_id, identity, drop_id=drop_id, **body.model_dump())
+        return {'status': body.decision, 'proposal_id': proposal}
 
     @router.get('/governance/edit-drafts')
     def edit_drafts(workspace_id: str, status: Literal['pending', 'applied', 'dismissed'] = 'pending', identity=Depends(verified_identity)):
