@@ -1,6 +1,6 @@
 "use client";
 
-import { Lightbulb, Shield, X } from "lucide-react";
+import { Lightbulb, Shield, Tags, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApprovalChains } from "@/components/setup/ApprovalChains";
@@ -251,7 +251,11 @@ function Entities() {
       </Card>
       {loadError && <ErrorNote message={loadError} onRetry={load} />}
       {!list && !loadError && <SkeletonRows rows={3} height="h-16" />}
-      {list?.length === 0 && <p className="text-sm text-muted">None yet.</p>}
+      {list?.length === 0 && (
+        <Empty icon={Tags} title={`No ${(KINDS.find((k) => k.value === kind)?.label ?? "names").toLowerCase()} yet`}>
+          Add one above with the other ways people write it, so questions and documents that use those names are matched.
+        </Empty>
+      )}
       <ul className="space-y-2">{list?.map((e) => <EntityRow key={e.id} entity={e} others={list.filter((o) => o.id !== e.id)} reload={load} />)}</ul>
     </div>
   );

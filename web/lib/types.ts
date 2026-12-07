@@ -134,6 +134,7 @@ export interface Proposal {
   kind: string;
   statement: string;
   source_id: string;
+  source_title?: string | null;
   revision_id: string;
   locator: string;
   quote: string;
@@ -158,6 +159,7 @@ export interface Mention {
   proposal_id: string;
   statement: string;
   source_id: string;
+  source_title?: string | null;
   revision_id: string;
   locator: string;
   quote: string;
@@ -275,6 +277,7 @@ export interface UploadPreview {
 export interface EditDraft {
   change_id: string;
   source_id: string;
+  source_title?: string | null;
   revision_id: string;
   locator: string;
   original_text: string;

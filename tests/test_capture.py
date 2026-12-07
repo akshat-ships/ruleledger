@@ -148,6 +148,7 @@ class CaptureDatabaseTests(ChangeFixture, unittest.TestCase):
         draft = drafts[0]
         self.assertEqual((draft['change_id'], draft['source_id'], draft['problems']), (change, 'manual:sop', []))
         self.assertIn(('insert', '2%'), [tuple(d) for d in draft['diff']])
+        self.assertIn('source_title', draft)
         with self.assertRaises(PublicationRejected):
             list_edit_drafts(self.db, **self.scope, identity=self.who['priya'])
         key = dict(change_id=change, source_id='manual:sop', revision_id='v1', locator=sop_line)
