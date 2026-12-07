@@ -238,3 +238,17 @@ def email_sent_at(header_content: str) -> datetime | None:
         return _aware(parsedate_to_datetime(header_content.split(':', 1)[1].strip()))
     except (TypeError, ValueError, IndexError):
         return None
+
+
+def day_label(value) -> str:
+    """A day as people write it in messages and cards: '1 May 2026'. Accepts a date, a datetime or an ISO string."""
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, str):
+        try:
+            value = date.fromisoformat(value[:10])
+        except ValueError:
+            return value[:10]
+    if not isinstance(value, date):
+        return ''
+    return f'{value.day} {value.strftime("%b %Y")}'

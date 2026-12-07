@@ -82,9 +82,9 @@ test("documents still stating an old rule show the suggested wording", async ({ 
 test("an owner decides who can read an uploaded document; connected sources show their own access", async ({ page }) => {
   await page.request.get("http://127.0.0.1:4010/__reset");
   await page.goto("/sources");
-  const sop = page.getByLabel("Document manual:ap-sop-scan");
+  const sop = page.getByLabel("Document AP SOP v4 (scanned)");
   await expect(sop).toContainText("Readable by: owners only (not decided yet). Processors get no answers from it until you decide.");
-  await expect(page.getByLabel("Document teams:ap-channel")).toContainText("members of the connected channel");
+  await expect(page.getByLabel("Document AP floor")).toContainText("members of the connected channel");
   await sop.getByRole("button", { name: "Change" }).click();
   const form = sop.getByRole("group", { name: "Who can read it" });
   await form.getByLabel("Who can read it").selectOption("workspace");

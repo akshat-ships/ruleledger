@@ -133,7 +133,7 @@ const answered = (question) => ({
       citations: [citation(1, "Price tolerance is 2% of line value.", "§5.2 Price tolerance", "AP-SOP"),
                   citation(2, "Northwind cap is Rs 800 per line.", "§2 Client terms", "Northwind-memo")],
       older_sources: [{ version_id: "v0", statement: "Price tolerance is 1% of line value.", citation: "§5.2 Price tolerance", title: "AP-SOP-v3",
-        valid_from: "2025-01-01", valid_to: "2026-05-01T00:00:00+00:00", superseded_by: "v1", label: "No longer applies from 2026-05-01; replaced by [1]" }],
+        valid_from: "2025-01-01", valid_to: "2026-05-01T00:00:00+00:00", superseded_by: "v1", label: "No longer applies from 1 May 2026; replaced by [1]" }],
       calculation: question.includes("check") ? { family: "price", decision: "Within tolerance", passed: true, exception_code: null, next_owner: null,
         working: [{ label: "Excess on line", value: "₹400" }, { label: "Limit (lower of the two)", value: "₹500" }], result: {}, notes: [], calculation_id: "c1" } : null,
       route: null,
@@ -264,9 +264,9 @@ createServer(async (req, res) => {
   }
   // Sources
   if (p === `${W}/governance/source-revisions`) return send(res, 200, { next_offset: null, revisions: [
-    { source_id: "teams:ap-channel", revision_id: "r1", received_at: "2026-11-20T10:00:00+00:00", parse_status: "parsed", parse_attempts: 1, error_code: null,
+    { source_id: "teams:ap-channel", title: "AP floor", kind: "Teams channel", revision_id: "r1", received_at: "2026-11-20T10:00:00+00:00", parse_status: "parsed", parse_attempts: 1, error_code: null,
       extraction_status: "ready", audience: "connection" },
-    { source_id: "manual:ap-sop-scan", revision_id: "r2", received_at: "2026-11-19T10:00:00+00:00", parse_status: "failed", parse_attempts: 3,
+    { source_id: "manual:ap-sop-scan", title: "AP SOP v4 (scanned)", kind: "Upload", revision_id: "r2", received_at: "2026-11-19T10:00:00+00:00", parse_status: "failed", parse_attempts: 3,
       error_code: "parse_review_required", extraction_status: "awaiting_parse", audience: state.sopAudience }] });
   const audience = /\/governance\/sources\/([^/]+)\/audience$/.exec(p);
   if (audience && req.method === "PUT") {

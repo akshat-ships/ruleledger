@@ -98,7 +98,7 @@ test("an expired session sends you to sign in and back; the account menu signs o
   await page.goto("/changes");
   if ((page.viewportSize()?.width ?? 0) >= 768) {
     await page.getByRole("button", { name: /^Account: owner/ }).click();
-    await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Account" }).getByRole("button", { name: "Sign out" })).toBeVisible();
   } else {
     await page.getByRole("button", { name: "Open menu" }).click();
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
@@ -106,7 +106,8 @@ test("an expired session sends you to sign in and back; the account menu signs o
   await page.request.get("http://127.0.0.1:4010/__role?role=expired");
   try {
     await page.goto("/changes").catch(() => undefined);  // the sign-in redirect can abort the first load
-    await page.waitForURL(/\/api\/auth\/signin\?callbackUrl=%2Fchanges/);
+    await page.waitForURL(/\/signin\?callbackUrl=%2Fchanges/);
+    await expect(page.getByRole("button", { name: "Sign in with Microsoft" })).toBeVisible();
   } finally {
     await page.request.get("http://127.0.0.1:4010/__role?role=owner");
   }
@@ -193,4 +194,21 @@ test("security headers and layout without horizontal scrolling", async ({ page }
   } else {
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   }
+});
+
+test("keyboard: skip link, account panel opens and Escape closes it", async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) < 768, "desktop sidebar");
+  await page.goto("/changes");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  const account = page.getByRole("button", { name: /^Account: owner/ });
+  await account.focus();
+  await page.keyboard.press("Enter");
+  await expect(account).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(account).toHaveAttribute("aria-expanded", "false");
+  await expect(account).toBeFocused();
+  await account.click();
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(account).toHaveAttribute("aria-expanded", "false");
 });

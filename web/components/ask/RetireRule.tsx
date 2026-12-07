@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Select, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, ErrorNote, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
+import { roleName } from "@/lib/format";
 
 interface Reviewer { reviewer_id: string; role: string }
 
@@ -48,7 +49,7 @@ export function RetireRule({ versionId, statement }: { versionId: string; statem
       <p className="line-clamp-2 font-serif text-[15px] text-ink">{statement}</p>
       <TextInput label="No longer applies from" type="date" value={on} onChange={setOn} required />
       <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
-        options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
+        options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
       <TextArea label="Why it ends (for the reviewer)" value={why} onChange={setWhy} rows={2} required />
       <p className="text-xs text-muted">Nothing changes until the reviewer (and any approval chain) agrees. Answers for earlier dates keep using the rule.</p>
       {error && <ErrorNote message={error} />}

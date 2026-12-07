@@ -15,7 +15,7 @@
     "full": "Ask Ruleledger about your team's approved rules in a private chat. Answers come only from approved rules you are allowed to see, with their sources and the date they apply from. If nothing approved covers a question, you can send it to an expert. You are notified when a rule you follow changes, and approvers can approve changes from the chat. Added to a team, it notices rule changes agreed in channels your organization has connected, so they reach review quickly; it never answers or repeats rules in a channel."
   },
   "icons": { "color": "color.png", "outline": "outline.png" },
-  "accentColor": "#E11D48",
+  "accentColor": "#1E5B4F",
   "bots": [
     {
       "botId": "{{APP_ID}}",

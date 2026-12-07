@@ -36,7 +36,8 @@ def _clip(text, limit=MAX_TEXT):
 
 
 def _date(value):
-    return str(value or '')[:10]
+    from ruleledger.domain.dates import day_label
+    return day_label(value) if value else ''
 
 
 def app_link(app_url: str, job_id: str) -> str:

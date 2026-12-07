@@ -276,7 +276,8 @@ def _owners(cur, scope):
 
 
 def _when(value):
-    return utc_instant(value).strftime('%d %b %Y %H:%M UTC')
+    moment = utc_instant(value)
+    return f"{moment.day} {moment.strftime('%b %Y, %H:%M')} UTC"
 
 
 def render_internal(kind, step, due, app_url):

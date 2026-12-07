@@ -7,7 +7,7 @@ import { useMe } from "@/components/shell/Me";
 import { Select, TextArea } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { cx, fmtDate, fmtDateTime } from "@/lib/format";
+import { cx, fmtDate, fmtDateTime, roleName } from "@/lib/format";
 import type { ApprovalItem, ApprovalPreview, ChainProgress as Progress, Reviewer } from "@/lib/types";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -71,9 +71,9 @@ export function ChainProgress({ chain, candidateId }: { chain: Progress; candida
             {chain.steps.filter((s) => s.position === position).map((s) => {
               const Icon = STEP_ICON[s.status];
               return (
-                <Card key={s.name} className={cx("p-3", s.status === "active" && "border-accent-line", s.status === "rejected" && "border-accent")}>
+                <Card key={s.name} className={cx("p-3", s.status === "active" && "border-accent-line", s.status === "rejected" && "border-correction-line")}>
                   <p className="flex items-center gap-2 text-sm font-medium text-ink">
-                    <Icon className={cx("h-4 w-4", s.status === "approved" ? "text-ink" : s.status === "waiting" ? "text-muted" : "text-accent")} aria-hidden />
+                    <Icon className={cx("h-4 w-4", s.status === "approved" ? "text-accent" : s.status === "waiting" ? "text-muted" : s.status === "rejected" ? "text-correction" : "text-pending")} aria-hidden />
                     {s.name}{s.external && <Pill>Client</Pill>}
                   </p>
                   <p className="mt-1 text-xs text-muted">
@@ -175,7 +175,7 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
           <div className="flex flex-wrap items-end gap-2 border-t border-hairline pt-3">
             <div className="min-w-[220px] flex-1">
               <Select label="Away? Hand this decision to" value={delegateTo} onChange={setDelegateTo} placeholder="Choose someone"
-                options={others.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
+                options={others.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
             </div>
             <Button variant="outline" icon={UserRound} busy={busy === "delegate"} disabled={!delegateTo || !rationale.trim() || !!busy}
               onClick={() => act("delegate")}>Hand it on</Button>
@@ -211,7 +211,7 @@ export function Approvals() {
             <button type="button" onClick={() => setSelected(a.candidate_id)} aria-current={selected === a.candidate_id ? "true" : undefined}
               className={cx("w-full rounded-md px-3 py-2 text-left text-sm", selected === a.candidate_id ? "bg-accent-tint text-accent" : "text-ink hover:bg-fill")}>
               <span className="block">Change {n + 1} · {a.step}</span>
-              <span className={cx("block text-xs", selected === a.candidate_id ? "text-surface/80" : a.overdue ? "text-accent" : "text-muted")}>
+              <span className={cx("block text-xs", a.overdue ? "text-pending" : selected === a.candidate_id ? "text-accent" : "text-muted")}>
                 {a.overdue ? <><Timer className="mr-1 inline h-3 w-3" aria-hidden />overdue</> : a.due_at ? `due ${fmtDateTime(a.due_at)}` : ""}
               </span>
             </button>

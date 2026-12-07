@@ -227,6 +227,8 @@ export interface Revision {
   extraction_status: string;
   /** Who may read it: connected sources follow the provider; uploads follow the owner's choice. */
   audience: "connection" | "undecided" | "owners" | "reviewers" | "workspace";
+  title?: string | null;  // the upload's title, the connection's name, or the forwarding address
+  kind?: string | null;   // Upload, Email, Teams channel, Slack channel, ...
 }
 
 export type TriageLabel = "decision" | "proposal" | "practice" | "discussion" | "question" | "noise" | "spoof";

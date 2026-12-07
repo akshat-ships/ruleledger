@@ -12,6 +12,8 @@ import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToas
 import { ApiError, api } from "@/lib/client";
 import type { Applicability, Entity, Setup, SetupTopic, Suggestion } from "@/lib/types";
 
+const ROLE_NAME = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
+
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 export function scopeText(a: Applicability | Record<string, string>): string {
@@ -94,7 +96,7 @@ function TopicRow({ topic, people, reload }: { topic: SetupTopic; people: Setup[
           </div>
           <div className="space-y-2">
             <Select label="Add an owner" value={person} onChange={setPerson} placeholder="Choose a person"
-              options={people.filter((p) => p.role !== "employee").map((p) => ({ value: p.principal_id, label: `${p.principal_id} · ${p.role}` }))} />
+              options={people.filter((p) => p.role !== "employee").map((p) => ({ value: p.principal_id, label: `${p.principal_id} · ${ROLE_NAME[p.role as keyof typeof ROLE_NAME] ?? p.role}` }))} />
             <Select label="For" value={scope} onChange={setScope}
               options={[{ value: "*", label: "The whole topic" }, { value: "general", label: "Only the general rule" }, { value: "client", label: "One client" }]} />
             {scope === "client" && <TextInput label="Client" value={client} onChange={setClient} required />}
@@ -150,7 +152,7 @@ function Person({ member, reload }: { member: Setup["members"][number]; reload: 
     <Card as="li" className="space-y-2 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-ink">{member.principal_id}</p>
-        <Pill>{member.role}</Pill>
+        <Pill>{ROLE_NAME[member.role as keyof typeof ROLE_NAME] ?? member.role}</Pill>
       </div>
       <p className="text-xs text-muted">{current ? `Email on file: ${current.address}` : "No email on file: rule changes reach them only in Ruleledger."}</p>
       <div className="flex flex-wrap items-end gap-2">

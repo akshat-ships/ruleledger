@@ -84,9 +84,9 @@ function signInAgain() {
   if (redirecting || typeof window === "undefined") return;
   redirecting = true;
   const back = window.location.pathname + window.location.search;
-  // A full page load is intended: the sign-in route is served by next-auth, not a client-side page.
+  // A full page load is intended, so no stale data from the expired session stays on screen.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.assign(`/api/auth/signin?callbackUrl=${encodeURIComponent(back)}`);
+  window.location.assign(`/signin?callbackUrl=${encodeURIComponent(back)}`);
 }
 
 /** Saves a file the API returns as a download (the proxy only allows this for quarantined originals). */

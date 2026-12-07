@@ -135,6 +135,15 @@ class AudienceDatabaseTests(unittest.TestCase):
         set_audience(self.db, **self.who('owner'), source_id=self.source, audience='workspace', reason='AP SOP for all processors')
         self.assertEqual(list_revisions(self.db, **self.who('owner'))['revisions'][0]['audience'], 'workspace')
 
+    def test_sources_carry_a_name_people_recognise(self):
+        from ruleledger.persistence.source_inventory import _kind, _title, list_revisions
+        row = list_revisions(self.db, **self.who('owner'))['revisions'][0]
+        self.assertEqual(row['kind'], 'Upload')
+        self.assertEqual(_title('manual:email-x', 'Forwarding address: Northwind'), 'Email sent to Northwind')
+        self.assertEqual(_title('manual:email-x-a1', 'Attachment, forwarding address: Northwind'), 'Attachment to an email sent to Northwind')
+        self.assertEqual((_kind('manual:email-x', None), _kind('connector:x', 'slack-channel')), ('Email', 'Slack channel'))
+        self.assertEqual((_title('connector:x', None), _kind('connector:x', 'synthetic')), ('An item from a connected source', 'Connected source'))
+
     def test_the_least_privilege_governance_role_can_set_an_audience(self):
         from psycopg import sql
         from ruleledger.api.governance_database import INSERT, TABLES, UPDATE, check_governance_role

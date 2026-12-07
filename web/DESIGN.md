@@ -38,3 +38,14 @@ paint from the person's choice (System, Light or Dark, in the account menu), sto
 
 Plain, active, specific: "Send for review", "No approved rule covers this yet." Errors say what happened and what to
 do. Buttons keep the same verb through the flow.
+
+## Screens without the app shell
+
+Sign-in (`/signin`) and client approval (`/approve`) show only the wordmark and one card: no sidebar, because the
+person has no session (or no account). Both say plainly what went wrong when something does.
+
+## Checking the whole interface
+
+`SWEEP=1 npx playwright test e2e/sweep.spec.ts` screenshots every page and tab in both themes at desktop and phone
+width into `/tmp/sweep` and runs axe (WCAG 2.1 AA); findings go to `findings-*.json`. `LIVE_URL=… npx playwright test
+e2e/live.spec.ts --project=desktop` does the same against a running API instead of the mock.
