@@ -9,6 +9,7 @@ version's evidence when the change fans out, again when a notification is delive
 revoked in between is suppressed, never sent), and whenever they list their notifications or the feed.
 """
 
+from datetime import timedelta
 import json
 from uuid import uuid4
 
@@ -135,6 +136,9 @@ def unsubscribe(connection, *, organization_id, workspace_id, identity, topic='*
         me = _member(cur, scope, identity)
         cur.execute('UPDATE change_subscriptions SET active=false WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s AND topic_id=%s',
                     (*scope, me, _topic_id(cur, scope, topic)))
+
+
+LANDING_DAYS = 14
 
 
 def _recall_targets(cur, scope, change):
@@ -288,6 +292,34 @@ def acknowledgement_report(connection, *, organization_id, workspace_id, identit
         people = [dict(principal_id=p, relied_on_it=recalled, notified_at=at, acknowledged_at=ack,
                        still_has_access=_active(cur, scope, p) and _readable(cur, organization_id, p, change['version_id']))
                   for p, recalled, at, ack in cur.fetchall()]
+        landing = _landing(cur, scope, change, [p['principal_id'] for p in people if p['relied_on_it']])
+        asked_again = landing.pop('asked_again')
+        for p in people:
+            p['asked_again_at'] = asked_again.get(p['principal_id'])
         return dict(change_id=change_id, risk=change['risk'], notified=len(people),
                     acknowledged=sum(p['acknowledged_at'] is not None for p in people),
-                    outstanding=[p['principal_id'] for p in people if p['acknowledged_at'] is None and p['still_has_access']], people=people)
+                    outstanding=[p['principal_id'] for p in people if p['acknowledged_at'] is None and p['still_has_access']], people=people,
+                    landing=landing)
+
+
+def _landing(cur, scope, change, relied):
+    """Did the change land? Questions answered from this rule in the days before and since it changed (a rise can mean
+    it was not understood), and, for each person whose answer relied on the earlier rule, when they next got one."""
+    published, claim = change['published_at'], change['claim_id']
+    cur.execute('''SELECT j.principal_id,j.created_at FROM answer_jobs j
+        WHERE j.organization_id=%s AND j.workspace_id=%s AND j.status='answered' AND j.created_at>=%s - make_interval(days => %s)
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(j.manifest) m WHERE m->>'claim_id'=%s
+               OR m->>'version_id' IN (SELECT id FROM claim_versions WHERE organization_id=j.organization_id AND workspace_id=j.workspace_id AND claim_id=%s))
+        ORDER BY j.created_at LIMIT 5000''', (*scope, published, LANDING_DAYS, claim, claim))
+    rows = cur.fetchall()
+    cur.execute('SELECT clock_timestamp()')
+    now = cur.fetchone()[0]
+    window = timedelta(days=LANDING_DAYS)
+    asked_again = {}
+    for principal, at in rows:
+        if at >= published and principal in relied:
+            asked_again.setdefault(principal, at)
+    return dict(days=LANDING_DAYS, questions_before=sum(at < published for _, at in rows),
+                questions_since=sum(published <= at < published + window for _, at in rows),
+                days_since=round(min(LANDING_DAYS, max(0.0, (now - published).total_seconds() / 86400)), 1),
+                relied=len(relied), asked_again_count=len(asked_again), asked_again=asked_again)

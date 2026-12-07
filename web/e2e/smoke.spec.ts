@@ -160,6 +160,9 @@ test("changes: acknowledge, owner view and settings", async ({ page }) => {
   await expect(high).toContainText("Acknowledged");
   await high.getByRole("button", { name: "Who has seen this" }).click();
   await expect(high).toContainText("1 of 4 have acknowledged this");
+  await expect(high).toContainText("2 had an answer that relied on the earlier rule; 1 has asked again since. Not yet: meena");
+  await expect(high.getByText(/Questions answered from this rule: 4 in the 14 days before, 9 in the 5 days since/)).toHaveClass(/text-pending/);
+  await expect(high).toContainText("More than before: the change may not be clear.");
   const settings = page.getByRole("complementary", { name: "Notification settings" });
   await expect(settings.getByRole("combobox").first()).toHaveValue("daily_digest");
   await expect(settings).toContainText("No e-mail address is on file for you yet");

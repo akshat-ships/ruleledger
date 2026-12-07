@@ -99,6 +99,9 @@ export interface AcknowledgementReport {
   notified: number;
   acknowledged: number;
   outstanding: string[];
+  people?: { principal_id: string; relied_on_it: boolean; asked_again_at?: string | null }[];
+  /** Did the change land: questions answered from this rule before and since, and who asked again after relying on the old rule. */
+  landing?: { days: number; questions_before: number; questions_since: number; days_since: number; relied: number; asked_again_count: number };
 }
 
 export type Action = "publish" | "replace" | "corroborate" | "reject" | "practice_tip" | "owner_decision" | "retire";

@@ -110,6 +110,32 @@ class ChangeDistributionTests(ChangeFixture, unittest.TestCase):
             acknowledgement_report(self.db, **self.scope, identity=self.who['ravi'], change_id=change)
         self.assertEqual(relied, self.db.execute("SELECT answer_job_id FROM notifications WHERE principal_id='owner'").fetchone()[0])
 
+    def test_the_owner_sees_whether_a_change_landed(self):
+        from ruleledger.persistence.changes import acknowledgement_report, fan_out, subscribe
+        first, first_version = self.publish('Price tolerance is 1% of line value.', 'r1', '2026-01-01')
+        fan_out(self.db, 'a')
+        subscribe(self.db, **self.scope, identity=self.who['ravi'])
+        for n in range(2):  # two questions answered from the old rule in the days before the change
+            self.answer('owner' if n == 0 else 'ravi', f'Tolerance? {n}', [{'claim_id': self.claim, 'digest': 'x'}])
+        self.db.execute("UPDATE answer_jobs SET created_at=now()-interval '3 days'")
+        change, version = self.publish('Price tolerance is 2% of line value.', 'r2', '2026-05-01', replaces=first_version)
+        self.assertEqual(fan_out(self.db, 'a'), 1)
+        report = acknowledgement_report(self.db, **self.scope, identity=self.who['owner'], change_id=change)
+        landing = report['landing']
+        self.assertEqual((landing['questions_before'], landing['questions_since'], landing['relied'], landing['asked_again_count']), (2, 0, 2, 0))
+        self.assertLessEqual(landing['days_since'], 0.1)
+        # Ravi asks again and gets the current rule; three more questions follow from others.
+        self.answer('ravi', 'Tolerance now?', [{'version_id': version, 'digest': 'y'}])
+        for n in range(3):
+            self.answer('meena', f'Tolerance again {n}', [{'claim_id': self.claim, 'digest': 'z'}])
+        self.answer('arjun', 'Unrelated', [{'claim_id': 'another-claim', 'digest': 'q'}])
+        report = acknowledgement_report(self.db, **self.scope, identity=self.who['owner'], change_id=change)
+        landing = report['landing']
+        self.assertEqual((landing['questions_before'], landing['questions_since'], landing['asked_again_count']), (2, 4, 1))
+        people = {p['principal_id']: p for p in report['people']}
+        self.assertIsNotNone(people['ravi']['asked_again_at'])
+        self.assertIsNone(people['owner']['asked_again_at'])  # relied on the old rule and has not asked since
+
     def test_failed_send_stays_pending_and_high_risk_is_reported(self):
         from ruleledger.persistence.changes import change_feed, deliver, fan_out, subscribe
         from ruleledger.persistence.review_policy import grant_topic_owner, set_topic_risk
