@@ -18,7 +18,7 @@ GROUP = f'ap-team@{DOMAIN}'
 ADMIN = f'it-admin@{DOMAIN}'
 DRIVE_ID = '0AbCdEfGhIjKlMnOp'
 F1, F2, F3 = 'file1AbCdEfGh', 'file2AbCdEfGh', 'file3AbCdEfGh'
-MSG = '18c2f0a1b2c3d4e5'
+MSG = '18c0000000000001'
 PRIYA, RAVI, MEENA = '100000000000000000001', '100000000000000000002', '100000000000000000003'
 MIME = b'From: rohan@northwind.example\r\nSubject: New tolerance\r\nAuthentication-Results: mx.google.com; dmarc=pass\r\n\r\nFrom 1 Jan the price tolerance is 3%.\r\n'
 
@@ -31,7 +31,13 @@ def key_info():
     return {'type': 'service_account', 'client_email': f'ruleledger@project.iam.gserviceaccount.com', 'private_key': pem, 'private_key_id': 'k1'}
 
 
-KEY = key_info()
+try:  # the offline suite runs without optional dependencies
+    import cryptography  # noqa: F401
+    import jwt  # noqa: F401
+    KEY = key_info()
+except ImportError:
+    KEY = None
+NEEDS = unittest.skipIf(KEY is None, 'cryptography and PyJWT not installed')
 
 
 class Google:
@@ -121,6 +127,7 @@ def gmail(google):
                           request=google)
 
 
+@NEEDS
 class GoogleUnitTests(unittest.TestCase):
     def test_collection_identifiers(self):
         self.assertEqual(gmail_collection(f'AP-Changes@{DOMAIN.upper()}', 'Label_7'), f'ap-changes!{DOMAIN}!!Label_7')
@@ -198,6 +205,7 @@ class GoogleUnitTests(unittest.TestCase):
             collection_for('google-drive', link=f'https://evil.example/drive/folders/{DRIVE_ID}')
 
 
+@NEEDS
 @unittest.skipUnless(os.environ.get('RULELEDGER_TEST_DATABASE_URL'), 'isolated PostgreSQL not configured')
 class GoogleActivationTests(unittest.TestCase):
     def setUp(self):
