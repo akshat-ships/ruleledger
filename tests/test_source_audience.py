@@ -139,6 +139,10 @@ class AudienceDatabaseTests(unittest.TestCase):
         from ruleledger.persistence.source_inventory import _kind, _title, list_revisions
         row = list_revisions(self.db, **self.who('owner'))['revisions'][0]
         self.assertEqual(row['kind'], 'Upload')
+        from ruleledger.persistence.source_inventory import source_names
+        with self.db.cursor() as cur:
+            names = source_names(cur, self.who('owner')['organization_id'], self.who('owner')['workspace_id'], [row['source_id'], None])
+        self.assertEqual(names, {row['source_id']: row['title']})
         self.assertEqual(_title('manual:email-x', 'Forwarding address: Northwind'), 'Email sent to Northwind')
         self.assertEqual(_title('manual:email-x-a1', 'Attachment, forwarding address: Northwind'), 'Attachment to an email sent to Northwind')
         self.assertEqual((_kind('manual:email-x', None), _kind('connector:x', 'slack-channel')), ('Email', 'Slack channel'))

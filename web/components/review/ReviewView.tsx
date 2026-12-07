@@ -10,7 +10,7 @@ import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
-import { cx, fmtDate, fmtDateTime, roleName } from "@/lib/format";
+import { cx, fmtDate, fmtDateTime, locatorLabel, roleName } from "@/lib/format";
 import type { Action, ApprovalAlert, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
 
 const KIND_LABEL: Record<string, string> = {
@@ -98,7 +98,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
           {preview.passages.map((p) => (
             <li key={`${p.source_id}/${p.locator}`}>
               <Card className="p-3">
-                <p className="font-mono text-[12px] text-muted">{[p.title ?? p.source_id, p.citation, p.locator].filter(Boolean).join(" · ")}</p>
+                <p className="font-mono text-[12px] text-muted">{[p.title ?? p.source_id, p.citation, locatorLabel(p.locator)].filter(Boolean).join(" · ")}</p>
                 <p className="mt-1 text-sm text-ink">{p.text ?? "The passage is no longer available."}</p>
                 <ScanNote confidence={p.ocr_confidence} />
               </Card>
@@ -387,7 +387,7 @@ function Mentions({ mentions, contradictions }: { mentions: Mention[]; contradic
         {ordered.map((m) => (
           <li key={m.proposal_id} className="text-xs">
             <span className={m.case_relation === "contradicts" ? "font-medium text-correction" : "text-muted"}>{RELATION_TEXT[m.case_relation]}</span>
-            <span className="text-muted"> · {m.source_id}{m.effective_reference ? ` · ${fmtDateTime(m.effective_reference)}` : ""}</span>
+            <span className="text-muted"> · {m.source_title ?? m.source_id}{m.effective_reference ? ` · ${fmtDateTime(m.effective_reference)}` : ""}</span>
             <p className="mt-0.5 border-l-2 border-hairline pl-2 text-muted">&ldquo;{m.quote}&rdquo;</p>
           </li>
         ))}
@@ -494,7 +494,7 @@ function Proposals() {
           )}
           <p className="mt-2 border-l-2 border-hairline pl-3 text-sm text-muted">&ldquo;{p.quote}&rdquo;</p>
           <ScanNote confidence={p.ocr_confidence} />
-          <p className="mt-2 font-mono text-[12px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
+          <p className="mt-2 font-mono text-[12px] text-muted">{p.source_title ?? p.source_id} · {locatorLabel(p.locator)}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
           {p.mentions && p.mentions.length > 0 && <Mentions mentions={p.mentions} contradictions={p.contradictions ?? 0} />}
           {open === p.proposal_id
             ? <StageForm proposal={p} reviewers={reviewers} onDone={() => { setOpen(null); load(); }} />

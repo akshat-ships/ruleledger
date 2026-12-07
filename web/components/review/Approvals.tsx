@@ -7,7 +7,7 @@ import { useMe } from "@/components/shell/Me";
 import { Select, TextArea } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { cx, fmtDate, fmtDateTime, roleName } from "@/lib/format";
+import { cx, fmtDate, fmtDateTime, locatorLabel, roleName } from "@/lib/format";
 import type { ApprovalItem, ApprovalPreview, ChainProgress as Progress, Reviewer } from "@/lib/types";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -156,7 +156,7 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
           {preview.passages.map((p) => (
             <li key={`${p.source_id}/${p.locator}`}>
               <Card className="p-3">
-                <p className="font-mono text-[12px] text-muted">{[p.title ?? p.source_id, p.citation, p.locator].filter(Boolean).join(" · ")}</p>
+                <p className="font-mono text-[12px] text-muted">{[p.title ?? p.source_id, p.citation, locatorLabel(p.locator)].filter(Boolean).join(" · ")}</p>
                 <p className="mt-1 text-sm text-ink">{p.text ?? "The passage is no longer available."}</p>
               </Card>
             </li>

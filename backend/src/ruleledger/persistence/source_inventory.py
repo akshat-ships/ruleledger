@@ -28,6 +28,27 @@ def _kind(source_id, provider):
     return 'Connected source' if source_id.startswith('connector:') else None
 
 
+def source_names(cur, organization_id, workspace_id, source_ids):
+    """source_id -> a name people recognise (or None), for sources already shown to the caller.
+
+    Same naming as the source list; callers must have checked evidence access first, since a
+    name alone can say what a document is about."""
+    ids = sorted({i for i in source_ids if i})
+    if not ids:
+        return {}
+    cur.execute('''SELECT w.source_id, COALESCE(u.title, q.label, a.reason)
+        FROM workspace_sources w
+        LEFT JOIN quarantined_uploads u ON u.organization_id=w.organization_id AND u.workspace_id=w.workspace_id
+            AND w.source_id='manual:'||u.id
+        LEFT JOIN connector_resources cr ON (cr.organization_id,cr.source_id)=(w.organization_id,w.source_id)
+        LEFT JOIN connector_activations ca ON (ca.organization_id,ca.connection_id)=(cr.organization_id,cr.connection_id)
+        LEFT JOIN connector_onboarding_requests q ON (q.organization_id,q.workspace_id,q.id)=(ca.organization_id,ca.workspace_id,ca.request_id)
+        LEFT JOIN source_audiences a ON (a.organization_id,a.workspace_id,a.source_id)=(w.organization_id,w.workspace_id,w.source_id)
+        WHERE w.organization_id=%s AND w.workspace_id=%s AND w.source_id = ANY(%s)''', (organization_id, workspace_id, ids))
+    found = dict(cur.fetchall())
+    return {i: _title(i, found.get(i)) for i in ids}
+
+
 def list_revisions(connection, *, organization_id, workspace_id, identity, limit=50, offset=0):
     if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
         raise ValueError('Invalid inventory page')

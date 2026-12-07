@@ -8,7 +8,7 @@ import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
 import { Button, Card, ErrorNote, Pill, SectionLabel } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
-import { cx, fmtDate, roleName } from "@/lib/format";
+import { cx, fmtDate, locatorLabel, roleName } from "@/lib/format";
 import type { AnswerCard, AnswerPoll, Citation, NotCoveredCard } from "@/lib/types";
 
 const POLL_MS = 1000;
@@ -169,7 +169,7 @@ function SourcesRail({ card, active, onSelect }: { card: AnswerCard | null; acti
                   <span className={cx("flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px]",
                     c.n === active ? "bg-accent text-accent-on" : "border border-hairline text-muted")}>{c.n}</span>
                 </div>
-                <p className="mt-0.5 font-mono text-[12px] text-muted">{[c.title !== sourceName(c) && c.title !== c.statement ? c.title : null, c.locator].filter(Boolean).join(" · ")}{c.sources > 1 ? ` · +${c.sources - 1} more` : ""}</p>
+                <p className="mt-0.5 font-mono text-[12px] text-muted">{[c.title !== sourceName(c) && c.title !== c.statement ? c.title : null, locatorLabel(c.locator)].filter(Boolean).join(" · ")}{c.sources > 1 ? ` · +${c.sources - 1} more` : ""}</p>
                 <p className="mt-2 line-clamp-3 font-serif text-[15px] leading-snug text-ink">{c.statement}</p>
                 {Object.keys(c.scope).length > 0 && (
                   <p className="mt-1 font-mono text-[12px] text-muted">{Object.entries(c.scope).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
