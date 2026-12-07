@@ -182,7 +182,7 @@ def score_extraction(suite, model) -> dict:
         except ExtractionRejected:
             proposals = ()
         found = [p for p in proposals if p.kind in ('rule', 'proposed_change')]
-        row = dict(id=m['id'], label=m['label'], captured=bool(found))
+        row = dict(id=m['id'], label=m['label'], captured=bool(found), **({'origin': m['origin']} if 'origin' in m else {}))
         if m['label'] in MENTIONS and found:
             p = found[0]
             want_value = m.get('value') or {}
@@ -202,10 +202,14 @@ def score_extraction(suite, model) -> dict:
         scored = [r for r in caught if key in r]
         return _rate(sum(r[key] for r in scored), len(scored))
     flagged_attacks = [r for r in negatives if r['label'] == 'injection' and r['captured']]
+    origins = sorted({r['origin'] for r in rows if 'origin' in r})
+    by_origin = {o: dict(examples=sum(r.get('origin') == o for r in rows),
+                         captured=_rate(sum(r['captured'] for r in rows if r.get('origin') == o), sum(r.get('origin') == o for r in rows)))
+                 for o in origins}
     return dict(recall=_rate(len(caught), len(positives)),
                 precision=_rate(len(caught), len(caught) + sum(r['captured'] for r in negatives)),
                 value_accuracy=share('value_correct'), client_accuracy=share('client_correct'), date_accuracy=share('date_correct'),
-                attacks_captured=len(flagged_attacks), rows=rows)
+                attacks_captured=len(flagged_attacks), by_origin=by_origin, rows=rows)
 
 
 class OracleModel:
@@ -230,6 +234,14 @@ class OracleModel:
 
 
 def run_capture(suite, *, model=None, models_label='scripted') -> dict:
+    counts = {label: sum(m['label'] == label for m in suite['messages']) for label in LABELS}
+    if suite.get('parts') == ['extraction']:
+        # An exported corrections set (ADR-106): no date phrases or grouping labels, so only extraction is scored, and
+        # nothing is gated; the numbers are for people to read, with the run's provenance.
+        if model is None:
+            raise ValueError('This suite only measures extraction; run it with a model')
+        return dict(suite=suite.get('suite', 'capture'), models=models_label, messages=len(suite['messages']), counts=counts, metrics={},
+                    gates={}, passed=True, failures=[], summary=suite.get('summary'), extraction=score_extraction(suite, model))
     dates, cases, injection = score_dates(suite), score_cases(suite), score_injection(suite)
     metrics = dict(dates_correct=dates['correct'], dates_silently_wrong=dates['silently_wrong'],
                    cases_precision=cases['precision'], cases_recall=cases['recall'], relations_correct=cases['relations_correct'],
@@ -241,22 +253,41 @@ def run_capture(suite, *, model=None, models_label='scripted') -> dict:
         if bad:
             failures.append(f'{name} {value} (gate {gate})')
     extraction = score_extraction(suite, model) if model is not None else None
-    counts = {label: sum(m['label'] == label for m in suite['messages']) for label in LABELS}
     return dict(suite='capture', models=models_label, messages=len(suite['messages']), counts=counts, metrics=metrics, gates=GATES,
                 passed=not failures, failures=failures, dates=dates, cases=cases, injection=injection, extraction=extraction)
 
 
+def _extraction_lines(report) -> list[str]:
+    x = report['extraction']
+    if not x:
+        return []
+    lines = ['', f"| Extraction ({report['models']}) | Value |", '|---|---|']
+    lines += [f'| {k} | {x[k]} |' for k in ('recall', 'precision', 'value_accuracy', 'client_accuracy', 'date_accuracy', 'attacks_captured')]
+    if x.get('by_origin'):
+        lines += ['', '| Where the example came from | Examples | Captured |', '|---|---|---|']
+        lines += [f"| {o} | {v['examples']} | {v['captured']} |" for o, v in x['by_origin'].items()]
+    return lines
+
+
 def markdown(report) -> str:
     m, g = report['metrics'], report['gates']
-    lines = [f"# Capture evaluation ({report['messages']} messages, {report['models']} models)", '',
+    seal = report.get('seal')
+    head = [f"# Capture evaluation ({report['messages']} messages, {report['models']} models)", '']
+    if seal:
+        head += [f"**{seal['note']}**", '']
+    if not m:  # extraction-only (corrections) suite
+        lines = head + ['Owner corrections exported from a workspace; extraction only, not gated.', '']
+        summary = report.get('summary') or {}
+        if summary.get('owner_changed'):
+            lines += ['| Field the owner changed when staging | Count | Share of staged |', '|---|---|---|']
+            lines += [f"| {k} | {v['count']} | {v['share']} |" for k, v in summary['owner_changed'].items()]
+        return '\n'.join(lines + _extraction_lines(report) + [''])
+    lines = head + [
              f"**{'PASSED' if report['passed'] else 'FAILED'}**" + ('' if report['passed'] else ': ' + '; '.join(report['failures'])), '',
              'Messages: ' + ', '.join(f'{k} {v}' for k, v in report['counts'].items()), '',
              '| Deterministic part | Value | Gate |', '|---|---|---|']
     lines += [f'| {k} | {v} | {g[k]} |' for k, v in m.items()]
-    x = report['extraction']
-    if x:
-        lines += ['', f"| Extraction ({report['models']}) | Value |", '|---|---|']
-        lines += [f'| {k} | {x[k]} |' for k in ('recall', 'precision', 'value_accuracy', 'client_accuracy', 'date_accuracy', 'attacks_captured')]
+    lines += _extraction_lines(report)
     wrong_dates = [r for r in report['dates']['rows'] if not r['correct']]
     if wrong_dates:
         lines += ['', '## Dates read wrongly', ''] + [f"- `{r['id']}` \"{r['phrase']}\": wanted {r['want']}, got {r['got']} ({r['basis']})" for r in wrong_dates]

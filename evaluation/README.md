@@ -97,3 +97,26 @@ flatters the code. Batches 2-4 were written afterwards and run untouched first; 
 `docs/engineering/PROGRESS.md` (2026-12-05), then real gaps were fixed in a general way and labels made consistent.
 All of it was written by us, so it shares our blind spots: the honest next step is a held-out set from a real team
 (anonymised), run once, before anyone tunes anything.
+
+## Owner corrections and sealed held-out sets (ADR-106)
+
+The suites above were written by us. Two private sets, kept **outside this repository** with the customer, measure the
+model on real work:
+
+1. **Corrections.** Every owner fix is a labelled example of a real failure. Export a workspace's corrections:
+   ```
+   python -m ruleledger.admin export-corrections --workspace ap --by <owner id> --since 2026-12-01 --until 2027-01-01 --out ~/private/corrections.json
+   PYTHONPATH=evaluation:backend/src python -m ruleledger_eval capture --suite ~/private/corrections.json --bedrock-model <approved model id>
+   ```
+   Extraction only, not gated, broken down by where each example came from (`staged`, `missed_then_confirmed`,
+   `flagged_not_a_change`). The export summary also says how often owners changed the model's value, client and date.
+2. **Sealed held-out set.** Label one set of a pilot team's messages with the team lead (capture-suite format), then
+   seal it before anything is tuned:
+   ```
+   PYTHONPATH=evaluation:backend/src python -m ruleledger_eval seal ~/private/heldout.json --ledger ~/private/ledger.json --note "AP team, Dec 2026"
+   PYTHONPATH=evaluation:backend/src python -m ruleledger_eval capture --suite ~/private/heldout.json --ledger ~/private/ledger.json --bedrock-model <id>
+   ```
+   The report says **first run** (quotable) or **repeat run** (not a held-out number). Quote only the first run.
+
+Both files hold customer text: never copy them into this repository, a ticket or a chat. Identifiers are redacted in
+the export, but the rest of the text is the customer's.

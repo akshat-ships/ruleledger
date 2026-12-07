@@ -60,13 +60,38 @@ def capture(args):
         model = BedrockModel(client, model_id=args.bedrock_model, approved_models=frozenset({args.bedrock_model}), region=args.region,
                              enabled=True, max_output_tokens=2048)
         label = f'live ({args.bedrock_model})'
-    report = run_capture(suite, model=model, models_label=label)
+    if args.oracle:
+        if model is not None:
+            raise SystemExit('--oracle and --bedrock-model are exclusive')
+        from ruleledger_eval.capture import OracleModel
+        model, label = OracleModel(suite), 'oracle (labels; measures no model)'
+    try:
+        report = run_capture(suite, model=model, models_label=label)
+    except ValueError as exc:
+        raise SystemExit(f'{exc} (--bedrock-model, or --oracle to check the file)') from None
+    if args.ledger:
+        from ruleledger.ingestion.extraction import PROMPT_VERSION
+        from ruleledger_eval.sealing import record_run
+        x = report['extraction'] or {}
+        report['seal'] = record_run(Path(args.suite), Path(args.ledger).expanduser(), models=label, prompt_version=PROMPT_VERSION,
+                                    metrics={k: x.get(k) for k in ('recall', 'precision', 'value_accuracy', 'client_accuracy', 'date_accuracy')})
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / 'capture.json').write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + '\n')
     (out / 'capture.md').write_text(capture_markdown(report))
     print(capture_markdown(report))
     return 0 if report['passed'] else 1
+
+
+def seal(args):
+    """Seal a private held-out set (ADR-106); the file and ledger stay outside this repository."""
+    from ruleledger_eval.sealing import SealError, seal as seal_set
+    try:
+        print(json.dumps(seal_set(Path(args.path), Path(args.ledger).expanduser(), note=args.note), indent=2))
+    except SealError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
 
 
 def provenance(args):
@@ -95,11 +120,17 @@ def main(argv=None):
     c.add_argument('--out', default='evaluation-report')
     c.add_argument('--bedrock-model', help='Also run extraction on this Bedrock model (real calls, your AWS credentials)')
     c.add_argument('--region', default='ap-south-1')
+    c.add_argument('--oracle', action='store_true', help='Run extraction with an oracle built from the labels (checks the file; measures no model)')
+    c.add_argument('--ledger', help='Sealing ledger: records this run and labels it first run or repeat (keep it beside the private set)')
+    s = commands.add_parser('seal', help='Seal a held-out set: record its fingerprint so every later run is labelled first or repeat')
+    s.add_argument('path')
+    s.add_argument('--ledger', required=True)
+    s.add_argument('--note', required=True, help='What the set is (team, period); no customer text')
     p = commands.add_parser('provenance', help='Hash the files of an external benchmark folder (nothing is copied)')
     p.add_argument('path')
     p.add_argument('--out', help='Write the record to this file (outside the repository for private data)')
     args = parser.parse_args(argv)
-    return {'run': run, 'capture': capture, 'provenance': provenance}[args.command](args)
+    return {'run': run, 'capture': capture, 'provenance': provenance, 'seal': seal}[args.command](args)
 
 
 if __name__ == '__main__':
