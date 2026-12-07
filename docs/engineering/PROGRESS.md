@@ -399,3 +399,8 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Evaluation: wrong answers to answerable questions and answers to uncovered questions are each gated at zero; coverage (answerable questions answered) needs 80%; abstention precision reported. Previously a model wrong on up to a fifth of answerable questions passed, because a wrong answer and a refusal counted the same (ADR-107). Tests prove each gate fails on deliberately bad results.
 - Insights → Answers for owners: answered, not covered, marked "not right" (and how many answers were rated), expert reply time and who is still waiting; week by week beside published changes, highlighting a rise while changes were published. Counts only.
 - Not done: scripted models pass the new gates trivially; real numbers need the live-model run. The weekly rise is a prompt to look, not an alert.
+
+## 2026-12-08 — M32 did the change land (branch `m32/landing`)
+
+- "Who has seen this" on a change now also says how many people whose answer relied on the earlier rule have asked again since (and who has not), and how many questions were answered from the rule in the 14 days before versus since, flagging "may not be clear" when the daily rate more than half again exceeds the rate before (ADR-108). No new table, route or screen.
+- Not done: only questions asked through Ruleledger count; no comprehension spot checks.

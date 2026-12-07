@@ -557,7 +557,10 @@ createServer(async (req, res) => {
   if (p === `${W}/changes`) return send(res, 200, { changes });
   if (/^\/v1\/workspaces\/ap\/changes\/[^/]+\/acknowledgement$/.test(p)) return send(res, 200, { status: "acknowledged" });
   if (/\/governance\/changes\/[^/]+\/acknowledgements$/.test(p)) {
-    return send(res, 200, { change_id: "pub-2", risk: "high", notified: 4, acknowledged: 1, outstanding: ["meena", "ravi", "arjun"] });
+    return send(res, 200, { change_id: "pub-2", risk: "high", notified: 4, acknowledged: 1, outstanding: ["meena", "ravi", "arjun"],
+      people: [{ principal_id: "meena", relied_on_it: true, asked_again_at: null }, { principal_id: "ravi", relied_on_it: true, asked_again_at: "2026-12-03T10:00:00Z" },
+        { principal_id: "arjun", relied_on_it: false }, { principal_id: "owner", relied_on_it: false }],
+      landing: { days: 14, questions_before: 4, questions_since: 9, days_since: 5, relied: 2, asked_again_count: 1 } });
   }
   if (p === `${W}/notification-preferences`) {
     return req.method === "GET" ? send(res, 200, { mode: "daily_digest", channel: "email", following: [], contacts: [] }) : send(res, 200, JSON.parse(body));

@@ -29,6 +29,31 @@ function Seen({ changeId }: { changeId: string }) {
       <p className="text-xs text-muted">{report.acknowledged} of {report.notified} have acknowledged this</p>
       <div className="mt-1 h-1.5 rounded-full bg-fill" aria-hidden><div className="h-1.5 rounded-full bg-accent" style={{ width: `${Math.round(share * 100)}%` }} /></div>
       {report.outstanding.length > 0 && <p className="mt-1 font-mono text-[12px] text-muted">Waiting: {report.outstanding.slice(0, 6).join(", ")}{report.outstanding.length > 6 ? "…" : ""}</p>}
+      {report.landing && <Landing report={report} />}
+    </div>
+  );
+}
+
+/** More questions per day since the change than before it (and enough to mean something): it may not be clear. */
+export function askedMore(l: NonNullable<AcknowledgementReport["landing"]>): boolean {
+  return l.questions_since >= 3 && l.questions_since / Math.max(1, l.days_since) > 1.5 * (l.questions_before / l.days);
+}
+
+function Landing({ report }: { report: AcknowledgementReport }) {
+  const l = report.landing!;
+  const notAgain = (report.people ?? []).filter((p) => p.relied_on_it && !p.asked_again_at).map((p) => p.principal_id);
+  const more = askedMore(l);
+  return (
+    <div className="mt-2 space-y-1 border-t border-hairline pt-2 text-xs text-muted">
+      {l.relied > 0 && (
+        <p>{l.relied} had an answer that relied on the earlier rule; {l.asked_again_count} {l.asked_again_count === 1 ? "has" : "have"} asked again since.
+          {notAgain.length > 0 && <span className="font-mono"> Not yet: {notAgain.slice(0, 6).join(", ")}{notAgain.length > 6 ? "…" : ""}</span>}
+        </p>
+      )}
+      <p className={more ? "text-pending" : undefined}>
+        Questions answered from this rule: {l.questions_before} in the {l.days} days before, {l.questions_since} in the {Math.max(1, Math.round(l.days_since))} {Math.round(l.days_since) <= 1 ? "day" : "days"} since.
+        {more && " More than before: the change may not be clear."}
+      </p>
     </div>
   );
 }
