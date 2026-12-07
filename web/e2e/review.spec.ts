@@ -97,7 +97,7 @@ test("an owner stages a proposal for someone else's review and takes in an exper
 
   await page.getByRole("tab", { name: "Deadlines" }).click();
   await expect(page.getByText("Overdue")).toBeVisible();
-  await expect(page.getByText("cannot approve (topic_owner)")).toBeVisible();
+  await expect(page.getByText("cannot approve: needs the topic owner")).toBeVisible();
 });
 
 test("capture: required answers, sent to the owner, and my escalated questions", async ({ page }) => {

@@ -167,7 +167,7 @@ function PersonPanel({ person: p, onChanged }: { person: AdminPerson; onChanged:
                 Lift suspension
               </Button>
             ) : (
-              <Button variant="primary" icon={ShieldOff} busy={busy} disabled={reason.trim().length < 3}
+              <Button variant="danger" icon={ShieldOff} busy={busy} disabled={reason.trim().length < 3}
                 onClick={() => act(() => adminApi(`/people/${id}/suspension`, { method: "POST",
                   body: { reason: reason.trim(), reference: reference.trim() || null } }), `${p.principal_id} suspended`)}>
                 Suspend now
@@ -435,7 +435,7 @@ function Health() {
           <Button variant="outline" icon={Activity} onClick={load}>Refresh</Button>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {HEALTH.map((h) => <Stat key={h.key} label={h.label} value={show(ops[h.key], h)} />)}
       </div>
       <p className="text-xs text-muted">Counts only; no questions, documents or rule text are shown here.</p>

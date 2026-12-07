@@ -47,6 +47,7 @@ export const authOptions: NextAuthOptions = {
       checks: ["pkce", "state"],
     }),
   ],
+  pages: { signIn: "/signin", error: "/signin" },
   session: { strategy: "jwt", maxAge: 8 * 60 * 60 },
   callbacks: {
     async jwt({ token, account }) {

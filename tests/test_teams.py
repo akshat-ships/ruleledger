@@ -185,7 +185,7 @@ class CardTests(unittest.TestCase):
         card = answer_activity(CARD, job_id='job 1', app_url='https://ruleledger.contoso.example', detail='full')['attachments'][0]['content']
         text = json.dumps(card, ensure_ascii=False)
         self.assertIn('Price tolerance is 2% of line value. [1]', text)
-        self.assertIn('[1] AP Controller memo · §5.2 · line:3 (from 2026-05-01)', text)
+        self.assertIn('[1] AP Controller memo · §5.2 · line:3 (from 1 May 2026)', text)
         self.assertIn('Older versions (no longer current)', text)
         self.assertEqual(card['actions'][0]['url'], 'https://ruleledger.contoso.example/?job=job%201')
         self.assertEqual([a['data'] for a in card['actions'][1:]], [{'action': 'feedback', 'job_id': 'job 1', 'helpful': True},

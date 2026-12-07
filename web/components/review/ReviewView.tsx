@@ -10,8 +10,13 @@ import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
-import { cx, fmtDate, fmtDateTime } from "@/lib/format";
+import { cx, fmtDate, fmtDateTime, roleName } from "@/lib/format";
 import type { Action, ApprovalAlert, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
+
+const KIND_LABEL: Record<string, string> = {
+  rule: "Rule", procedure: "Procedure", definition: "Definition", practice: "Practice", proposed_change: "Proposed change",
+};
+const REQUIRES_LABEL: Record<string, string> = { any_reviewer: "a reviewer", topic_owner: "the topic owner", workspace_owner: "a process owner" };
 
 const ACTION: Record<Action, string> = {
   publish: "Publish as a new rule",
@@ -135,14 +140,14 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
       {preview.chain && <ChainProgress chain={preview.chain} candidateId={id} />}
       {preview.chain && preview.chain.status !== "approved" && (
         <div role="alert" className="flex gap-2 rounded-lg border border-hairline bg-fill p-3 text-sm text-ink">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-pending" aria-hidden />
           <span>{preview.chain.status === "rejected" ? "The approval chain rejected this change." : "The approval chain has not finished, so you can't publish yet. You can still reject it."}</span>
         </div>
       )}
 
       {!preview.policy.allowed && (
         <div role="alert" className="flex gap-2 rounded-lg border border-hairline bg-fill p-3 text-sm text-ink">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-pending" aria-hidden />
           <span>You can&apos;t approve this. {preview.policy.reasons.join(" ")} {preview.policy.requires && `It needs: ${preview.policy.requires}.`} You can still reject it.</span>
         </div>
       )}
@@ -267,7 +272,7 @@ function UploadReview({ uploadId, receiptId, onDone }: { uploadId: string; recei
       {doc.binary ? (
         <div className="space-y-3">
           <div role="note" className="flex gap-2 rounded-lg border border-hairline bg-fill p-3 text-sm text-ink">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-pending" aria-hidden />
             <span>Open the original only in your organisation&apos;s approved environment for untrusted files. Screening is not a guarantee that it is safe.</span>
           </div>
           <Button icon={Download} onClick={() => download(`${base}/original`, `review-original.${ext}`).catch((e) => setError(message(e, "Could not download the original.")))}>
@@ -354,7 +359,7 @@ const BASIS_TEXT: Record<string, string> = {
 function EffectiveDateNote({ proposal }: { proposal: Proposal }) {
   const basis = proposal.effective_basis ?? (proposal.effective_date_hint ? "stated" : "unresolved");
   return (
-    <p className={`text-xs ${basis === "ambiguous" || basis === "unresolved" ? "text-accent" : "text-muted"}`}>
+    <p className={`text-xs ${basis === "ambiguous" || basis === "unresolved" ? "text-pending" : "text-muted"}`}>
       {BASIS_TEXT[basis]}
       {proposal.effective_phrase ? <> · said &ldquo;{proposal.effective_phrase}&rdquo;</> : null}
       {proposal.effective_reference ? <> on {fmtDateTime(proposal.effective_reference)}</> : null}
@@ -376,12 +381,12 @@ function Mentions({ mentions, contradictions }: { mentions: Mention[]; contradic
     <div className="mt-3 space-y-2 rounded-md bg-canvas p-3" aria-label="Also said elsewhere">
       <p className="text-xs font-medium text-ink">
         Also said {mentions.length === 1 ? "once more" : `${mentions.length} more times`}
-        {contradictions > 0 && <span className="text-accent"> · {contradictions === 1 ? "1 says" : `${contradictions} say`} something different</span>}
+        {contradictions > 0 && <span className="text-correction"> · {contradictions === 1 ? "1 says" : `${contradictions} say`} something different</span>}
       </p>
       <ul className="space-y-1.5">
         {ordered.map((m) => (
           <li key={m.proposal_id} className="text-xs">
-            <span className={m.case_relation === "contradicts" ? "font-medium text-accent" : "text-muted"}>{RELATION_TEXT[m.case_relation]}</span>
+            <span className={m.case_relation === "contradicts" ? "font-medium text-correction" : "text-muted"}>{RELATION_TEXT[m.case_relation]}</span>
             <span className="text-muted"> · {m.source_id}{m.effective_reference ? ` · ${fmtDateTime(m.effective_reference)}` : ""}</span>
             <p className="mt-0.5 border-l-2 border-hairline pl-2 text-muted">&ldquo;{m.quote}&rdquo;</p>
           </li>
@@ -425,7 +430,7 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
       <div className="grid gap-3 sm:grid-cols-2">
         <TextInput label="Effective from" type="date" value={from} onChange={(v) => { setFrom(v); setDateChecked(true); }} required />
         <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
-          options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
+          options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
       </div>
       <EffectiveDateNote proposal={proposal} />
       {unsure && (
@@ -478,11 +483,11 @@ function Proposals() {
         <Card as="li" key={p.proposal_id} className="p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <p className="font-serif text-[17px] text-ink">{p.statement}</p>
-            <Pill>{p.kind}</Pill>
+            <Pill>{KIND_LABEL[p.kind] ?? p.kind}</Pill>
           </div>
           {p.warnings && p.warnings.length > 0 && (
-            <div role="alert" className="mt-2 flex gap-2 rounded-lg border border-accent bg-fill p-3 text-sm text-ink">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
+            <div role="alert" className="mt-2 flex gap-2 rounded-lg border border-pending/40 bg-pending-tint p-3 text-sm text-ink">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-pending" aria-hidden />
               <span>The source reads like instructions to an AI system ({p.warnings.join("; ")}). Check who wrote it before making it a rule;
                 it may be an attempt to slip a rule in.</span>
             </div>
@@ -559,7 +564,7 @@ function FindingCard({ finding, reviewers, onDone }: { finding: Finding; reviewe
       <p className="font-mono text-[12px] text-muted">found {fmtDate(finding.first_seen)}</p>
       {!mode && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="accent-outline" onClick={() => setMode("retire")}>{pair ? "Retire one of them…" : "Retire this rule…"}</Button>
+          <Button variant="danger" onClick={() => setMode("retire")}>{pair ? "Retire one of them…" : "Retire this rule…"}</Button>
           <Button variant="ghost" onClick={() => setMode("dismiss")}>It&apos;s fine…</Button>
         </div>
       )}
@@ -573,7 +578,7 @@ function FindingCard({ finding, reviewers, onDone }: { finding: Finding; reviewe
             <div className="grid gap-3 sm:grid-cols-2">
               <TextInput label="No longer applies from" type="date" value={on} onChange={setOn} required />
               <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
-                options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
+                options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
             </div>
           )}
           <TextArea label={mode === "retire" ? "Why it ends (for the reviewer)" : "Why it is fine"} value={why} onChange={setWhy} rows={2} required />
@@ -673,7 +678,7 @@ function Alerts() {
           {alerts.map((a) => (
             <li key={`${a.candidate_id}/${a.step}/${a.kind}`} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-sm last:border-0">
               <span className="text-ink">
-                <span className={a.kind === "escalation" ? "font-semibold text-accent" : "font-semibold"}>{ALERT[a.kind]}</span>
+                <span className={a.kind === "escalation" ? "font-semibold text-pending" : "font-semibold"}>{ALERT[a.kind]}</span>
                 {" "}· step &ldquo;{a.step}&rdquo; · to {a.notify.join(", ") || "nobody configured"}
               </span>
               <span className="font-mono text-[12px] text-muted">{fmtDateTime(a.raised_at)}{a.due_at ? ` · due ${fmtDateTime(a.due_at)}` : ""}</span>
@@ -701,7 +706,7 @@ function QueueList({ items }: { items: QueueItem[] }) {
     <Card className="overflow-hidden">
       {items.map((q) => (
         <div key={q.candidate_id} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-sm last:border-0">
-          <span className="text-ink">{q.reviewer_id}{!q.reviewer_allowed && <span className="text-accent"> · cannot approve ({q.requires})</span>}</span>
+          <span className="text-ink">{q.reviewer_id}{!q.reviewer_allowed && <span className="text-correction"> · cannot approve: needs {REQUIRES_LABEL[q.requires] ?? "another reviewer"}</span>}</span>
           <span className="flex items-center gap-2">
             {q.risk === "high" && <Pill>High risk</Pill>}
             {q.overdue ? <Pill icon={Timer}>Overdue</Pill> : <span className="font-mono text-[12px] text-muted">due {fmtDate(q.due_at)}</span>}

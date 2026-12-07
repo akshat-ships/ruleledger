@@ -62,7 +62,7 @@ class CardTests(unittest.TestCase):
         self.assertEqual((card['citations'][0]['citation'], card['citations'][0]['title']), ('§5.2 Price tolerance', 'AP SOP'))
         old = card['older_sources'][0]
         self.assertEqual((old['statement'], old['superseded_by'], old['label']),
-                         ('Up to 2% of line value', 'v-new', 'No longer applies from 2026-04-01; replaced by [1]'))
+                         ('Up to 2% of line value', 'v-new', 'No longer applies from 1 Apr 2026; replaced by [1]'))
         self.assertNotIn('v-old', [c['version_id'] for c in card['citations']])  # never cited as current
 
     def test_calculation_card_routes_exceptions(self):

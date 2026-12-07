@@ -16,7 +16,7 @@ class RenderAndSenderTests(unittest.TestCase):
         content = render('recall', MESSAGE, 'https://ruleledger.example.com/app')
         self.assertNotIn('SECRET', json.dumps(content))
         self.assertEqual(content['link'], 'https://ruleledger.example.com/app/changes/pub-1')
-        self.assertIn('effective 2026-05-01', content['text'])
+        self.assertIn('effective 1 May 2026', content['text'])
         self.assertIn('relied on the earlier rule', content['text'])
         self.assertIn('acknowledge', content['text'])
         self.assertLessEqual(len(content['preview']), 150)
@@ -34,6 +34,15 @@ class RenderAndSenderTests(unittest.TestCase):
         sender.send('ravi@example.com', **render('change', MESSAGE, 'https://r.example'))
         self.assertEqual(calls[0]['Destination'], {'ToAddresses': ['ravi@example.com']})
         self.assertEqual(calls[0]['Content']['Simple']['Subject']['Data'], 'Rule changed - Price tolerance: percent of line value')
+        html = calls[0]['Content']['Simple']['Body']['Html']['Data']
+        self.assertIn('href="https://r.example/changes/', html)
+        self.assertIn('Open in Ruleledger</a>', html)
+        self.assertNotIn('<script', html)
+        from ruleledger.persistence.delivery import email_html
+        hostile = email_html('<b>x</b>', 'Rule <script>alert(1)</script>\nOpen: https://r.example/x', 'https://r.example/x')
+        self.assertNotIn('<script>', hostile)
+        self.assertIn('&lt;b&gt;x&lt;/b&gt;', hostile)
+        self.assertEqual(hostile.count('href='), 1)  # the one app link, nothing from the message text
         for bad in ('not-an-address', 'a@b', 'x@example.com\nBcc: y@example.com'):
             with self.assertRaises(DeliveryRejected):
                 sender.send(bad, **render('change', MESSAGE, 'https://r.example'))

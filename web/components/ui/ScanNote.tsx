@@ -8,8 +8,8 @@ export function ScanNote({ confidence }: { confidence?: number | null }) {
   if (confidence === null || confidence === undefined) return null;
   if (confidence < OCR_CHECK)
     return (
-      <p role="alert" className="mt-2 flex gap-2 rounded-lg border border-accent bg-fill p-3 text-sm text-ink">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
+      <p role="alert" className="mt-2 flex gap-2 rounded-lg border border-pending/40 bg-pending-tint p-3 text-sm text-ink">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-pending" aria-hidden />
         <span>Read from a scan, and some words were hard to read ({confidence}% sure). Check every number and name against the original before approving.</span>
       </p>
     );

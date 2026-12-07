@@ -8,7 +8,7 @@ import { Connections } from "@/components/sources/Connections";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey, uploadDocument } from "@/lib/client";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, roleName } from "@/lib/format";
 import type { EditDraft, Revision, Reviewer, TriageLabel, TriageUnit, Upload } from "@/lib/types";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -17,10 +17,12 @@ const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
 
 const PARSE: Record<string, string> = {
   parsed: "Read", queued: "Waiting to be read", running: "Being read", failed: "Could not be read", not_queued: "Not queued",
+  needs_review: "Read; needs a check",
 };
 const EXTRACTION: Record<string, string> = {
   not_enabled: "Rule finding is off", awaiting_parse: "Waiting for reading", awaiting_discovery: "Waiting for rule finding",
   queued: "Waiting for rule finding", running: "Finding rules", ready: "Rules found", failed: "Rule finding failed",
+  needs_review: "Rules found; some need a closer look", superseded: "Replaced by a newer run",
 };
 export const LABEL: Record<TriageLabel, string> = {
   decision: "Decision", proposal: "Proposed change", practice: "Practice tip", discussion: "Discussion",
@@ -104,7 +106,7 @@ function Audience({ revision, onChanged }: { revision: Revision; onChanged: (aud
   if (revision.audience === "connection") return <p className="mt-2 text-xs text-muted">{AUDIENCE.connection}</p>;
   return (
     <div className="mt-2">
-      <p className={revision.audience === "undecided" ? "text-xs text-accent" : "text-xs text-muted"}>
+      <p className={revision.audience === "undecided" ? "text-xs text-pending" : "text-xs text-muted"}>
         {AUDIENCE[revision.audience]}
         {revision.audience === "undecided" && ". Processors get no answers from it until you decide."}
         {!editing && <button type="button" className="ml-2 underline" onClick={() => setEditing(true)}>Change</button>}
@@ -160,11 +162,11 @@ function Documents() {
       {rows.map((r) => {
         const key = `${r.source_id}/${r.revision_id}`;
         return (
-          <Card key={key} className="p-4" aria-label={`Document ${r.source_id}`}>
+          <Card key={key} className="p-4" aria-label={`Document ${r.title ?? r.source_id}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-ink">{r.source_id}</p>
-                <p className="font-mono text-[12px] text-muted">version {r.revision_id} · received {fmtDate(r.received_at)}</p>
+                <p className="truncate text-[15px] font-semibold text-ink">{r.title ?? r.source_id}</p>
+                <p className="font-mono text-[12px] text-muted">{[r.kind, `received ${fmtDate(r.received_at)}`, `version ${r.revision_id.slice(0, 12)}`].filter(Boolean).join(" · ")}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Pill>{PARSE[r.parse_status] ?? r.parse_status}</Pill>
@@ -175,7 +177,7 @@ function Documents() {
               </div>
             </div>
             <Audience revision={r} onChanged={(audience) => setRows((all) => all?.map((x) => (x.source_id === r.source_id ? { ...x, audience } : x)) ?? null)} />
-            {r.error_code && <p className="mt-2 text-sm text-accent">{r.error_code === "parse_review_required" ? "Needs a person to check how it was read." : "Reading failed; an administrator has to look at it."}</p>}
+            {r.error_code && <p className="mt-2 text-sm text-pending">{r.error_code === "parse_review_required" ? "Needs a person to check how it was read." : "Reading failed; an administrator has to look at it."}</p>}
             {open === key && <div className="mt-4 border-t border-hairline pt-4"><Messages revision={r} /></div>}
           </Card>
         );
@@ -241,7 +243,7 @@ function UploadForm({ binaryEnabled, onDone }: { binaryEnabled: boolean; onDone:
           setKey(requestKey());  // a different file is a different request
         }} />
       </label>
-      {problem && <p role="alert" className="text-sm text-accent">{problem}</p>}
+      {problem && <p role="alert" className="text-sm text-correction">{problem}</p>}
       <TextInput label="Title" value={title} onChange={(v) => { setTitle(v); setKey(requestKey()); }} required maxLength={200} />
       <label className="flex items-center gap-2 text-sm text-ink">
         <input type="checkbox" checked={allowed} onChange={(e) => setAllowed(e.target.checked)} className="h-4 w-4 accent-accent" />
@@ -314,7 +316,7 @@ function UploadRow({ upload, releaseEnabled, reviewers, onDone }: { upload: Uplo
       {action === "assign" && (
         <div className="space-y-2 border-t border-hairline pt-3">
           <Select label="Who should check it?" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
-            options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
+            options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
           <label className="flex items-center gap-2 text-sm text-ink">
             <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4 accent-accent" />
             I allow this person to open this document

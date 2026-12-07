@@ -7,7 +7,7 @@ import { adminApi, api } from "@/lib/client";
 import type { Me } from "@/lib/types";
 
 /** Pages for people without an account (a client approving one change by link). */
-export const isPublicPath = (pathname: string | null) => pathname === "/approve";
+export const isPublicPath = (pathname: string | null) => pathname === "/approve" || pathname === "/signin";
 
 const MeContext = createContext<{ me: Me | null; failed: boolean; admin: boolean }>({ me: null, failed: false, admin: false });
 

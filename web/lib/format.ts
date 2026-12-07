@@ -99,3 +99,8 @@ export function valueText(v: {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 }
+
+/** A workspace role as people say it. */
+export function roleName(role: string): string {
+  return ({ employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as Record<string, string>)[role] ?? role;
+}

@@ -17,6 +17,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from ruleledger.domain.dates import day_label
+
 
 def _iso(value):
     return value.isoformat() if isinstance(value, datetime) else value
@@ -42,7 +44,7 @@ def _older(enrichment: dict, cited: list[str]) -> list[dict]:
             out.append({'version_id': old['version_id'], 'statement': old['statement'], 'citation': first.get('citation'),
                         'title': first.get('title'), 'valid_from': _iso(old.get('valid_from')),
                         'valid_to': _iso(old.get('valid_to')), 'superseded_by': version_id,
-                        'label': f"No longer applies from {_iso(old.get('valid_to'))[:10]}; replaced by [{cited.index(version_id) + 1}]"
+                        'label': f"No longer applies from {day_label(old.get('valid_to'))}; replaced by [{cited.index(version_id) + 1}]"
                         if old.get('valid_to') else 'Replaced'})
     return out
 

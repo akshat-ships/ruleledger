@@ -2,7 +2,7 @@
   "display_information": {
     "name": "Ruleledger",
     "description": "Notices rule changes agreed in connected channels so they reach review quickly. Reads only; never posts.",
-    "background_color": "#1f1d1a"
+    "background_color": "#1e5b4f"
   },
   "features": {
     "bot_user": { "display_name": "Ruleledger", "always_online": false }

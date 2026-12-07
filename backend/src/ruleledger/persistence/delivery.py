@@ -90,7 +90,8 @@ def render(kind, message, app_url):
     """Subject, short text and link for one notification; never the rule text."""
     what = f"{message['topic']}: {message['label']}"
     verb = {'new': 'New rule', 'retired': 'Rule retired'}.get(message['kind'], 'Rule changed')
-    when = str(message.get('effective_to' if message['kind'] == 'retired' else 'effective_from') or '')[:10]
+    from ruleledger.domain.dates import day_label
+    when = day_label(message.get('effective_to' if message['kind'] == 'retired' else 'effective_from'))
     subject = f'{verb} - {what}'[:150]
     if message['kind'] == 'retired':
         lines = [f'{verb}: {what}, no longer applies from {when}.']
@@ -176,8 +177,29 @@ def send_digests(connection, organization_id, *, senders, app_url, now=None, lim
     return sent
 
 
+_INK, _MUTED, _GREEN, _PAPER, _LINE = '#17201c', '#4e5e57', '#1e5b4f', '#f4f7f5', '#d7e0db'
+
+
+def email_html(subject: str, text: str, link: str) -> str:
+    """The same message as the text part, in Ruleledger's ledger style. Everything is escaped; the only link is `link`
+    (built from the configured https application URL), shown as one button; no images, scripts or remote content."""
+    from html import escape
+    paragraphs = [f'<p style="margin:0 0 14px;font:15px/1.6 Georgia,serif;color:{_INK}">{escape(line)}</p>'
+                  for line in text.split('\n') if line.strip() and link not in line]  # the link line becomes the button
+    button = (f'<a href="{escape(link, quote=True)}" style="display:inline-block;background:{_GREEN};color:#ffffff;text-decoration:none;'
+              f'font:600 14px/1 Arial,sans-serif;padding:12px 18px;border-radius:6px">Open in Ruleledger</a>')
+    return (f'<!doctype html><html><body style="margin:0;background:{_PAPER};padding:24px 12px">'
+            f'<table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid {_LINE};border-radius:8px">'
+            f'<tr><td style="padding:20px 24px;border-bottom:1px solid {_LINE};font:600 18px Georgia,serif;color:{_INK}">'
+            f'<span style="display:inline-block;width:14px;height:14px;background:{_GREEN};border-radius:3px;margin-right:8px;vertical-align:-1px"></span>'
+            f'Ruleledger</td></tr><tr><td style="padding:24px 24px 8px"><h1 style="margin:0 0 16px;font:600 20px/1.3 Georgia,serif;color:{_INK}">'
+            f'{escape(subject)}</h1>' + ''.join(paragraphs) + f'<p style="margin:8px 0 20px">{button}</p></td></tr>'
+            f'<tr><td style="padding:14px 24px;border-top:1px solid {_LINE};font:12px/1.5 Arial,sans-serif;color:{_MUTED}">'
+            'This message never contains the rule text; open Ruleledger to read it with its sources.</td></tr></table></body></html>')
+
+
 class EmailSender:
-    """Amazon SES v2. Plain text only; the subject cannot carry header injection."""
+    """Amazon SES v2: a plain-text part and the same message as escaped HTML; the subject cannot carry header injection."""
 
     def __init__(self, *, client, from_address, enabled=False):
         if enabled is not True or not EMAIL.fullmatch(from_address or ''):
@@ -190,7 +212,8 @@ class EmailSender:
             raise DeliveryRejected('Invalid message')
         self._client.send_email(FromEmailAddress=self._from, Destination={'ToAddresses': [address]},
                                 Content={'Simple': {'Subject': {'Data': subject, 'Charset': 'UTF-8'},
-                                                    'Body': {'Text': {'Data': text, 'Charset': 'UTF-8'}}}})
+                                                    'Body': {'Text': {'Data': text, 'Charset': 'UTF-8'},
+                                                             'Html': {'Data': email_html(subject, text, link), 'Charset': 'UTF-8'}}}})
 
 
 class TeamsActivitySender:

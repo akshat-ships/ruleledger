@@ -211,14 +211,14 @@ function Controls({ c, onDone }: { c: Connection; onDone: () => void }) {
         </div>
       )}
       {impact && (
-        <div className="space-y-3 rounded-lg border border-accent p-3" role="group" aria-label="Disconnect this connection">
+        <div className="space-y-3 rounded-lg border border-correction-line bg-correction-tint/40 p-3" role="group" aria-label="Disconnect this connection">
           <p className="text-sm text-ink">
             Disconnecting is permanent. Ruleledger stops reading <b>{c.label}</b> and nobody can open the {impact.sources}{" "}
             {impact.sources === 1 ? "thread or item" : "threads or items"} it brought in.
           </p>
           {impact.rules > 0 ? (
             <>
-              <p className="text-sm font-semibold text-accent">
+              <p className="text-sm font-semibold text-correction">
                 {impact.rules} current {impact.rules === 1 ? "rule quotes" : "rules quote"} it and will stop being answered:
               </p>
               <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
@@ -236,7 +236,7 @@ function Controls({ c, onDone }: { c: Connection; onDone: () => void }) {
             </label>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon={PlugZap} busy={busy === "disconnect"} onClick={disconnect}
+            <Button variant="danger" icon={PlugZap} busy={busy === "disconnect"} onClick={disconnect}
               disabled={!!busy || reason.trim().length < 3 || (impact.rules > 0 && !understood)}>Disconnect for good</Button>
             {!c.paused_at && <Button variant="outline" icon={Pause} disabled={!!busy} onClick={() => { setImpact(null); pause(true); }}>Pause instead</Button>}
             <Button variant="ghost" disabled={!!busy} onClick={() => setImpact(null)}>Cancel</Button>
@@ -285,7 +285,7 @@ export function Connections() {
                     <p className="text-xs text-muted">Paused since {fmtDateTime(c.paused_at)}. Nothing new is read; what was read stays citable.</p>
                   )}
                   {live && !c.paused_at && c.failures > 0 && (
-                    <p role="alert" className="flex items-center gap-1 text-xs text-accent">
+                    <p role="alert" className="flex items-center gap-1 text-xs text-correction">
                       <AlertTriangle className="h-3 w-3" aria-hidden />
                       {c.failures} failed {c.failures === 1 ? "attempt" : "attempts"}
                       {c.last_error === "throttled" ? " (the provider asked us to slow down)" : c.last_error === "provider_error" ? " (the provider refused or was unavailable)" : ""}

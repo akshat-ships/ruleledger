@@ -8,7 +8,7 @@ import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
 import { Button, Card, ErrorNote, Pill, SectionLabel } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
-import { cx, fmtDate } from "@/lib/format";
+import { cx, fmtDate, roleName } from "@/lib/format";
 import type { AnswerCard, AnswerPoll, Citation, NotCoveredCard } from "@/lib/types";
 
 const POLL_MS = 1000;
@@ -36,12 +36,19 @@ function CitedText({ text, active, onSelect }: { text: string; active: number; o
   );
 }
 
+/** What to call a cited source: its citation, else its document title, but never the rule text repeated. */
+function sourceName(c: Citation): string {
+  if (c.citation) return c.citation;
+  if (c.title && c.title.trim() !== c.statement.trim()) return c.title;
+  return `Source ${c.n}`;
+}
+
 function SourceChip({ c, onSelect }: { c: Citation; onSelect: (n: number) => void }) {
   return (
     <button type="button" onClick={() => onSelect(c.n)}
       className="inline-flex shrink-0 items-center gap-2 rounded-md border border-hairline bg-surface px-2.5 py-1 text-xs hover:border-muted">
       <span className="flex h-4 w-4 items-center justify-center rounded bg-fill text-muted"><FileText className="h-2.5 w-2.5" aria-hidden /></span>
-      <span className="text-[12px] text-ink">{c.citation ?? c.locator ?? c.title ?? "Source"}</span>
+      <span className="max-w-[16rem] truncate text-[12px] text-ink">{sourceName(c)}</span>
       <span className="text-[12px] font-semibold text-accent">{c.n}</span>
     </button>
   );
@@ -116,7 +123,7 @@ function Escalate({ jobId, role }: { jobId: string; role: string | null }) {
         <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}
           className="h-9 w-full rounded-md border border-hairline bg-surface px-3 text-sm">
           <option value="">{reviewers === null ? "Loading…" : reviewers.length ? "Choose an expert" : "No reviewers available"}</option>
-          {reviewers?.map((r) => <option key={r.reviewer_id} value={r.reviewer_id}>{r.reviewer_id} · {r.role}</option>)}
+          {reviewers?.map((r) => <option key={r.reviewer_id} value={r.reviewer_id}>{r.reviewer_id} · {roleName(r.role)}</option>)}
         </select>
       </label>
       <label className="flex items-start gap-2 text-sm text-muted">
@@ -158,11 +165,11 @@ function SourcesRail({ card, active, onSelect }: { card: AnswerCard | null; acti
               <button type="button" onClick={() => onSelect(c.n)}
                 className={cx("w-full rounded-lg border p-3 text-left", c.n === active ? "border-accent-line bg-accent-tint" : "border-hairline bg-surface")}>
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-sm font-semibold text-ink">{c.citation ?? c.title ?? "Source"}</span>
+                  <span className="text-sm font-semibold text-ink">{sourceName(c)}</span>
                   <span className={cx("flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px]",
-                    c.n === active ? "bg-accent text-surface" : "border border-hairline text-muted")}>{c.n}</span>
+                    c.n === active ? "bg-accent text-accent-on" : "border border-hairline text-muted")}>{c.n}</span>
                 </div>
-                <p className="mt-0.5 font-mono text-[12px] text-muted">{[c.title, c.locator].filter(Boolean).join(" · ")}{c.sources > 1 ? ` · +${c.sources - 1} more` : ""}</p>
+                <p className="mt-0.5 font-mono text-[12px] text-muted">{[c.title !== sourceName(c) && c.title !== c.statement ? c.title : null, c.locator].filter(Boolean).join(" · ")}{c.sources > 1 ? ` · +${c.sources - 1} more` : ""}</p>
                 <p className="mt-2 line-clamp-3 font-serif text-[15px] leading-snug text-ink">{c.statement}</p>
                 {Object.keys(c.scope).length > 0 && (
                   <p className="mt-1 font-mono text-[12px] text-muted">{Object.entries(c.scope).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
