@@ -132,7 +132,7 @@ run "upload_screening_has_narrow_egress" {
     error_message = "Screening adds one service and one NAT gateway."
   }
   assert {
-    condition = length(one(aws_ecs_service.runtime["screening"].network_configuration).security_groups) == 2 && alltrue([for lane, service in aws_ecs_service.runtime : lane == "screening" || length(one(service.network_configuration).security_groups) == 1])
+    condition = output.lane_security_groups["screening"] == ["app", "screening_egress"] && alltrue([for lane, groups in output.lane_security_groups : lane == "screening" || groups == ["app"]])
     error_message = "Only the screening task may use the internet egress security group."
   }
   assert {

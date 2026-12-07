@@ -30,3 +30,7 @@ output "runtime_security_group" {
 output "private_api_dns_name" {
   value = try(aws_lb.api[0].dns_name, null)
 }
+output "lane_security_groups" {
+  description = "Security groups each service lane joins, by name"
+  value       = local.lane_security_groups
+}

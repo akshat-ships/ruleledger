@@ -256,6 +256,10 @@ resource "aws_iam_role_policy" "evidence" {
 }
 
 locals {
+  # Which security groups each service lane joins, by name; the names are known at plan time, so the contract tests
+  # can check them. Only the screening lane joins the internet-egress group.
+  lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lane == "screening" ? ["screening_egress"] : []) }
+  security_group_ids   = { app = aws_security_group.app.id, screening_egress = try(aws_security_group.screening[0].id, null) }
   application_image = "${aws_ecr_repository.application.repository_url}@${var.image_digest}"
   logs = { for lane in local.runtime_lanes : lane => { logDriver = "awslogs", options = { "awslogs-group" = aws_cloudwatch_log_group.service[lane].name, "awslogs-region" = var.region, "awslogs-stream-prefix" = lane } } }
   # Python lanes (api, workers, migration, screening): one container from the application image, configured by one secret.
@@ -318,7 +322,7 @@ resource "aws_ecs_service" "runtime" {
   enable_execute_command = false
   network_configuration {
     subnets          = aws_subnet.private[*].id
-    security_groups  = concat([aws_security_group.app.id], each.key == "screening" ? aws_security_group.screening[*].id : [])
+    security_groups  = [for group in local.lane_security_groups[each.key] : local.security_group_ids[group]]
     assign_public_ip = false
   }
   deployment_circuit_breaker {
