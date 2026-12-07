@@ -22,6 +22,17 @@ def mail(sender='Rohan <rohan@northwind.com>', results='mx.inbound.test; spf=pas
             f'Date: Mon, 20 Apr 2026 09:00:00 +0530\r\nContent-Type: text/plain\r\n\r\n{body}\r\n').encode()
 
 
+def with_attachments(*files, message_id='<att@northwind.com>'):
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m['Authentication-Results'] = 'mx.inbound.test; dmarc=pass'
+    m['From'], m['To'], m['Subject'], m['Message-ID'] = 'Rohan <rohan@northwind.com>', 'ap@northwind.com', 'Revised SOP', message_id
+    m.set_content('Revised SOP attached.')
+    for name, maintype, subtype, data in files:
+        m.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
+    return m.as_bytes()
+
+
 class SignatureTests(unittest.TestCase):
     def test_signature_binds_time_recipient_and_body(self):
         ts = str(int(time.time()))
@@ -122,6 +133,22 @@ class InboundDatabaseTests(unittest.TestCase):
         self.assertIsNotNone(self.db.execute("SELECT 1 FROM revision_access_grants WHERE principal_id='ravi' AND source_id=%s",
                                              (first['source_id'],)).fetchone())
 
+    def test_readable_attachments_become_their_own_sources_with_the_same_readers(self):
+        pdf = b'%PDF-1.4 synthetic SOP v4'
+        payload = with_attachments(('AP SOP v4.pdf', 'application', 'pdf', pdf),
+                                   ('rates.csv', 'application', 'octet-stream', b'vendor,rate\nNorthwind,3%\n'),  # by extension
+                                   ('fake.pdf', 'application', 'pdf', b'MZ not a pdf'),  # content does not match: skipped
+                                   ('setup.exe', 'application', 'octet-stream', b'MZ'))
+        result = self.receive(payload)
+        self.assertEqual((result['outcome'], result['attachments']), ('accepted', 2))
+        rows = self.db.execute('''SELECT r.source_id,p.media_type FROM source_revisions r JOIN revision_payloads p
+            ON (p.organization_id,p.source_id,p.revision_id)=(r.organization_id,r.source_id,r.id) ORDER BY r.source_id''').fetchall()
+        self.assertEqual(rows, [(result['source_id'], 'message/rfc822'), (result['source_id'] + '-a1', 'application/pdf'),
+                                (result['source_id'] + '-a2', 'text/csv')])
+        audiences = {r[0] for r in self.db.execute("SELECT audience FROM source_audiences WHERE source_id LIKE %s", (result['source_id'] + '%',))}
+        self.assertEqual(audiences, {'workspace'})
+        self.assertEqual(self.receive(payload)['attachments'], 0)  # duplicate message: nothing again
+
     def test_refusals_store_nothing_but_the_outcome(self):
         cases = {
             'sender_not_allowed': mail(sender='x@evil.com', results='mx.inbound.test; dmarc=pass'),
@@ -176,6 +203,7 @@ class InboundDatabaseTests(unittest.TestCase):
             self.db.execute(sql.SQL('SET ROLE {}').format(role))
             check_inbound_role(self.db)
             self.assertEqual(self.receive(mail())['outcome'], 'accepted')
+            self.assertEqual(self.receive(with_attachments(('a.pdf', 'application', 'pdf', b'%PDF-1.4 x')))['attachments'], 1)
             with self.assertRaises(Exception):
                 with self.db.transaction():
                     self.db.execute('SELECT count(*) FROM canonical_blocks')  # nothing beyond the contract
