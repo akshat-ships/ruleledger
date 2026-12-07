@@ -166,9 +166,21 @@ createServer(async (req, res) => {
   if (url.pathname === "/__impact") { state.impactRules = Number(url.searchParams.get("rules")); return send(res, 200, {}); }  // rules published meanwhile
   if (url.pathname === "/__reset") { decided.clear(); role = "owner"; calls.length = 0; state = fresh(); return send(res, 200, {}); }
   if (url.pathname === "/__role") { role = url.searchParams.get("role") ?? "owner"; return send(res, 200, { role }); }
-  let body = "";
-  for await (const chunk of req) body += chunk;
-  calls.push({ method: req.method, path: url.pathname + url.search, auth: req.headers.authorization ?? null, body: body ? JSON.parse(body) : null });
+  const raw = [];
+  for await (const chunk of req) raw.push(chunk);
+  const bytes = Buffer.concat(raw);
+  let body = bytes.toString("utf8");
+  if (req.headers["content-type"] === "application/octet-stream") {
+    // A raw upload, checked like the API: declared size and SHA-256 must match the bytes.
+    const meta = JSON.parse(decodeURIComponent(req.headers["x-ruleledger-upload-metadata"] ?? "{}"));
+    const { createHash } = await import("node:crypto");
+    const intact = meta.size_bytes === bytes.length && meta.content_sha256 === createHash("sha256").update(bytes).digest("hex");
+    calls.push({ method: req.method, path: url.pathname, auth: req.headers.authorization ?? null, body: { ...meta, bytes: bytes.toString("latin1"), intact } });
+    if (!intact) return send(res, 422, { detail: "Upload integrity mismatch" });
+    body = JSON.stringify({ ...meta, payload_base64: bytes.toString("base64") });
+  } else {
+    calls.push({ method: req.method, path: url.pathname + url.search, auth: req.headers.authorization ?? null, body: body ? JSON.parse(body) : null });
+  }
   const p = url.pathname;
   // Client approvers: no account, no bearer token; the link token in the body is the only credential.
   if (p === "/v1/approval-links/preview" || p === "/v1/approval-links/decision") {
@@ -270,7 +282,7 @@ createServer(async (req, res) => {
     return send(res, 200, { label: b.label });
   }
   if (p === `${W}/governance/uploads` && req.method === "GET") return send(res, 200, { uploads: state.uploads, release_enabled: true, binary_enabled: true });
-  if (p === `${W}/governance/uploads` || p === `${W}/governance/uploads/binary`) {
+  if (p === `${W}/governance/uploads` || p === `${W}/governance/uploads/binary` || p === `${W}/governance/uploads/stream`) {
     const b = JSON.parse(body);
     const id = `up-new-${state.uploads.length}`; // unique per upload, like the real API
     state.uploads.unshift({ upload_id: id, title: b.title, media_type: b.media_type, size_bytes: (b.content ?? b.payload_base64).length, submitted_at: "2026-12-03T09:00:00+00:00",

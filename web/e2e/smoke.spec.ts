@@ -44,6 +44,15 @@ test("only binary uploads may exceed the normal body limit", async ({ request })
   expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: binary })).status()).toBe(202);
   const tooBig = { ...binary, payload_base64: "a".repeat(22_400_000) };  // over a 16 MiB document as base64
   expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: tooBig })).status()).toBe(413);
+  const meta = encodeURIComponent(JSON.stringify({ title: "x", media_type: "application/pdf", request_key: "k2", authorized: true, size_bytes: 9,
+    content_sha256: "0".repeat(64) }));
+  const stream = { ...headers, "Content-Type": "application/octet-stream", "X-Ruleledger-Upload-Metadata": meta };
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/stream", { headers: stream, data: Buffer.from("%PDF-1.4 ") })).status())
+    .toBe(422);  // forwarded as bytes; the integrity check refuses a wrong digest
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/stream", { headers: { ...stream, "Content-Type": "application/json" },
+    data: Buffer.from("{}") })).status()).toBe(415);
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/stream", { headers: { ...stream, "X-Ruleledger-Upload-Metadata": "" },
+    data: Buffer.from("%PDF") })).status()).toBe(415);
 });
 
 test("an answer cites its sources and shows the older rule", async ({ page }) => {
