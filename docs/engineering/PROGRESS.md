@@ -387,3 +387,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Owners see them under Review → Found in sources and decide in one step: not a change, or a real change, which becomes an ordinary proposal with the passage as its quote and then follows the usual staging and review. Audited; only owners who can read the document see them; another organization never does (tested, including under the least-privilege governance role).
 - Measured per workspace over 90 days: items proposed, dropped, surfaced, judged real, judged not a change; shown under the list.
 - Not done: no live-model numbers yet (scripted models only), so the real drop rate is unknown; owner decisions are not yet turned into evaluation cases automatically; no confidence-based routing.
+
+## 2026-12-08 — M30 corrections into evaluation, sealed held-out sets (branch `m30/corrections`)
+
+- `export-corrections` (admin command) writes a workspace's owner corrections as a private capture-style set: staged proposals with the owner's value, client and date as truth and the fields the owner changed; unchecked items judged real or not a change. Identifiers redacted, company, authors and source ids withheld, owner-only, audited, refused inside the repository (ADR-106).
+- The harness runs such a set extraction-only with a breakdown by origin; `seal` plus `--ledger` labels every run first (quotable) or repeat. Tested: export shape, redaction, owner-only, repository refusal, oracle run, sealing rules; dry-run of the CLI path.
+- Not done: no live-model run yet (needs approved staging and model budget), so no real numbers exist; answer feedback is not exported; a person still has to label the pilot's held-out set with the team lead.

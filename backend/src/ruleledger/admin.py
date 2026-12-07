@@ -19,6 +19,7 @@
     python -m ruleledger.admin revoke-admin --principal <id> --by operator-id
     python -m ruleledger.admin export-audit --since 2026-01-01 --until 2027-01-01 --out audit.jsonl
     python -m ruleledger.admin verify-audit audit.jsonl
+    python -m ruleledger.admin export-corrections --workspace ap --by owner-id --since 2026-11-01 --until 2027-01-01 --out ~/private/corrections.json
 
 Linking a Teams account lets that account act as the person in the Teams bot, so it is an
 administrator step (not a workspace owner's) and is audited. Uses the database owner connection in
@@ -282,6 +283,13 @@ def main(argv=None):
     export.add_argument('--since', required=True, help='YYYY-MM-DD (UTC)')
     export.add_argument('--until', required=True, help='YYYY-MM-DD (UTC), exclusive')
     export.add_argument('--out', required=True)
+    corrections = commands.add_parser('export-corrections', help="owners' corrections of extraction as a labelled evaluation set "
+                                      '(contains customer text; written only outside the repository)')
+    corrections.add_argument('--workspace', required=True)
+    corrections.add_argument('--by', required=True, help='an active owner of the workspace; recorded in the audit log')
+    corrections.add_argument('--since', required=True, help='YYYY-MM-DD (UTC)')
+    corrections.add_argument('--until', required=True, help='YYYY-MM-DD (UTC), exclusive')
+    corrections.add_argument('--out', required=True)
     verify = commands.add_parser('verify-audit')
     verify.add_argument('file')
     args = parser.parse_args(argv)
@@ -322,6 +330,20 @@ def main(argv=None):
                     print(str(exc), file=sys.stderr)
                     return 1
                 print('Granted.' if args.command == 'grant-admin' else 'Revoked.')
+                return 0
+            if args.command == 'export-corrections':
+                import json
+                from datetime import UTC, datetime
+                from pathlib import Path
+                from ruleledger.persistence import corrections
+                try:
+                    since, until = (datetime.fromisoformat(v).replace(tzinfo=UTC) for v in (args.since, args.until))
+                    suite = corrections.export_corrections(conn, organization_id=org, workspace_id=args.workspace, actor=args.by,
+                                                           since=since, until=until)
+                    print(json.dumps(corrections.write(suite, Path(args.out).expanduser()), indent=2))
+                except corrections.CorrectionsRejected as exc:
+                    print(str(exc), file=sys.stderr)
+                    return 1
                 return 0
             if args.command == 'ops-status':
                 import json
