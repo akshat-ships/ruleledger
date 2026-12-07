@@ -60,7 +60,7 @@ def attachments(payload: bytes) -> list[tuple[str, bytes]]:
         media = ATTACHMENT_TYPES.get(declared) or ATTACHMENT_TYPES.get('.' + name.rsplit('.', 1)[-1] if '.' in name else '')
         try:
             content = part.get_content()
-        except Exception:
+        except (LookupError, ValueError, TypeError, AssertionError):  # unknown charset or malformed part: skipped
             continue
         if isinstance(content, str):
             content = content.encode('utf-8')

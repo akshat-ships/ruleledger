@@ -5050,6 +5050,59 @@
     "summary": "Reviewers"
    }
   },
+  "/v1/workspaces/{workspace_id}/governance/rules/retirement": {
+   "post": {
+    "description": "Retire a rule directly (for example from an answer's sources), without a finding; review follows as usual.",
+    "operationId": "retire_rule_v1_workspaces__workspace_id__governance_rules_retirement_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FindingRetirement"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Retire Rule"
+   }
+  },
   "/v1/workspaces/{workspace_id}/governance/setup": {
    "get": {
     "operationId": "setup_v1_workspaces__workspace_id__governance_setup_get",
