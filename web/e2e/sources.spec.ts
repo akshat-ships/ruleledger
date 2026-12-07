@@ -42,9 +42,9 @@ test("upload, second-person check and release each need their own confirmation",
 
   await page.locator('input[type="file"]').setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 synthetic") });
   await page.getByLabel("I am allowed to submit this document to this workspace").check();
-  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/uploads/binary")), submit.click()]);
-  expect((await last(page, "/uploads/binary"))?.body).toMatchObject({ media_type: "application/pdf",
-    payload_base64: Buffer.from("%PDF-1.4 synthetic").toString("base64") });
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/uploads/stream") && r.status() === 202), submit.click()]);
+  expect((await last(page, "/uploads/stream"))?.body).toMatchObject({ media_type: "application/pdf", title: "scan.pdf",
+    bytes: "%PDF-1.4 synthetic", size_bytes: 18, intact: true, authorized: true });  // the file's own bytes, not base64
 
   await page.locator('input[type="file"]').setInputFiles({ name: "big.txt", mimeType: "text/plain", buffer: Buffer.alloc(70_000, "a") });
   await expect(page.getByText("The file is larger than 64 KB.")).toBeVisible();

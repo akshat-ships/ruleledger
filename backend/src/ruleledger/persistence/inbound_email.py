@@ -28,6 +28,55 @@ from ruleledger.ingestion.intake import register_revision
 MAX_EMAIL = 16_777_216
 _DOMAIN = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
 EML = 'message/rfc822'
+MAX_ATTACHMENTS = 10
+ATTACHMENT_TYPES = {  # declared type or file extension -> media type; the content must also look like it
+    'application/pdf': 'application/pdf', '.pdf': 'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'text/csv': 'text/csv', '.csv': 'text/csv', 'image/png': 'image/png', '.png': 'image/png', 'image/jpeg': 'image/jpeg',
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', 'image/tiff': 'image/tiff', '.tif': 'image/tiff', '.tiff': 'image/tiff',
+}
+_MAGIC = {'application/pdf': (b'%PDF-',), 'image/png': (b'\x89PNG\r\n\x1a\n',), 'image/jpeg': (b'\xff\xd8\xff',),
+          'image/tiff': (b'II*\x00', b'MM\x00*')}
+
+
+def attachments(payload: bytes) -> list[tuple[str, bytes]]:
+    """Readable attachments of a message: (media type, content), at most ten, each checked against its format."""
+    found = []
+    try:
+        message = message_from_bytes(payload, policy=policy.default)
+        parts = list(message.iter_attachments())
+    except Exception:
+        return []
+    for part in parts:
+        if len(found) >= MAX_ATTACHMENTS:
+            break
+        name = (part.get_filename() or '').lower()
+        declared = part.get_content_type()
+        media = ATTACHMENT_TYPES.get(declared) or ATTACHMENT_TYPES.get('.' + name.rsplit('.', 1)[-1] if '.' in name else '')
+        try:
+            content = part.get_content()
+        except (LookupError, ValueError, TypeError, AssertionError):  # unknown charset or malformed part: skipped
+            continue
+        if isinstance(content, str):
+            content = content.encode('utf-8')
+        if media is None or not isinstance(content, bytes) or not content:
+            continue
+        if media in _MAGIC and not content.startswith(_MAGIC[media]):
+            continue
+        if media.startswith('application/vnd.openxmlformats') and not content.startswith(b'PK\x03\x04'):
+            continue
+        if media == 'text/csv':
+            try:
+                content.decode('utf-8')
+            except UnicodeDecodeError:
+                continue
+        found.append((media, content))
+    return found
 
 
 class InboundRejected(ValueError):
@@ -150,7 +199,7 @@ def receive(connection, *, local_part: str, payload: bytes, authserv_id: str) ->
         except Exception:
             domain, auth, message_id = None, None, None
         message_hash = sha256(f'{organization_id}\0{message_id or sha256(payload).hexdigest()}'.encode()).hexdigest()
-        outcome, source_id = None, None
+        outcome, source_id, attached_count = None, None, 0
         if disabled_at is not None:
             outcome = 'address_disabled'
         elif domain is None or not domain_ok(domain):
@@ -173,7 +222,17 @@ def receive(connection, *, local_part: str, payload: bytes, authserv_id: str) ->
                 cur.execute('''INSERT INTO source_audiences (organization_id,workspace_id,source_id,audience,set_by,reason)
                     VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING''',
                             (organization_id, workspace_id, source_id, audience, creator, f'Forwarding address: {label}'[:500]))
+                # Attachments (a revised SOP, a circular) are sources of their own with the same readers; the message
+                # records their names, so a citation can say where each came from.
+                for n, (media, content) in enumerate(attachments(payload), 1):
+                    attached = f'{source_id}-a{n}'
+                    register_revision(connection, organization_id=organization_id, workspace_id=workspace_id, source_id=attached,
+                                      origin_uri=attached, revision_id=sha256(content).hexdigest()[:40], media_type=media, payload=content)
+                    cur.execute('''INSERT INTO source_audiences (organization_id,workspace_id,source_id,audience,set_by,reason)
+                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING''',
+                                (organization_id, workspace_id, attached, audience, creator, f'Attachment, forwarding address: {label}'[:500]))
+                    attached_count += 1
                 outcome = 'accepted'
         cur.execute('''INSERT INTO inbound_email_log (organization_id,workspace_id,address_id,sender_domain,message_hash,outcome,source_id)
             VALUES (%s,%s,%s,%s,%s,%s,%s)''', (organization_id, workspace_id, address_id, domain, message_hash, outcome, source_id))
-    return dict(outcome=outcome, source_id=source_id)
+    return dict(outcome=outcome, source_id=source_id, attachments=attached_count)

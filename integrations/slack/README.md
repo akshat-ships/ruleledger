@@ -8,7 +8,7 @@ within seconds. The app reads only; it never posts, and it sees only channels it
 
 Create an app from `manifest.template.json` (api.slack.com → Your apps → Create from manifest), replacing
 `{{API_URL}}` with the Ruleledger API address. Scopes: read channel and private-channel history and membership,
-and people's names. Install it to the workspace; keep the **Bot User OAuth Token** (`xoxb-…`) and the
+and people's names, and shared files. Install it to the workspace; keep the **Bot User OAuth Token** (`xoxb-…`) and the
 **Signing Secret** in the deployment's secret store, never in files or chat.
 
 Add the app to each channel to be connected (`/invite @Ruleledger`). Direct messages and group DMs are never read.
@@ -41,5 +41,9 @@ python -m ruleledger.admin unlink-slack --workspace ap --by <your principal ID> 
 
 - Threads are fetched whole (up to 1,000 messages); channels with more than 1,000 members are refused.
 - Membership is re-read on every refresh, so someone who leaves the channel loses access to its threads.
+- Files shared in the channel (PDF, Word, Excel, PowerPoint, CSV, PNG, JPEG, TIFF) are read as sources of their own, with
+  the channel's members as readers, while they stay shared there. Other file types are skipped. A file added later in a
+  reply after Ruleledger first read that thread is not picked up yet (the thread still names it); share it to the
+  channel to have it read.
 - Files and images in Slack are not read yet.
 - Not yet tested against a real Slack workspace.

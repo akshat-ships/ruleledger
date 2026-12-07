@@ -38,6 +38,22 @@ export async function api<T>(path: string, init?: { method?: "GET" | "POST" | "P
   return (await response.json()) as T;
 }
 
+/** A document's bytes as they are (no base64), with its size and SHA-256 so the API can check nothing was altered. */
+export async function uploadDocument<T>(file: File, meta: { title: string; media_type: string; request_key: string; authorized: true }): Promise<T> {
+  const bytes = await file.arrayBuffer();
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const header = encodeURIComponent(JSON.stringify({ ...meta, size_bytes: bytes.byteLength, content_sha256: digest }));
+  const response = await fetch(`/api/rl/v1/workspaces/${encodeURIComponent(WORKSPACE)}/governance/uploads/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-Ruleledger-Upload-Metadata": header },
+    body: bytes,
+    cache: "no-store",
+  });
+  if (response.status === 401) signInAgain();
+  if (!response.ok) throw new ApiError(response.status, await conflictDetail(response));
+  return (await response.json()) as T;
+}
+
 /** Organization administration lives outside any workspace: /api/rl/v1/admin/... */
 export async function adminApi<T>(path: string, init?: { method?: "GET" | "POST" | "PUT"; body?: unknown }): Promise<T> {
   const response = await fetch(`/api/rl/v1/admin${path}`, {

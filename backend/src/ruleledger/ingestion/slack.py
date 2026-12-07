@@ -6,8 +6,14 @@ reads (`{"messages": [{id, timestamp, author, text, replyToId}]}`). Who may read
 membership, as Slack user IDs, which an administrator maps to people (`identity_bindings`, issuer
 `urn:ruleledger:slack:<team>`); someone not mapped never gets access.
 
+Files shared in the channel (M26) are resources of their own (`file:F…`): PDFs, Office files, CSV and images
+(read with OCR), downloaded with the bot token from files.slack.com only. A file is read only while it is still
+shared in this channel, and the channel's members are its audience, like the threads that mention it. Threads note
+the file by name.
+
 The bot token belongs to a Slack app the customer installs with read-only scopes: channels:history,
-groups:history, channels:read, groups:read, users:read. It never posts. Only slack.com is contacted.
+groups:history, channels:read, groups:read, users:read, files:read. It never posts. Only slack.com and
+files.slack.com are contacted.
 """
 
 from __future__ import annotations
@@ -22,7 +28,13 @@ from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, C
 
 PROVIDER = 'slack-channel'
 API = 'https://slack.com/api/'
-METHODS = frozenset({'conversations.history', 'conversations.replies', 'conversations.members', 'conversations.info', 'users.info', 'auth.test'})
+METHODS = frozenset({'conversations.history', 'conversations.replies', 'conversations.members', 'conversations.info', 'users.info', 'auth.test',
+                     'files.info'})
+FILE_TYPES = frozenset({'application/pdf', 'text/csv', 'image/png', 'image/jpeg', 'image/tiff',
+                        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                        'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
+MAX_FILES_PER_PAGE = 20
 MAX_RESPONSE = 4_000_000
 MAX_THREAD = 1000
 MAX_MEMBERS = 1000
@@ -52,6 +64,12 @@ def ts(value) -> str:
 def user_id(value) -> str:
     if not isinstance(value, str) or not re.fullmatch(r'[UW][A-Z0-9]{2,20}', value):
         raise ConnectorRejected('Invalid Slack user identifier')
+    return value
+
+
+def file_id(value) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r'F[A-Z0-9]{2,20}', value):
+        raise ConnectorRejected('Invalid Slack file identifier')
     return value
 
 
@@ -109,10 +127,36 @@ class SlackClient:
                 raise ConnectorThrottled(None)
             if error in _GONE:
                 raise AccessRevoked(error)
-            if error == 'thread_not_found':
+            if error in ('thread_not_found', 'file_not_found', 'file_deleted'):
                 raise LookupError(error)
             raise ConnectorRejected('Slack request refused')
         return data
+
+
+    def download(self, url: str) -> bytes:
+        """A shared file's private download: files.slack.com only, bot token, bounded, no redirects."""
+        from urllib.parse import urlsplit
+        from ruleledger.ingestion.blocks import MAX_PAYLOAD
+        p = urlsplit(url) if isinstance(url, str) else None
+        if p is None or p.scheme != 'https' or p.hostname != 'files.slack.com' or p.port is not None or p.username \
+                or not p.path.startswith('/files-pri/') or '..' in p.path:
+            raise ConnectorRejected('Slack file URL outside files.slack.com')
+        token = self._token()
+        if not isinstance(token, str) or not token.startswith('xoxb-') or len(token) > 512:
+            raise ConnectorRejected('Slack bot token unavailable')
+        try:
+            result = self._request('GET', url, headers={'Authorization': f'Bearer {token}'}, max_bytes=MAX_PAYLOAD)
+        except ConnectorRejected:
+            raise
+        except Exception:
+            raise ConnectorRejected('Slack file unavailable') from None
+        if result.status == 429:
+            raise ConnectorThrottled(result.retry_after)
+        if result.status in (401, 403, 404):
+            raise AccessRevoked('file')
+        if result.status != 200 or not result.body or len(result.body) > MAX_PAYLOAD:
+            raise ConnectorRejected('Slack file unavailable')
+        return result.body
 
 
 def _iso(value: str) -> str:
@@ -137,6 +181,7 @@ class SlackChannelAdapter:
         self.identity_issuer = slack_issuer(self.team)
         self._client = client
         self._names: dict[str, str] = {}
+        self._thread_files: list[str] = []  # files seen in threads read during this page, replies included
 
     # --- what people see: names, not IDs
     def _name(self, user):
@@ -188,6 +233,10 @@ class SlackChannelAdapter:
             if m.get('subtype') in ('channel_join', 'channel_leave', 'bot_message', 'tombstone') or not isinstance(m.get('ts'), str):
                 continue
             text = self._text(m.get('text'))
+            self._thread_files += [f.get('id') for f in m.get('files') or [] if isinstance(f, dict) and isinstance(f.get('id'), str)]
+            names = [f.get('name') for f in m.get('files') or [] if isinstance(f, dict) and isinstance(f.get('name'), str)]
+            if names:
+                text = (text + '\n' if text.strip() else '') + '; '.join(f'[shared file: {re.sub(r"[\x00-\x1f]", " ", n)[:200]}]' for n in names[:10])
             if not text.strip():
                 continue
             item = dict(id=ts(m['ts']), timestamp=_iso(m['ts']), author=self._name(m.get('user')), text=text)
@@ -221,14 +270,43 @@ class SlackChannelAdapter:
             roots.append(root)
             if float(root) > float(newest):
                 newest = root
-        resources = tuple(self._thread(r) for r in dict.fromkeys(roots))
+        self._thread_files = []
+        threads = tuple(self._thread(r) for r in dict.fromkeys(roots))
+        resources = threads + tuple(self._file(f) for f in list(dict.fromkeys(self._thread_files))[:MAX_FILES_PER_PAGE])
         following = _cursor((page.get('response_metadata') or {}).get('next_cursor')) if page.get('has_more') else None
         next_cursor = f'ts:{oldest};page:{following};upto:{newest}' if following else f'ts:{newest}'
         return ChangePage(next_cursor, resources)
 
-    def refresh_resource(self, resource_id: str) -> ResourceSnapshot:
-        """A known thread again (new replies, edits, membership changes)."""
+    def _file(self, fid: str) -> ResourceSnapshot:
+        """One shared file, while it is still shared in this channel and of a type the parsers read."""
+        resource = f'file:{file_id(fid)}'
         try:
+            info = self._client.call('files.info', file=fid).get('file') or {}
+        except LookupError:
+            return ResourceSnapshot(resource, 'deleted')
+        except AccessRevoked as exc:
+            return ResourceSnapshot(resource, 'deleted' if str(exc) in ('file_not_found', 'file_deleted') else 'access_revoked')
+        shares = info.get('shares') if isinstance(info.get('shares'), dict) else {}
+        shared_here = any(isinstance(where, dict) and self.channel in where for where in shares.values()) \
+            or self.channel in (info.get('channels') or []) or self.channel in (info.get('groups') or [])
+        media, size = info.get('mimetype'), info.get('size')
+        if info.get('id') != fid or not shared_here or info.get('is_external') or media not in FILE_TYPES:
+            return ResourceSnapshot(resource, 'deleted')
+        from ruleledger.ingestion.blocks import MAX_PAYLOAD
+        if type(size) is not int or not 0 < size <= MAX_PAYLOAD:
+            return ResourceSnapshot(resource, 'deleted')
+        try:
+            payload = self._client.download(info.get('url_private_download'))
+        except AccessRevoked:
+            return ResourceSnapshot(resource, 'access_revoked')
+        revision = 'slack-file-' + sha256(payload).hexdigest()[:32]
+        return ResourceSnapshot(resource, 'active', revision, media, payload, self._members())
+
+    def refresh_resource(self, resource_id: str) -> ResourceSnapshot:
+        """A known thread or file again (new replies, edits, unsharing, membership changes)."""
+        try:
+            if resource_id.startswith('file:'):
+                return self._file(resource_id[5:])
             return self._thread(ts(resource_id))
         except AccessRevoked:
             return ResourceSnapshot(resource_id, 'access_revoked')

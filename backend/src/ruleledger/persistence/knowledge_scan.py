@@ -173,7 +173,7 @@ def list_findings(connection, *, organization_id, workspace_id, identity, status
 
 
 def propose_retirement(connection, *, organization_id, workspace_id, identity, finding_id, version_id, retire_at, rationale):
-    """Owner: turn a finding into a retirement candidate for one of its rules; review and approvals follow as usual.
+    """Owner: a retirement candidate for one rule, from a finding or (finding_id None) directly; review follows as usual.
 
     The candidate ends that version from `retire_at` (it keeps answering for earlier dates). Its evidence is the
     version's own evidence, so the reviewer sees exactly what is being ended. The finding is resolved with a
@@ -185,11 +185,21 @@ def propose_retirement(connection, *, organization_id, workspace_id, identity, f
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         actor = _actor(cur, scope, identity, ('owner',))
-        cur.execute("""SELECT version_id,other_version_id FROM knowledge_findings WHERE organization_id=%s AND workspace_id=%s
-            AND id=%s AND status IN ('open','cleared') FOR UPDATE""", (*scope, finding_id))
-        row = cur.fetchone()
-        if row is None or version_id not in (row[0], row[1] or None) or not evidence_accessible(cur, organization_id, actor, _evidence(cur, scope, *row)):
-            raise FindingUnavailable('Finding unavailable')
+        if finding_id is None:
+            row = (version_id, None)
+            if not evidence_accessible(cur, organization_id, actor, _evidence(cur, scope, version_id)):
+                raise FindingUnavailable('Rule unavailable')
+        else:
+            cur.execute("""SELECT version_id,other_version_id FROM knowledge_findings WHERE organization_id=%s AND workspace_id=%s
+                AND id=%s AND status IN ('open','cleared') FOR UPDATE""", (*scope, finding_id))
+            row = cur.fetchone()
+            if row is None or version_id not in (row[0], row[1] or None) or not evidence_accessible(cur, organization_id, actor, _evidence(cur, scope, *row)):
+                raise FindingUnavailable('Finding unavailable')
+        if cur.execute("""SELECT 1 FROM candidates k JOIN candidate_reviews r
+                ON (r.organization_id,r.workspace_id,r.candidate_id)=(k.organization_id,k.workspace_id,k.id)
+                WHERE k.organization_id=%s AND k.workspace_id=%s AND k.replaces_version_id=%s AND k.kind='retirement' AND r.status='pending'""",
+                       (*scope, version_id)).fetchone():
+            raise FindingUnavailable('A retirement of this rule is already waiting for review')
         cur.execute("""SELECT claim_id,statement,valid_from,valid_to FROM claim_versions WHERE organization_id=%s AND workspace_id=%s
             AND id=%s AND retracted_at IS NULL FOR SHARE""", (*scope, version_id))
         version = cur.fetchone()
@@ -204,11 +214,13 @@ def propose_retirement(connection, *, organization_id, workspace_id, identity, f
             (*scope, candidate_id, claim_id, statement, retire_at, actor, version_id))
         cur.execute("""INSERT INTO candidate_evidence SELECT organization_id,workspace_id,%s,source_id,revision_id,locator
             FROM version_evidence WHERE organization_id=%s AND workspace_id=%s AND version_id=%s""", (candidate_id, *scope, version_id))
-        note = f'Retirement proposed (candidate {candidate_id}): {rationale.strip()}'[:2000]
-        cur.execute("""UPDATE knowledge_findings SET status='resolved',decided_by=%s,decided_at=clock_timestamp(),rationale=%s
-            WHERE organization_id=%s AND workspace_id=%s AND id=%s""", (actor, note, *scope, finding_id))
-        audit(cur, scope, actor=actor, action='propose_retirement', subject_type='finding', subject_id=finding_id,
-              candidate_id=candidate_id, version_id=version_id, retire_at=retire_at.isoformat(), rationale=rationale.strip())
+        if finding_id is not None:
+            note = f'Retirement proposed (candidate {candidate_id}): {rationale.strip()}'[:2000]
+            cur.execute("""UPDATE knowledge_findings SET status='resolved',decided_by=%s,decided_at=clock_timestamp(),rationale=%s
+                WHERE organization_id=%s AND workspace_id=%s AND id=%s""", (actor, note, *scope, finding_id))
+        audit(cur, scope, actor=actor, action='propose_retirement', subject_type='finding' if finding_id else 'version',
+              subject_id=finding_id or version_id, candidate_id=candidate_id, version_id=version_id, retire_at=retire_at.isoformat(),
+              rationale=rationale.strip())
         return dict(candidate_id=candidate_id)
 
 

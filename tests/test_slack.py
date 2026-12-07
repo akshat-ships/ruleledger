@@ -33,11 +33,16 @@ class FakeSlack:
         self.members = ['U01PRIYA', 'U02RAVI', 'U03GUEST']
         self.errors = {}
         self.status = {}
+        self.files = {}
+        self.downloads = {}
 
     def request(self, method, url, *, headers, body=None, max_bytes):
         from ruleledger.ingestion.microsoft_transport import HttpResult
         parts = urlsplit(url)
-        assert parts.scheme == 'https' and parts.netloc == 'slack.com', url
+        assert parts.scheme == 'https' and parts.netloc in ('slack.com', 'files.slack.com'), url
+        if parts.netloc == 'files.slack.com':
+            self.calls.append(('download', parts.path, headers.get('Authorization')))
+            return HttpResult(*self.downloads.get(parts.path, (404, b'')))
         name = parts.path.rsplit('/', 1)[-1]
         q = {k: v[0] for k, v in parse_qs(parts.query).items()}
         self.calls.append((name, q, headers.get('Authorization')))
@@ -64,6 +69,11 @@ class FakeSlack:
             data['user'] = {'profile': {'real_name': {'U01PRIYA': 'Priya Nair', 'U02RAVI': 'Ravi Kumar'}.get(q['user'], q['user'])}}
         elif name == 'auth.test':
             data['team_id'] = TEAM
+        elif name == 'files.info':
+            if q['file'] not in self.files:
+                data = {'ok': False, 'error': 'file_not_found'}
+            else:
+                data['file'] = self.files[q['file']]
         return HttpResult(200, json.dumps(data).encode())
 
 
@@ -90,6 +100,34 @@ class AdapterTests(unittest.TestCase):
         again = a.fetch_page(page.next_cursor)  # nothing newer
         self.assertEqual((again.resources, again.next_cursor), ((), f'ts:{OTHER}'))
         self.assertEqual(fake.calls[-1][1]['oldest'], OTHER)
+
+    def test_shared_files_are_read_while_shared_here(self):
+        a, fake = adapter()
+        pdf = b'%PDF-1.4 synthetic SOP'
+        fake.threads[ROOT][0]['files'] = [{'id': 'F0SOP', 'name': 'AP SOP v4.pdf'}]
+        fake.threads[ROOT][1]['files'] = [{'id': 'F0ZIP', 'name': 'bundle.zip'}]  # files in replies count too
+        fake.files = {'F0SOP': dict(id='F0SOP', mimetype='application/pdf', size=len(pdf), shares={'public': {CHANNEL: [{}]}},
+                                    url_private_download='https://files.slack.com/files-pri/T0RULES1-F0SOP/download/ap-sop.pdf'),
+                      'F0ZIP': dict(id='F0ZIP', mimetype='application/zip', size=10, shares={'public': {CHANNEL: [{}]}},
+                                    url_private_download='https://files.slack.com/files-pri/T0RULES1-F0ZIP/download/bundle.zip')}
+        fake.downloads = {'/files-pri/T0RULES1-F0SOP/download/ap-sop.pdf': (200, pdf)}
+        page = a.fetch_page(None)
+        sop, zipped = (r for r in page.resources if r.resource_id.startswith('file:'))
+        self.assertEqual((sop.resource_id, sop.status, sop.media_type, sop.payload, sop.subjects),
+                         ('file:F0SOP', 'active', 'application/pdf', pdf, ('U01PRIYA', 'U02RAVI', 'U03GUEST')))
+        self.assertEqual(zipped.status, 'deleted')  # not a type the parsers read; never downloaded
+        self.assertNotIn(('download', '/files-pri/T0RULES1-F0ZIP/download/bundle.zip', 'Bearer xoxb-test-token'), fake.calls)
+        thread = json.loads(next(r for r in page.resources if r.resource_id == ROOT).payload)['messages'][0]
+        self.assertIn('[shared file: AP SOP v4.pdf]', thread['text'])
+        fake.files['F0SOP']['shares'] = {'public': {'C0ELSEWHERE': [{}]}}
+        self.assertEqual(a.refresh_resource('file:F0SOP').status, 'deleted')  # unshared from this channel
+        del fake.files['F0SOP']
+        self.assertEqual(a.refresh_resource('file:F0SOP').status, 'deleted')
+        fake.files['F0SOP'] = dict(id='F0SOP', mimetype='application/pdf', size=10, channels=[CHANNEL],
+                                   url_private_download='https://evil.example/files-pri/x')
+        from ruleledger.ingestion.connector_contract import ConnectorRejected
+        with self.assertRaises(ConnectorRejected):
+            a.refresh_resource('file:F0SOP')  # never downloads outside files.slack.com
 
     def test_the_transcript_reads_like_any_chat_export(self):
         from ruleledger.ingestion.communications import parse_chat_json

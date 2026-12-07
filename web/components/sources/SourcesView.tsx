@@ -7,7 +7,7 @@ import { useMe } from "@/components/shell/Me";
 import { Connections } from "@/components/sources/Connections";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api, requestKey } from "@/lib/client";
+import { ApiError, api, requestKey, uploadDocument } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
 import type { EditDraft, Revision, Reviewer, TriageLabel, TriageUnit, Upload } from "@/lib/types";
 
@@ -215,15 +215,6 @@ function stage(u: Upload, releaseEnabled: boolean): { text: string; action?: "as
   return releaseEnabled ? { text: "Checked; ready to send for processing", action: "release" } : { text: "Checked; release is not set up for this workspace" };
 }
 
-function base64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
 function UploadForm({ binaryEnabled, onDone }: { binaryEnabled: boolean; onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
@@ -272,7 +263,8 @@ function UploadForm({ binaryEnabled, onDone }: { binaryEnabled: boolean; onDone:
             }
             await api("/governance/uploads", { method: "POST", body: { ...common, media_type: text, content } });
           } else {
-            await api("/governance/uploads/binary", { method: "POST", body: { ...common, media_type: binary, payload_base64: await base64(file) } });
+            if (!binary) throw new Error("This kind of file isn't supported.");
+            await uploadDocument(file, { ...common, media_type: binary, authorized: true });
           }
           setFile(null);
           setTitle("");

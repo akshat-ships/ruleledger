@@ -354,3 +354,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Google shared drives and Gmail labels as connectors, read with a service account (one scope per token, delegation only for Gmail and group membership). The audience is a Google group named by an organization administrator; members map to people through linked Google account IDs (ADR-103, migration 0075, setup in integrations/google).
 - Drive files are granted only when their own permissions include the group; Docs, Sheets and Slides are exported to Office formats. Gmail follows the label's history. Administrators link Google accounts in the app.
 - Not done: not verified against a real Workspace domain (fails closed); Gmail delegation rests on the administrator's statement; no runtime wires the Google factory yet.
+
+## 2026-12-07 — M26 finishing items (branch `m26/finishing`)
+
+- Owners retire a rule directly from an answer's sources (same retirement candidate and review as from a finding; one pending retirement per rule).
+- Files shared in a connected Slack channel (PDF, Office, CSV, images) are sources of their own while they stay shared there; channel members read them. Needs the `files:read` scope.
+- Attachments of accepted forwarded email (PDF, Office, CSV, images; content checked against format, at most ten) become sources with the address's readers.
+- The web app uploads documents as raw bytes with size and SHA-256 (the API's existing stream route) instead of base64 JSON; the proxy bounds and forwards them.
+- Not done: files added to an older Slack thread later are not picked up; attachments from mailbox and Gmail connectors are still recorded by name only.

@@ -44,6 +44,15 @@ test("only binary uploads may exceed the normal body limit", async ({ request })
   expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: binary })).status()).toBe(202);
   const tooBig = { ...binary, payload_base64: "a".repeat(22_400_000) };  // over a 16 MiB document as base64
   expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/binary", { headers, data: tooBig })).status()).toBe(413);
+  const meta = encodeURIComponent(JSON.stringify({ title: "x", media_type: "application/pdf", request_key: "k2", authorized: true, size_bytes: 9,
+    content_sha256: "0".repeat(64) }));
+  const stream = { ...headers, "Content-Type": "application/octet-stream", "X-Ruleledger-Upload-Metadata": meta };
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/stream", { headers: stream, data: Buffer.from("%PDF-1.4 ") })).status())
+    .toBe(422);  // forwarded as bytes; the integrity check refuses a wrong digest
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/stream", { headers: { ...stream, "Content-Type": "application/json" },
+    data: Buffer.from("{}") })).status()).toBe(415);
+  expect((await request.post("/api/rl/v1/workspaces/ap/governance/uploads/stream", { headers: { ...stream, "X-Ruleledger-Upload-Metadata": "" },
+    data: Buffer.from("%PDF") })).status()).toBe(415);
 });
 
 test("an answer cites its sources and shows the older rule", async ({ page }) => {
@@ -58,6 +67,31 @@ test("an answer cites its sources and shows the older rule", async ({ page }) =>
   await expect(rail).toContainText("client: Northwind");
   const sent = (await calls(page)).filter((c) => c.path === "/v1/workspaces/ap/answers" && c.method === "POST");
   expect(sent.at(-1)?.auth).toBe("Bearer e2e-dev-token");  // the proxy attached the token; the page never had it
+});
+
+test("an owner retires a rule from an answer's sources; it goes to review", async ({ page, request }) => {
+  await ask(page, "What is the price tolerance?");
+  const rail = page.getByRole("complementary", { name: "Sources" });
+  await rail.getByRole("button", { name: "Retire this rule…" }).click();
+  const form = rail.getByRole("group", { name: "Retire a rule" });
+  await form.getByLabel("No longer applies from").fill("2026-01-01");
+  await form.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await form.getByLabel("Why it ends (for the reviewer)").fill("Dropped in SOP v4.0");
+  await form.getByRole("button", { name: "Send for review" }).click();
+  await expect(form).toContainText("The end date must fall while the rule is in force");
+  await form.getByLabel("No longer applies from").fill("2027-01-01");
+  await form.getByRole("button", { name: "Send for review" }).click();
+  await expect(rail.getByText("Retirement sent for review.")).toBeVisible();
+  const sent = (await calls(page)).filter((c) => c.path === "/v1/workspaces/ap/governance/rules/retirement").pop();
+  expect(sent?.body).toMatchObject({ retire_on: "2027-01-01", reviewer_id: "priya", rationale: "Dropped in SOP v4.0" });
+  await request.get("http://127.0.0.1:4010/__role?role=employee");
+  try {
+    await ask(page, "What is the price tolerance?");
+    await expect(page.getByRole("complementary", { name: "Sources" })).toContainText("Price tolerance");
+    await expect(page.getByRole("button", { name: "Retire this rule…" })).toHaveCount(0);
+  } finally {
+    await request.get("http://127.0.0.1:4010/__role?role=owner");
+  }
 });
 
 test("an expired session sends you to sign in and back; the account menu signs out", async ({ page }) => {

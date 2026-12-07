@@ -11,6 +11,18 @@ export function bodyLimit(path: string): number {
   return /^\/v1\/workspaces\/[^/]+\/governance\/uploads\/binary$/.test(path) ? MAX_BINARY_UPLOAD_BODY : MAX_BODY;
 }
 
+/** Raw document uploads: the file's bytes as they are, with integrity metadata in one header. */
+export const MAX_STREAM_UPLOAD = 16_777_216;
+
+export function isStreamUpload(method: string, path: string): boolean {
+  return method === "POST" && /^\/v1\/workspaces\/[^/]+\/governance\/uploads\/stream$/.test(path);
+}
+
+/** The metadata header the API validates (percent-encoded JSON); the proxy only bounds it. */
+export function streamMetadataOk(value: string | null): boolean {
+  return typeof value === "string" && value.length > 0 && value.length <= 8192 && /^[\x21-\x7e]+$/.test(value);
+}
+
 /** The only response the proxy passes through as bytes: a reviewer's copy of a quarantined original, always as a download. */
 export function isOriginalDownload(method: string, path: string): boolean {
   return method === "GET" && /^\/v1\/workspaces\/[^/]+\/governance\/uploads\/[^/]+\/reviews\/[^/]+\/original$/.test(path);
