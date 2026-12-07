@@ -4,6 +4,8 @@ Trusted worker/administrator callers only. This is not a customer upload API;
 rights, malware screening, source ACL sync and S3 are outstanding gates.
 """
 
+import threading
+import time
 from dataclasses import dataclass
 from hashlib import sha256
 from uuid import uuid4
@@ -15,6 +17,19 @@ from ruleledger.ingestion.evidence_objects import ObjectRef
 
 class IntakeRejected(ValueError):
     pass
+
+
+# A parse holds its job for LEASE_SECONDS and renews while it works (ADR-104). The ceiling bounds how long a
+# hung parser can keep a job: 2 minutes plus 1 minute per MiB, at most 15 minutes, after which renewal stops,
+# the lease lapses and the job is retried like any lost attempt.
+LEASE_SECONDS = 60
+BASE_PARSE_SECONDS = 120
+PARSE_SECONDS_PER_MIB = 60
+MAX_PARSE_SECONDS = 900
+
+
+def parse_ceiling(size: int) -> float:
+    return min(MAX_PARSE_SECONDS, BASE_PARSE_SECONDS + PARSE_SECONDS_PER_MIB * size / (1024 * 1024))
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,13 +96,62 @@ def claim_job(connection, organization_id: str) -> Lease | None:
             return None
         scope = (organization_id,*row)
         cur.execute("""UPDATE ingestion_jobs SET status='running',attempts=attempts+1,lease_token=%s,
-            lease_until=clock_timestamp()+interval '60 seconds',error_code=NULL WHERE organization_id=%s AND source_id=%s AND revision_id=%s""", (token,*scope))
+            lease_until=clock_timestamp()+make_interval(secs => %s),error_code=NULL
+            WHERE organization_id=%s AND source_id=%s AND revision_id=%s""", (token,LEASE_SECONDS,*scope))
         cur.execute('''SELECT p.media_type,p.payload,p.object_bucket,p.object_key,p.object_version,p.object_size,r.content_sha256
             FROM revision_payloads p JOIN source_revisions r ON (r.organization_id,r.source_id,r.id)=(p.organization_id,p.source_id,p.revision_id)
             WHERE p.organization_id=%s AND p.source_id=%s AND p.revision_id=%s''',scope)
         media_type,payload,bucket,key,version,size,digest=cur.fetchone()
         return Lease(*scope,token,media_type,bytes(payload) if payload is not None else None,
                      ObjectRef(bucket,key,version,size,digest) if payload is None else None)
+
+
+def renew_lease(connection, lease: Lease, *, seconds: int | None = None) -> bool:
+    """Extend the lease only while this attempt still owns it. False means stop: the job is someone else's."""
+    with connection.transaction(), connection.cursor() as cur:
+        cur.execute("""UPDATE ingestion_jobs SET lease_until=clock_timestamp()+make_interval(secs => %s)
+            WHERE organization_id=%s AND source_id=%s AND revision_id=%s
+              AND status='running' AND lease_token=%s AND lease_until>clock_timestamp()""",
+            (LEASE_SECONDS if seconds is None else seconds,lease.organization_id,lease.source_id,lease.revision_id,lease.token))
+        return cur.rowcount == 1
+
+
+class _Heartbeat:
+    """Renews a parse lease from a background thread while the parser runs.
+
+    The parser never touches the database, so the thread may use the worker's connection (psycopg
+    serialises access). Renewal stops at the ceiling, on the first failed renewal, or when stopped.
+    """
+
+    def __init__(self, connection, lease: Lease, ceiling: float):
+        self._connection, self._lease = connection, lease
+        self._deadline = time.monotonic() + ceiling
+        self._stop = threading.Event()
+        self.lost = False
+        self.renewals = 0
+        self._thread = threading.Thread(target=self._run, name='parse-lease', daemon=True)
+
+    def _run(self):
+        while not self._stop.wait(LEASE_SECONDS / 3):
+            if time.monotonic() >= self._deadline:
+                return
+            try:
+                if not renew_lease(self._connection, self._lease):
+                    self.lost = True
+                    return
+                self.renewals += 1
+            except Exception:  # noqa: BLE001 - a broken renewal must never crash the parse; the lease simply lapses
+                self.lost = True
+                return
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+        return False
 
 
 def finish_job(connection, lease: Lease, *, blocks=(), failure: str | None = None) -> bool:
@@ -124,15 +188,17 @@ def process_one(connection, organization_id: str, *, object_store=None, ocr=None
     lease = claim_job(connection, organization_id)
     if lease is None:
         return False
+    size = lease.object_ref.size if lease.object_ref is not None else len(lease.payload or b'')
     try:
-        payload=lease.payload
-        if lease.object_ref is not None:
-            if object_store is None:
-                raise IntakeRejected('Evidence storage unavailable')
-            payload=object_store.get(lease.organization_id,lease.source_id,lease.revision_id,lease.object_ref)
-            if not isinstance(payload,bytes) or len(payload)!=lease.object_ref.size or sha256(payload).hexdigest()!=lease.object_ref.digest:
-                raise IntakeRejected('Evidence object integrity mismatch')
-        blocks = parse_document(payload,lease.media_type,ocr=ocr)
+        with _Heartbeat(connection, lease, parse_ceiling(size)):
+            payload=lease.payload
+            if lease.object_ref is not None:
+                if object_store is None:
+                    raise IntakeRejected('Evidence storage unavailable')
+                payload=object_store.get(lease.organization_id,lease.source_id,lease.revision_id,lease.object_ref)
+                if not isinstance(payload,bytes) or len(payload)!=lease.object_ref.size or sha256(payload).hexdigest()!=lease.object_ref.digest:
+                    raise IntakeRejected('Evidence object integrity mismatch')
+            blocks = parse_document(payload,lease.media_type,ocr=ocr)
     except ParseReviewRequired:
         return finish_job(connection,lease,failure='review_required')
     except Exception:

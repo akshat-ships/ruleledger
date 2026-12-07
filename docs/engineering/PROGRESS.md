@@ -362,3 +362,20 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Attachments of accepted forwarded email (PDF, Office, CSV, images; content checked against format, at most ten) become sources with the address's readers.
 - The web app uploads documents as raw bytes with size and SHA-256 (the API's existing stream route) instead of base64 JSON; the proxy bounds and forwards them.
 - Not done: files added to an older Slack thread later are not picked up; attachments from mailbox and Gmail connectors are still recorded by name only.
+
+## 2026-12-07 — M27 the Ledger identity (branch `m27/ledger-identity`)
+
+- New visual identity across the web app: light and dark themes (chosen before first paint), Source Serif 4 for titles and rule text, Public Sans for the interface, a green accent for current rules, red for corrections, amber for anything waiting. Colour values live only in `web/tailwind.config.ts` (`npm run check:tokens`). The answer sits on ruled lines like a ledger entry. Design notes in `web/DESIGN.md`.
+- Not done: no user research behind the choices; the Teams and Slack apps were restyled in M28.
+
+## 2026-12-07 — M28 visual pass (branch `m28/visual-pass`)
+
+- Every page and tab screenshotted in both themes at desktop and phone width with an axe check (WCAG 2.1 AA): 0 findings, 0 console errors (`SWEEP=1 npx playwright test e2e/sweep.spec.ts`; `LIVE_URL=…` runs the same against a real API).
+- Fixed what the sweep and a run against synthetic staging found: warning colours, raw status and role codes on screen, sources shown by id (now by upload title, connection name or "Email sent to …", also in Review and Documents to update), passage locators in words ("page 3, line 12"), a rule sentence taken as a document's title, no branded sign-in page (expired sessions landed on next-auth's default page, whose logo the CSP blocked), keyboard gaps in the account panel, dates in cards and e-mails ("1 May 2026"), an HTML body for change e-mails, Teams and Slack app colours.
+- Not done: an answer citing a heading-less upload says "Source 1"; showing the uploader's title there needs the worker role to read upload titles, which was left for a deliberate decision.
+
+## 2026-12-07 — M29 parse leases renew (branch `m29/lease-and-drops`)
+
+- A parse renews its 60 s lease every 20 s while it works, only while it still owns the job, up to 2 min + 1 min per MiB (at most 15 min); a hung parse still lapses and is retried (ADR-104).
+- Evidence: a 15.7 MiB, 32-page scanned PDF (the largest tested, just under the 16 MiB cap) parsed in 76 s on attempt 1 with a rival worker polling every 5 s; on the previous code the rival took the job at about 60 s and the first attempt's work was refused (DRILLS.md). Six database tests with a 3 s lease cover renewal, crash recovery, lost leases, the ceiling and unchanged failure outcomes.
+- Not done: upload screening still has a flat 60 s lease (not drilled; the scanner has its own timeout); renewal is time-based, not per page, so a parser stuck before the ceiling holds its job until the ceiling.

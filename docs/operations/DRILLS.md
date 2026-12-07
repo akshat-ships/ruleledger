@@ -67,9 +67,22 @@ point-in-time backup.
 | Queue | Lease | Recovery after a crashed worker |
 |---|---|---|
 | Answers | 90 s, renewed before each model call | ≤ 90 s (drilled) |
-| Parsing, upload screening | 60 s | ≤ 60 s (not drilled) |
+| Parsing | 60 s, renewed every 20 s while the parse runs, up to 2 min + 1 min per MiB (at most 15 min) | ≤ 60 s; a slow parse is not retried (drilled, below) |
+| Upload screening | 60 s | ≤ 60 s (not drilled) |
 | Extraction | 5 min | ≤ 5 min; background work nobody waits on interactively |
 | Connector sync | 10 min | ≤ 10 min; background |
+
+### Large scanned document (2026-12-07)
+
+A 32-page scanned PDF of 15.7 MiB (just under the 16 MiB cap), OCR with Tesseract on a shared 2-vCPU container,
+with a second worker trying to claim the job every 5 s:
+
+| Code | Parse time | Rival claims | Outcome |
+|---|---|---|---|
+| Before ADR-104 | 76 s | 1 (at about 60 s) | first worker's finish refused; job re-queued, attempt 2 |
+| With renewal | 76 s | 0 of 15 | parsed on attempt 1, 538 blocks |
+
+OCR runs at about 2.2 s per page here, so any scanned PDF over roughly 27 pages needed more than one lease.
 
 ## Production mapping (not yet deployed)
 
