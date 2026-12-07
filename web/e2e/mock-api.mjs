@@ -347,6 +347,11 @@ createServer(async (req, res) => {
     return send(res, 202, { request_id: `req-${calls.length}`, status: "awaiting_admin_validation" });
   }
   if (p === `${W}/governance/findings` && req.method === "GET") return send(res, 200, { findings: state.findings });
+  if (p === `${W}/governance/rules/retirement`) {
+    const b = JSON.parse(body);
+    if (b.retire_on < "2026-04-02") return send(res, 409, { detail: "The end date must fall while the rule is in force" });
+    return send(res, 201, { candidate_id: "cand-direct" });
+  }
   const finding = /\/governance\/findings\/([^/]+)\/(retirement|decision)$/.exec(p);
   if (finding) {
     const b = JSON.parse(body);

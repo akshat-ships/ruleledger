@@ -207,6 +207,27 @@ class KnowledgeScanTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM claim_versions WHERE claim_id=%s", (self.price,)).fetchone()[0], 2)  # nothing deleted
 
 
+    def test_an_owner_can_retire_a_rule_directly_once(self):
+        from datetime import datetime, timedelta, timezone
+        from ruleledger.persistence.human_review import assign_candidate
+        from ruleledger.persistence.knowledge_scan import FindingUnavailable, propose_retirement
+        from ruleledger.persistence.publication import PublicationRejected
+        old = self.publish('sop31', self.price, 2)
+        end = datetime.now(timezone.utc) + timedelta(days=30)
+        with self.assertRaises(PublicationRejected):
+            propose_retirement(self.db, **self.scope, identity=self.reviewer, finding_id=None, version_id=old, retire_at=end, rationale='Dropped')
+        with self.assertRaises(FindingUnavailable):
+            propose_retirement(self.db, **self.scope, identity=self.owner, finding_id=None, version_id='no-such-rule', retire_at=end,
+                               rationale='Dropped')
+        candidate = propose_retirement(self.db, **self.scope, identity=self.owner, finding_id=None, version_id=old, retire_at=end,
+                                       rationale='Dropped in v4.0')['candidate_id']
+        self.assertEqual(self.db.execute('SELECT kind,replaces_version_id FROM candidates WHERE id=%s', (candidate,)).fetchone(), ('retirement', old))
+        assign_candidate(self.db, **self.scope, identity=self.owner, candidate_id=candidate, reviewer_id='reviewer', rationale='route')
+        with self.assertRaisesRegex(FindingUnavailable, 'already waiting'):
+            propose_retirement(self.db, **self.scope, identity=self.owner, finding_id=None, version_id=old, retire_at=end, rationale='Again')
+        audit = self.db.execute("SELECT subject_type,subject_id FROM governance_audit WHERE action='propose_retirement'").fetchone()
+        self.assertEqual(audit, ('version', old))
+
     def test_the_least_privilege_governance_role_can_handle_findings(self):
         from datetime import datetime, timedelta, timezone
         from psycopg import sql

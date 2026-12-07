@@ -60,6 +60,31 @@ test("an answer cites its sources and shows the older rule", async ({ page }) =>
   expect(sent.at(-1)?.auth).toBe("Bearer e2e-dev-token");  // the proxy attached the token; the page never had it
 });
 
+test("an owner retires a rule from an answer's sources; it goes to review", async ({ page, request }) => {
+  await ask(page, "What is the price tolerance?");
+  const rail = page.getByRole("complementary", { name: "Sources" });
+  await rail.getByRole("button", { name: "Retire this rule…" }).click();
+  const form = rail.getByRole("group", { name: "Retire a rule" });
+  await form.getByLabel("No longer applies from").fill("2026-01-01");
+  await form.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await form.getByLabel("Why it ends (for the reviewer)").fill("Dropped in SOP v4.0");
+  await form.getByRole("button", { name: "Send for review" }).click();
+  await expect(form).toContainText("The end date must fall while the rule is in force");
+  await form.getByLabel("No longer applies from").fill("2027-01-01");
+  await form.getByRole("button", { name: "Send for review" }).click();
+  await expect(rail.getByText("Retirement sent for review.")).toBeVisible();
+  const sent = (await calls(page)).filter((c) => c.path === "/v1/workspaces/ap/governance/rules/retirement").pop();
+  expect(sent?.body).toMatchObject({ retire_on: "2027-01-01", reviewer_id: "priya", rationale: "Dropped in SOP v4.0" });
+  await request.get("http://127.0.0.1:4010/__role?role=employee");
+  try {
+    await ask(page, "What is the price tolerance?");
+    await expect(page.getByRole("complementary", { name: "Sources" })).toContainText("Price tolerance");
+    await expect(page.getByRole("button", { name: "Retire this rule…" })).toHaveCount(0);
+  } finally {
+    await request.get("http://127.0.0.1:4010/__role?role=owner");
+  }
+});
+
 test("an expired session sends you to sign in and back; the account menu signs out", async ({ page }) => {
   await page.goto("/changes");
   if ((page.viewportSize()?.width ?? 0) >= 768) {

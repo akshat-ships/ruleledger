@@ -378,6 +378,8 @@ class ApiTests(unittest.TestCase):
             self.assertEqual((result.status_code,result.json()),(201,{'candidate_id':'c1'}))
             self.assertEqual((retire.call_args.kwargs['finding_id'],str(retire.call_args.kwargs['retire_on'])),('f1','2026-12-31'))
             self.assertEqual(client.post(base+'/f1/retirement',json={**body,'retire_on':'soon'},headers=headers).status_code,422)
+            direct=client.post('/v1/workspaces/admissions/governance/rules/retirement',json=body,headers=headers)
+            self.assertEqual((direct.status_code,retire.call_args.kwargs['finding_id']),(201,None))
         with patch('ruleledger.api.governance._retire_and_assign',side_effect=FindingUnavailable('The end date must fall while the rule is in force')):
             result=client.post(base+'/f1/retirement',json=body,headers=headers)
             self.assertEqual((result.status_code,result.json()['detail']),(409,'The end date must fall while the rule is in force'))

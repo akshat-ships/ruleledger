@@ -455,6 +455,11 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     def finding_retirement(workspace_id:str,finding_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:FindingRetirement,identity=Depends(verified_identity)):
         return invoke(_retire_and_assign,workspace_id,identity,finding_id=finding_id,**body.model_dump())
 
+    @router.post('/rules/retirement',status_code=201)
+    def retire_rule(workspace_id:str,body:FindingRetirement,identity=Depends(verified_identity)):
+        """Retire a rule directly (for example from an answer's sources), without a finding; review follows as usual."""
+        return invoke(_retire_and_assign,workspace_id,identity,finding_id=None,**body.model_dump())
+
     @router.post('/connections/{request_id}/pause')
     def pause_connection(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:ConnectionPause,identity=Depends(verified_identity)):
         return invoke(connection_requests.set_paused,workspace_id,identity,request_id=request_id,paused=body.paused)

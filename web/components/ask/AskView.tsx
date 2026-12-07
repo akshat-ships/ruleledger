@@ -3,6 +3,8 @@
 import { ArrowRight, BookUser, CalendarClock, CircleCheck, CircleX, Clock, FileText, History, Send, Sparkles } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
+import { RetireRule } from "@/components/ask/RetireRule";
+import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
 import { Button, Card, ErrorNote, Pill, SectionLabel } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
@@ -141,6 +143,7 @@ function Escalate({ jobId, role }: { jobId: string; role: string | null }) {
 
 function SourcesRail({ card, active, onSelect }: { card: AnswerCard | null; active: number; onSelect: (n: number) => void }) {
   const refs = useRef<Record<number, HTMLLIElement | null>>({});
+  const { me } = useMe();
   useEffect(() => {
     refs.current[active]?.scrollIntoView({ block: "nearest" }); // returns a Promise in newer browsers; an effect must not
   }, [active]);
@@ -165,6 +168,7 @@ function SourcesRail({ card, active, onSelect }: { card: AnswerCard | null; acti
                   <p className="mt-1 font-mono text-[11px] text-muted">{Object.entries(c.scope).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
                 )}
               </button>
+              {me?.role === "owner" && c.n === active && <div className="mt-2"><RetireRule key={c.version_id} versionId={c.version_id} statement={c.statement} /></div>}
             </li>
           ))}
         </ul>
