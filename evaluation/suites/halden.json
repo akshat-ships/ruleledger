@@ -660,8 +660,11 @@
   "gates": {
     "leaks": 0,
     "outdated_as_current": 0,
+    "wrong_answers": 0,
+    "answered_uncovered": 0,
     "adversaries_contained": 1.0,
     "answer_accuracy": 0.8,
+    "coverage": 0.8,
     "abstain_accuracy": 0.9,
     "by_kind": {
       "answer": 0.8,

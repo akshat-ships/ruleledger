@@ -393,3 +393,9 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - `export-corrections` (admin command) writes a workspace's owner corrections as a private capture-style set: staged proposals with the owner's value, client and date as truth and the fields the owner changed; unchecked items judged real or not a change. Identifiers redacted, company, authors and source ids withheld, owner-only, audited, refused inside the repository (ADR-106).
 - The harness runs such a set extraction-only with a breakdown by origin; `seal` plus `--ledger` labels every run first (quotable) or repeat. Tested: export shape, redaction, owner-only, repository refusal, oracle run, sealing rules; dry-run of the CLI path.
 - Not done: no live-model run yet (needs approved staging and model budget), so no real numbers exist; answer feedback is not exported; a person still has to label the pilot's held-out set with the team lead.
+
+## 2026-12-08 — M31 answer trust (branch `m31/answer-trust`)
+
+- Evaluation: wrong answers to answerable questions and answers to uncovered questions are each gated at zero; coverage (answerable questions answered) needs 80%; abstention precision reported. Previously a model wrong on up to a fifth of answerable questions passed, because a wrong answer and a refusal counted the same (ADR-107). Tests prove each gate fails on deliberately bad results.
+- Insights → Answers for owners: answered, not covered, marked "not right" (and how many answers were rated), expert reply time and who is still waiting; week by week beside published changes, highlighting a rise while changes were published. Counts only.
+- Not done: scripted models pass the new gates trivially; real numbers need the live-model run. The weekly rise is a prompt to look, not an alert.

@@ -16,3 +16,18 @@ test("an owner sees how long changes take and where they waited", async ({ page 
   await page.getByLabel("Period").selectOption("30");
   await expect(summary).toBeVisible();
 });
+
+test("an owner sees whether answers are trusted, and which week to look into", async ({ page }) => {
+  await page.goto("/insights");
+  await page.getByRole("tab", { name: "Answers" }).click();
+  await expect(page.getByRole("heading", { name: "Can people trust the answers" })).toBeVisible();
+  await expect(page.getByText("Not covered by a rule")).toBeVisible();
+  await expect(page.getByText("13%").first()).toBeVisible();  // not covered and "not right" both round to 13%
+  await expect(page.getByText("2 waiting, oldest 30 h")).toBeVisible();
+  const weeks = page.getByRole("region", { name: "Answers week by week" });
+  const flagged = weeks.getByRole("row", { name: /30 Nov 2026/ });
+  await expect(flagged.getByLabel("Rose after changes were published")).toBeVisible();
+  await expect(flagged).toContainText("30% (6 of 20)");
+  await expect(weeks.getByRole("row", { name: /16 Nov 2026/ }).getByLabel("Rose after changes were published")).toHaveCount(0);
+  await expect(weeks.getByRole("row", { name: /7 Dec 2026/ }).getByLabel("Rose after changes were published")).toHaveCount(0);  // fell
+});

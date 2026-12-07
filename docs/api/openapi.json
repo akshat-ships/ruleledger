@@ -2102,6 +2102,60 @@
     "summary": "Lookup"
    }
   },
+  "/v1/workspaces/{workspace_id}/governance/answer-trust": {
+   "get": {
+    "operationId": "answer_trust_report_v1_workspaces__workspace_id__governance_answer_trust_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "default": 90,
+       "maximum": 366,
+       "minimum": 1,
+       "title": "Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Answer Trust Report"
+   }
+  },
   "/v1/workspaces/{workspace_id}/governance/approval-alerts": {
    "get": {
     "operationId": "approval_alerts_v1_workspaces__workspace_id__governance_approval_alerts_get",
