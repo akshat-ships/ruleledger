@@ -51,3 +51,59 @@ class DatabaseUrlTests(unittest.TestCase):
             self.assertEqual(os.stat(first).st_mode & 0o777, 0o600)
             with open(first) as file:
                 self.assertEqual(file.read(), ca)
+
+
+@unittest.skipIf(psycopg is None, 'psycopg not installed')
+class ApiSettingsTests(unittest.TestCase):
+    """The AWS API wires every role it is given, keeps a feature off when its role is absent, and signs in with Entra."""
+    TENANT = '11111111-2222-3333-4444-555555555555'
+
+    def config(self, **extra):
+        return {'organization_id': 'org', 'database_host': 'db.ap-south-1.rds.amazonaws.com',
+                'rds_ca_pem': '-----BEGIN CERTIFICATE-----\nTESTONLY\n-----END CERTIFICATE-----\n',
+                'issuer': f'https://login.microsoftonline.com/{self.TENANT}/v2.0', 'audience': 'api-client-id',
+                'entra_tenant_id': self.TENANT, 'entra_scope': 'access_as_user',
+                'passwords': {'read': 'a', 'answer': 'b', 'governance': 'c'}, **extra}
+
+    def settings(self, config):
+        from psycopg.conninfo import conninfo_to_dict
+        from ruleledger import aws_runtime
+        with patch.dict(os.environ, {'AWS_REGION': 'ap-south-1'}), patch.dict(aws_runtime._CA_FILES, clear=True):
+            s = aws_runtime.api_settings(config)
+        user = lambda url: conninfo_to_dict(url)['user'] if url else None  # noqa: E731
+        return s, user
+
+    def test_core_roles_only_keep_uploads_admin_and_scim_off(self):
+        s, user = self.settings(self.config())
+        self.assertEqual((user(s.database_url), user(s.answer_database_url), user(s.governance_database_url)),
+                         ('rl_api_read', 'rl_api_answer', 'rl_governance'))
+        self.assertEqual((s.release_database_url, s.administration_database_url, s.scim_database_url, s.enable_binary_uploads),
+                         (None, None, None, False))
+        self.assertEqual((s.entra_tenant_id, s.entra_scope), (self.TENANT, 'access_as_user'))
+
+    def test_each_provisioned_role_turns_its_feature_on_with_its_own_login(self):
+        config = self.config(scim_token_sha256='a' * 64)
+        config['passwords'].update(release='d', administration='e', scim='f')
+        s, user = self.settings(config)
+        self.assertEqual((user(s.release_database_url), user(s.administration_database_url), user(s.scim_database_url)),
+                         ('rl_release', 'rl_administration', 'rl_scim'))
+        self.assertTrue(s.enable_binary_uploads)
+        self.assertEqual(s.scim_token_sha256, 'a' * 64)
+
+    def test_a_scim_token_without_its_role_is_ignored_and_bad_config_fails_closed(self):
+        s, _ = self.settings(self.config(scim_token_sha256='a' * 64))
+        self.assertIsNone(s.scim_token_sha256)
+        with self.assertRaises(RuntimeError):
+            self.settings(self.config(passwords=['read', 'answer']))
+        broken = self.config()
+        broken['passwords']['release'] = ''
+        with self.assertRaises(RuntimeError):
+            self.settings(broken)
+
+    def test_screening_lane_is_its_own_configuration(self):
+        from ruleledger import aws_runtime
+        config = {'organization_id': 'org', 'database_host': 'db.ap-south-1.rds.amazonaws.com'}
+        env = {'RULELEDGER_AWS_RUNTIME': '1', 'RULELEDGER_LANE': 'api', 'RULELEDGER_ORGANIZATION_ID': 'org',
+               'RULELEDGER_DATABASE_HOST': config['database_host'], 'RULELEDGER_RUNTIME_SECRET': json.dumps(config)}
+        with patch.dict(os.environ, env, clear=True), self.assertRaisesRegex(RuntimeError, 'not approved for this lane'):
+            aws_runtime.run_screening()

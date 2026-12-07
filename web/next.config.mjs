@@ -16,6 +16,8 @@ const csp = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // A self-contained server (node server.js) for the container image (infrastructure/Dockerfile.web).
+  output: "standalone",
   poweredByHeader: false,
   devIndicators: false, // the dev badge sits over the sidebar's account button
   // Agent instructions live in the repository's own AGENTS.md; don't let Next generate web/AGENTS.md.

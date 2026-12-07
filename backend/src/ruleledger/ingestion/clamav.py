@@ -15,7 +15,16 @@ class ClamAVScanner:
     scanner_id = 'clamav-local'
 
     def __init__(self, socket_path, *, timeout=15, now=lambda:datetime.now(UTC)):
-        if not isinstance(socket_path,str) or not Path(socket_path).is_absolute() or '\x00' in socket_path or not 1<=timeout<=30:
+        """`socket_path` is an absolute Unix socket path, or `127.0.0.1:<port>` for a daemon in the same task (ADR-109):
+        loopback only, so the scanner never sends a document off the host."""
+        if not isinstance(socket_path,str) or '\x00' in socket_path or not 1<=timeout<=30:
+            raise ValueError('Invalid scanner configuration')
+        loopback=re.fullmatch(r'127\.0\.0\.1:([0-9]{1,5})',socket_path)
+        if loopback and 1<=int(loopback[1])<=65535:
+            self.family,self.address=socket.AF_INET,('127.0.0.1',int(loopback[1]))
+        elif Path(socket_path).is_absolute():
+            self.family,self.address=socket.AF_UNIX,socket_path
+        else:
             raise ValueError('Invalid scanner configuration')
         self.socket_path,self.timeout,self.now=socket_path,timeout,now
 
@@ -25,9 +34,9 @@ class ClamAVScanner:
             if duration<=0:
                 raise TimeoutError('Screening deadline exceeded')
             return duration
-        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+        with socket.socket(self.family,socket.SOCK_STREAM) as client:
             client.settimeout(remaining())
-            client.connect(self.socket_path)
+            client.connect(self.address)
             client.settimeout(remaining())
             client.sendall(message)
             reply=bytearray()

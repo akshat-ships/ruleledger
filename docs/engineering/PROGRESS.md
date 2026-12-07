@@ -404,3 +404,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 
 - "Who has seen this" on a change now also says how many people whose answer relied on the earlier rule have asked again since (and who has not), and how many questions were answered from the rule in the 14 days before versus since, flagging "may not be clear" when the daily rate more than half again exceeds the rate before (ADR-108). No new table, route or screen.
 - Not done: only questions asked through Ruleledger count; no comprehension spot checks.
+
+## 2026-12-08 — M33 deployable AWS staging (branch `m33/deploy-ready`)
+
+- AWS API wires every role it is given (release, administration, SCIM optional; absent means off) and signs in with Entra; no longer serves the old `frontend/` prototype (ADR-109).
+- `web/` deploys: standalone Next.js image, its own private ECS lane, the internal load balancer's default with the API's paths routed to the API; settings from its own secret.
+- Upload screening on AWS: screening lane plus a ClamAV sidecar on loopback (the scanner refuses any non-loopback host), live signature updates through a NAT gateway only the screening task may use, HTTPS only; screening leases now renew (fails without renewal, tested). Answers cite uploads by their title.
+- AWS_ACTIVATION.md lists all nine database roles, the web secret keys and the screening step. CI builds and probes all three images.
+- Not done: Terraform not run here (files parse with an HCL parser; CI validates and runs the contract tests); images built only in CI; uploads stay in the database in staging; inbound email and newer connectors not wired on AWS; base images not digest-pinned.

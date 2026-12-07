@@ -1,5 +1,6 @@
 """Trusted screening boundary. No HTTP caller can assert a scan verdict."""
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 import re
 from uuid import uuid4
@@ -36,7 +37,7 @@ def screen_upload(connection, *, organization_id, workspace_id, upload_id, scann
         connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))',(key,))
 
 
-def _screen_locked(connection,scope,scanner_id,scanner,finalize=None,object_store=None):
+def _screen_locked(connection,scope,scanner_id,scanner,finalize=None,object_store=None,keepalive=None):
     with connection.transaction():
         row=connection.execute('''SELECT payload,content_sha256,object_bucket,object_key,object_version,object_size FROM quarantined_uploads
             WHERE organization_id=%s AND workspace_id=%s AND id=%s AND status='quarantined' ''',scope).fetchone()
@@ -44,13 +45,15 @@ def _screen_locked(connection,scope,scanner_id,scanner,finalize=None,object_stor
         raise ValueError('Upload unavailable')
     digest=row[1]
     result=ScreeningResult('unavailable','unknown')
-    try:
-        payload=QuarantineContent.from_row(scope,*row).load(scope,object_store)
-        candidate=scanner(payload)
-        if isinstance(candidate,ScreeningResult) and candidate.verdict in ('clean','blocked','unavailable') and _identifier(candidate.scanner_version):
-            result=candidate
-    except Exception:
-        pass
+    # Between the two transactions nothing else uses the connection, so a lease heartbeat may (ADR-104).
+    with (keepalive() if keepalive is not None else nullcontext()):
+        try:
+            payload=QuarantineContent.from_row(scope,*row).load(scope,object_store)
+            candidate=scanner(payload)
+            if isinstance(candidate,ScreeningResult) and candidate.verdict in ('clean','blocked','unavailable') and _identifier(candidate.scanner_version):
+                result=candidate
+        except Exception:
+            pass
     with connection.transaction():
         # The session lock remains held; recheck immutable bytes.
         current=connection.execute('''SELECT payload,content_sha256,object_bucket,object_key,object_version,object_size FROM quarantined_uploads

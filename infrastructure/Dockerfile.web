@@ -1,0 +1,20 @@
+# Ruleledger web app (web/, Next.js) for the private ECS service beside the API (ADR-109).
+# Build: docker build -f infrastructure/Dockerfile.web --build-arg NEXT_PUBLIC_WORKSPACE_ID=<workspace> --platform linux/amd64 .
+# Runtime settings come from the task's secrets (NEXTAUTH_SECRET, AZURE_AD_CLIENT_SECRET) and environment; never baked in.
+FROM node:22-slim AS build
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+ARG NEXT_PUBLIC_WORKSPACE_ID
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN test -n "$NEXT_PUBLIC_WORKSPACE_ID" && npm run build
+
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=build /web/.next/standalone ./
+COPY --from=build /web/.next/static ./.next/static
+USER 10001:10001
+EXPOSE 3000
+CMD ["node", "server.js"]

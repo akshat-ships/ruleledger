@@ -118,7 +118,7 @@ class ParseLeaseTests(unittest.TestCase):
     def test_renewal_thread_never_outlives_the_parse(self):
         before = {t.name for t in threading.enumerate()}
         self.assertTrue(intake.process_one(self.db, 'a'))
-        self.assertNotIn('parse-lease', {t.name for t in threading.enumerate()} - before)
+        self.assertNotIn('lease-heartbeat', {t.name for t in threading.enumerate()} - before)
 
 
 if __name__ == '__main__':

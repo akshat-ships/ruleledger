@@ -6,6 +6,10 @@ output "image_repository" {
   value = aws_ecr_repository.application.repository_url
 }
 
+output "component_repositories" {
+  value = { for name, repo in aws_ecr_repository.component : name => repo.repository_url }
+}
+
 output "evidence_bucket" {
   value = aws_s3_bucket.evidence.id
 }

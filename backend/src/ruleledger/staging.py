@@ -105,6 +105,8 @@ def _roles(conn):
         'change_subscriptions','topic_policies','knowledge_topics','publications','claim_versions','version_evidence',
         'principal_contacts','notification_preferences','workspaces','candidates','approval_chains','approval_chain_steps',
         'approval_chain_members','candidate_chains','candidate_approval_votes','candidate_approval_delegations','external_approvers','source_audiences'})))
+    # Answer citations name an upload by its title; the worker reads that column and the keys, never the content (ADR-109).
+    grant(worker,'SELECT',('quarantined_uploads',),('organization_id','workspace_id','id','title'))
     grant(worker,'UPDATE',('candidate_step_alerts',),('delivered_at','delivered_to'))
     grant(worker,'UPDATE',('approval_links',),('revoked_at',))
     grant(worker,'UPDATE',('notification_preferences',),('last_digest_at',))

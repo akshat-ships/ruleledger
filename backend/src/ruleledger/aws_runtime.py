@@ -58,20 +58,52 @@ def database_url(config, name, role):
         raise RuntimeError('Invalid database configuration') from None
 
 
+# Optional API roles (ADR-109): each feature is on only when its role's password is in the API secret, so a
+# deployment that has not provisioned a role keeps that feature off instead of borrowing another role.
+OPTIONAL_API_ROLES = {'release': 'rl_release', 'administration': 'rl_administration', 'scim': 'rl_scim'}
+
+
+def api_settings(config):
+    """The API's settings from its runtime secret. Sign-in is Entra when `entra_tenant_id` is set, else pinned key."""
+    from ruleledger.api.config import Settings, parse_admin_subjects
+    passwords = config.get('passwords')
+    if not isinstance(passwords, dict):
+        raise RuntimeError('Invalid database configuration')
+    optional = {name: database_url(config, name, role) if name in passwords else None for name, role in OPTIONAL_API_ROLES.items()}
+    return Settings(config['organization_id'], config['issuer'], config['audience'], config.get('public_key', ''),
+        database_url(config, 'read', 'rl_api_read'), database_url(config, 'answer', 'rl_api_answer'),
+        database_url(config, 'governance', 'rl_governance'), optional['release'],
+        enable_binary_uploads=optional['release'] is not None,
+        connector_admin_subjects=parse_admin_subjects(config.get('connector_admin_subjects', [])),
+        public_url=config.get('public_url'), entra_tenant_id=config.get('entra_tenant_id'), entra_scope=config.get('entra_scope'),
+        scim_token_sha256=config.get('scim_token_sha256') if optional['scim'] else None, scim_database_url=optional['scim'],
+        administration_database_url=optional['administration'])
+
+
 def create_app():
-    from fastapi.staticfiles import StaticFiles
-    from ruleledger.api.config import Settings,parse_admin_subjects
+    """The API only; the web app (web/) runs as its own service and calls this one (ADR-109)."""
     from ruleledger.api.main import create_app as create_api
     from ruleledger.observability import configure_logging
     configure_logging()
-    config = configuration('api')
-    settings = Settings(config['organization_id'], config['issuer'], config['audience'], config['public_key'],
-        database_url(config, 'read', 'rl_api_read'), database_url(config, 'answer', 'rl_api_answer'),
-        database_url(config, 'governance', 'rl_governance'),
-        connector_admin_subjects=parse_admin_subjects(config.get('connector_admin_subjects',[])))
-    app = create_api(settings)
-    app.mount('/', StaticFiles(directory='/app/frontend', html=True), name='frontend')
-    return app
+    return create_api(api_settings(configuration('api')))
+
+
+def run_screening():
+    """Screening lane: scans quarantined uploads with the ClamAV daemon beside it (shared socket), as `rl_screening`."""
+    import signal
+    from threading import Event
+    from ruleledger.ingestion.clamav import ClamAVScanner
+    from ruleledger.ingestion.screening_cli import run_queue
+    from ruleledger.observability import configure_logging
+    from ruleledger.worker import postgres_factory
+    configure_logging()
+    config = configuration('screening')
+    url = database_url(config, 'screening', 'rl_screening')
+    scanner = ClamAVScanner(os.environ['RULELEDGER_CLAMD_SOCKET'])
+    stop = Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    return run_queue(postgres_factory(url, config['organization_id']), config['organization_id'], scanner.scanner_id, scanner, stop=stop)
 
 
 def build_worker():
