@@ -38,10 +38,10 @@ function ShareLink({ candidateId, step, person, name }: { candidateId: string; s
   };
   if (link) {
     return (
-      <div className="mt-2 space-y-1 rounded-xl bg-canvas p-2 text-xs text-ink">
+      <div className="mt-2 space-y-1 rounded-md bg-canvas p-2 text-xs text-ink">
         <p>Send this to {name} yourself. It works once, until {fmtDateTime(link.expires)}, and replaces any earlier link. Their decision is recorded as made through a link you shared.</p>
         <div className="flex items-center gap-2">
-          <code className="min-w-0 flex-1 truncate font-mono text-[11px]" aria-label={`Approval link for ${name}`}>{link.url}</code>
+          <code className="min-w-0 flex-1 truncate font-mono text-[12px]" aria-label={`Approval link for ${name}`}>{link.url}</code>
           <Button variant="outline" icon={Copy} onClick={() => navigator.clipboard?.writeText(link.url).then(() => setCopied(true), () => setCopied(false))}>
             {copied ? "Copied" : "Copy"}
           </Button>
@@ -71,9 +71,9 @@ export function ChainProgress({ chain, candidateId }: { chain: Progress; candida
             {chain.steps.filter((s) => s.position === position).map((s) => {
               const Icon = STEP_ICON[s.status];
               return (
-                <Card key={s.name} className={cx("p-3", s.status === "active" && "border-rose-line", s.status === "rejected" && "border-rose")}>
+                <Card key={s.name} className={cx("p-3", s.status === "active" && "border-accent-line", s.status === "rejected" && "border-accent")}>
                   <p className="flex items-center gap-2 text-sm font-medium text-ink">
-                    <Icon className={cx("h-4 w-4", s.status === "approved" ? "text-ink" : s.status === "waiting" ? "text-muted" : "text-rose")} aria-hidden />
+                    <Icon className={cx("h-4 w-4", s.status === "approved" ? "text-ink" : s.status === "waiting" ? "text-muted" : "text-accent")} aria-hidden />
                     {s.name}{s.external && <Pill>Client</Pill>}
                   </p>
                   <p className="mt-1 text-xs text-muted">
@@ -144,8 +144,8 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
     <article className="space-y-6" aria-label="Approval">
       <div>
         <p className="eyebrow">{preview.step}{preview.acting_for ? ` · on behalf of ${preview.acting_for}` : ""}</p>
-        <p className="mt-2 font-display text-xl font-semibold leading-snug">{preview.statement}</p>
-        <p className="mt-2 font-mono text-[11px] text-muted">
+        <p className="mt-2 font-serif text-xl font-semibold leading-snug">{preview.statement}</p>
+        <p className="mt-2 font-mono text-[12px] text-muted">
           effective {fmtDate(preview.valid_from)}{preview.valid_to ? ` – ${fmtDate(preview.valid_to)}` : ""}
           {Object.entries(preview.applicability).map(([k, v]) => ` · ${k}: ${v}`).join("")} · proposed by {preview.submitted_by}
         </p>
@@ -156,7 +156,7 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
           {preview.passages.map((p) => (
             <li key={`${p.source_id}/${p.locator}`}>
               <Card className="p-3">
-                <p className="font-mono text-[11px] text-muted">{[p.title ?? p.source_id, p.citation, p.locator].filter(Boolean).join(" · ")}</p>
+                <p className="font-mono text-[12px] text-muted">{[p.title ?? p.source_id, p.citation, p.locator].filter(Boolean).join(" · ")}</p>
                 <p className="mt-1 text-sm text-ink">{p.text ?? "The passage is no longer available."}</p>
               </Card>
             </li>
@@ -209,9 +209,9 @@ export function Approvals() {
         {items.map((a, n) => (
           <li key={a.candidate_id + a.step} className="shrink-0">
             <button type="button" onClick={() => setSelected(a.candidate_id)} aria-current={selected === a.candidate_id ? "true" : undefined}
-              className={cx("w-full rounded-xl px-3 py-2 text-left text-sm", selected === a.candidate_id ? "bg-ink text-surface" : "text-ink hover:bg-fill")}>
+              className={cx("w-full rounded-md px-3 py-2 text-left text-sm", selected === a.candidate_id ? "bg-accent-tint text-accent" : "text-ink hover:bg-fill")}>
               <span className="block">Change {n + 1} · {a.step}</span>
-              <span className={cx("block text-xs", selected === a.candidate_id ? "text-surface/80" : a.overdue ? "text-rose" : "text-muted")}>
+              <span className={cx("block text-xs", selected === a.candidate_id ? "text-surface/80" : a.overdue ? "text-accent" : "text-muted")}>
                 {a.overdue ? <><Timer className="mr-1 inline h-3 w-3" aria-hidden />overdue</> : a.due_at ? `due ${fmtDateTime(a.due_at)}` : ""}
               </span>
             </button>

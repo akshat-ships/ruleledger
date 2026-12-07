@@ -26,7 +26,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   return (
     <Card className="p-4">
       <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 font-display text-2xl font-semibold text-ink">{value}</p>
+      <p className="mt-1 font-serif text-2xl font-semibold text-ink">{value}</p>
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </Card>
   );
@@ -39,11 +39,11 @@ function ChangeRow({ change, longest }: { change: LeadTimeChange; longest: numbe
   return (
     <Card as="li" className="space-y-2 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm text-ink">{change.statement}</p>
-        <p className="font-display text-lg font-semibold text-ink">{duration(change.lead_hours)}</p>
+        <p className="font-serif text-[16px] text-ink">{change.statement}</p>
+        <p className="font-serif text-lg font-semibold text-ink">{duration(change.lead_hours)}</p>
       </div>
       <div className="h-2 w-full rounded-full bg-fill" aria-hidden>
-        <div className="h-2 rounded-full bg-rose" style={{ width: `${width}%` }} />
+        <div className="h-2 rounded-full bg-accent" style={{ width: `${width}%` }} />
       </div>
       <p className="text-xs text-muted">
         Said {fmtDate(change.said_at)}, published {fmtDate(change.published_at)}.
@@ -98,7 +98,7 @@ export function LeadTimeView({ embedded = false }: { embedded?: boolean }) {
               <ul className="mt-3 space-y-2" aria-label="Still waiting">
                 {report.in_flight.map((c) => (
                   <Card as="li" key={c.candidate_id} className="flex flex-wrap items-baseline justify-between gap-2 p-3">
-                    <span className="text-sm text-ink">{c.statement}</span>
+                    <span className="font-serif text-[15px] text-ink">{c.statement}</span>
                     <span className="text-xs text-muted">waiting on {c.waiting_on.join(", ")} · {duration(c.age_hours)} since it was said</span>
                   </Card>
                 ))}

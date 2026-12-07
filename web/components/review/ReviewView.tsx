@@ -80,8 +80,8 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
     <article className="space-y-6" aria-label="Candidate review">
       <div>
         <p className="eyebrow">{rec.action === "retire" ? "Proposed retirement" : "Proposed rule"}</p>
-        <p className={`mt-2 font-display text-xl font-semibold leading-snug ${rec.action === "retire" ? "text-muted line-through" : ""}`}>{preview.proposed_statement}</p>
-        <p className="mt-2 font-mono text-[11px] text-muted">
+        <p className={`mt-2 font-serif text-xl font-semibold leading-snug ${rec.action === "retire" ? "text-muted line-through" : ""}`}>{preview.proposed_statement}</p>
+        <p className="mt-2 font-mono text-[12px] text-muted">
           {rec.action === "retire" ? `no longer applies from ${fmtDate(from)}; still the answer for earlier dates` : `effective ${fmtDate(from)}${to ? ` – ${fmtDate(to)}` : ""}`}
           {Object.entries(preview.applicability).map(([k, v]) => ` · ${k}: ${v}`).join("")}
         </p>
@@ -93,7 +93,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
           {preview.passages.map((p) => (
             <li key={`${p.source_id}/${p.locator}`}>
               <Card className="p-3">
-                <p className="font-mono text-[11px] text-muted">{[p.title ?? p.source_id, p.citation, p.locator].filter(Boolean).join(" · ")}</p>
+                <p className="font-mono text-[12px] text-muted">{[p.title ?? p.source_id, p.citation, p.locator].filter(Boolean).join(" · ")}</p>
                 <p className="mt-1 text-sm text-ink">{p.text ?? "The passage is no longer available."}</p>
                 <ScanNote confidence={p.ocr_confidence} />
               </Card>
@@ -102,7 +102,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
         </ul>
       </div>
 
-      <Card className="space-y-2 border-rose-line bg-rose-tint p-4">
+      <Card className="space-y-2 border-accent-line bg-accent-tint p-4">
         <p className="eyebrow">Recommendation</p>
         <p className="text-[15px] font-semibold text-ink">{ACTION[rec.action]}</p>
         <p className="text-sm text-ink">{rec.reason}</p>
@@ -120,9 +120,9 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
             {preview.overlaps.map((o) => {
               const assessment = rec.assessments.find((a) => a.version_id === o.version_id);
               return (
-                <li key={o.version_id} className="rounded-2xl border border-hairline bg-surface p-3 text-sm">
-                  <p className="text-ink">{o.statement}</p>
-                  <p className="mt-1 font-mono text-[11px] text-muted">
+                <li key={o.version_id} className="rounded-lg border border-hairline bg-surface p-3 text-sm">
+                  <p className="font-serif text-[16px] text-ink">{o.statement}</p>
+                  <p className="mt-1 font-mono text-[12px] text-muted">
                     {fmtDate(o.valid_from)}{o.valid_to ? ` – ${fmtDate(o.valid_to)}` : " onwards"}{assessment ? ` · ${assessment.status}: ${assessment.reason}` : ""}
                   </p>
                 </li>
@@ -134,15 +134,15 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
 
       {preview.chain && <ChainProgress chain={preview.chain} candidateId={id} />}
       {preview.chain && preview.chain.status !== "approved" && (
-        <div role="alert" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+        <div role="alert" className="flex gap-2 rounded-lg border border-hairline bg-fill p-3 text-sm text-ink">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
           <span>{preview.chain.status === "rejected" ? "The approval chain rejected this change." : "The approval chain has not finished, so you can't publish yet. You can still reject it."}</span>
         </div>
       )}
 
       {!preview.policy.allowed && (
-        <div role="alert" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+        <div role="alert" className="flex gap-2 rounded-lg border border-hairline bg-fill p-3 text-sm text-ink">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
           <span>You can&apos;t approve this. {preview.policy.reasons.join(" ")} {preview.policy.requires && `It needs: ${preview.policy.requires}.`} You can still reject it.</span>
         </div>
       )}
@@ -202,7 +202,7 @@ function QuestionReview({ id, onDone }: { id: string; onDone: () => void }) {
     <article className="space-y-5" aria-label="Question review">
       <div>
         <p className="eyebrow">Question for you</p>
-        <p className="mt-2 font-display text-xl font-semibold leading-snug">{question.question}</p>
+        <p className="mt-2 font-serif text-xl font-semibold leading-snug">{question.question}</p>
       </div>
       {!closing ? (
         <>
@@ -260,21 +260,21 @@ function UploadReview({ uploadId, receiptId, onDone }: { uploadId: string; recei
     <article className="space-y-5" aria-label="Document review">
       <div>
         <p className="eyebrow">Document to admit</p>
-        <p className="mt-2 font-display text-xl font-semibold leading-snug">{doc.title}</p>
-        <p className="mt-1 font-mono text-[11px] text-muted">{doc.media_type} · {doc.size_bytes.toLocaleString()} bytes · SHA-256 {doc.content_sha256.slice(0, 12)}…</p>
+        <p className="mt-2 font-serif text-xl font-semibold leading-snug">{doc.title}</p>
+        <p className="mt-1 font-mono text-[12px] text-muted">{doc.media_type} · {doc.size_bytes.toLocaleString()} bytes · SHA-256 {doc.content_sha256.slice(0, 12)}…</p>
       </div>
       <p className="text-sm text-muted">Check that this document is what it claims to be and that the team may use it. Approving does not publish any rule; it lets the owner send it for processing.</p>
       {doc.binary ? (
         <div className="space-y-3">
-          <div role="note" className="flex gap-2 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+          <div role="note" className="flex gap-2 rounded-lg border border-hairline bg-fill p-3 text-sm text-ink">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
             <span>Open the original only in your organisation&apos;s approved environment for untrusted files. Screening is not a guarantee that it is safe.</span>
           </div>
           <Button icon={Download} onClick={() => download(`${base}/original`, `review-original.${ext}`).catch((e) => setError(message(e, "Could not download the original.")))}>
             Download the original
           </Button>
           <label className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={inspected} onChange={(e) => setInspected(e.target.checked)} className="h-4 w-4 accent-rose" />
+            <input type="checkbox" checked={inspected} onChange={(e) => setInspected(e.target.checked)} className="h-4 w-4 accent-accent" />
             I inspected the original in the approved environment
           </label>
         </div>
@@ -327,7 +327,7 @@ function Assigned() {
           return (
             <li key={item.kind + item.id} className="shrink-0">
               <button type="button" onClick={() => setSelected(item)} aria-current={active ? "true" : undefined}
-                className={cx("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm", active ? "bg-ink text-surface" : "text-ink hover:bg-fill")}>
+                className={cx("flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm", active ? "bg-accent-tint text-accent" : "text-ink hover:bg-fill")}>
                 <Icon className="h-4 w-4" aria-hidden />{NAME[item.kind]} {n}
               </button>
             </li>
@@ -354,7 +354,7 @@ const BASIS_TEXT: Record<string, string> = {
 function EffectiveDateNote({ proposal }: { proposal: Proposal }) {
   const basis = proposal.effective_basis ?? (proposal.effective_date_hint ? "stated" : "unresolved");
   return (
-    <p className={`text-xs ${basis === "ambiguous" || basis === "unresolved" ? "text-rose" : "text-muted"}`}>
+    <p className={`text-xs ${basis === "ambiguous" || basis === "unresolved" ? "text-accent" : "text-muted"}`}>
       {BASIS_TEXT[basis]}
       {proposal.effective_phrase ? <> · said &ldquo;{proposal.effective_phrase}&rdquo;</> : null}
       {proposal.effective_reference ? <> on {fmtDateTime(proposal.effective_reference)}</> : null}
@@ -376,12 +376,12 @@ function Mentions({ mentions, contradictions }: { mentions: Mention[]; contradic
     <div className="mt-3 space-y-2 rounded-md bg-canvas p-3" aria-label="Also said elsewhere">
       <p className="text-xs font-medium text-ink">
         Also said {mentions.length === 1 ? "once more" : `${mentions.length} more times`}
-        {contradictions > 0 && <span className="text-rose"> · {contradictions === 1 ? "1 says" : `${contradictions} say`} something different</span>}
+        {contradictions > 0 && <span className="text-accent"> · {contradictions === 1 ? "1 says" : `${contradictions} say`} something different</span>}
       </p>
       <ul className="space-y-1.5">
         {ordered.map((m) => (
           <li key={m.proposal_id} className="text-xs">
-            <span className={m.case_relation === "contradicts" ? "font-medium text-rose" : "text-muted"}>{RELATION_TEXT[m.case_relation]}</span>
+            <span className={m.case_relation === "contradicts" ? "font-medium text-accent" : "text-muted"}>{RELATION_TEXT[m.case_relation]}</span>
             <span className="text-muted"> · {m.source_id}{m.effective_reference ? ` · ${fmtDateTime(m.effective_reference)}` : ""}</span>
             <p className="mt-0.5 border-l-2 border-hairline pl-2 text-muted">&ldquo;{m.quote}&rdquo;</p>
           </li>
@@ -477,23 +477,23 @@ function Proposals() {
       {proposals.map((p) => (
         <Card as="li" key={p.proposal_id} className="p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <p className="text-[15px] text-ink">{p.statement}</p>
+            <p className="font-serif text-[17px] text-ink">{p.statement}</p>
             <Pill>{p.kind}</Pill>
           </div>
           {p.warnings && p.warnings.length > 0 && (
-            <div role="alert" className="mt-2 flex gap-2 rounded-2xl border border-rose bg-fill p-3 text-sm text-ink">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose" aria-hidden />
+            <div role="alert" className="mt-2 flex gap-2 rounded-lg border border-accent bg-fill p-3 text-sm text-ink">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
               <span>The source reads like instructions to an AI system ({p.warnings.join("; ")}). Check who wrote it before making it a rule;
                 it may be an attempt to slip a rule in.</span>
             </div>
           )}
           <p className="mt-2 border-l-2 border-hairline pl-3 text-sm text-muted">&ldquo;{p.quote}&rdquo;</p>
           <ScanNote confidence={p.ocr_confidence} />
-          <p className="mt-2 font-mono text-[11px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
+          <p className="mt-2 font-mono text-[12px] text-muted">{p.source_id} · {p.locator}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
           {p.mentions && p.mentions.length > 0 && <Mentions mentions={p.mentions} contradictions={p.contradictions ?? 0} />}
           {open === p.proposal_id
             ? <StageForm proposal={p} reviewers={reviewers} onDone={() => { setOpen(null); load(); }} />
-            : <div className="mt-3"><Button variant="rose-outline" onClick={() => setOpen(p.proposal_id)}>Make it a rule</Button></div>}
+            : <div className="mt-3"><Button variant="accent-outline" onClick={() => setOpen(p.proposal_id)}>Make it a rule</Button></div>}
         </Card>
       ))}
     </ul>
@@ -508,8 +508,8 @@ const FINDING: Record<Finding["kind"], string> = {
 function RuleLine({ statement, from, to, current }: { statement: string; from: string; to: string | null; current: boolean }) {
   return (
     <div>
-      <p className="text-[15px] text-ink">{statement}</p>
-      <p className="font-mono text-[11px] text-muted">
+      <p className="font-serif text-[17px] text-ink">{statement}</p>
+      <p className="font-mono text-[12px] text-muted">
         {current ? "in force" : "changed since"} · from {fmtDate(from)}{to ? ` until ${fmtDate(to)}` : ""}
       </p>
     </div>
@@ -556,10 +556,10 @@ function FindingCard({ finding, reviewers, onDone }: { finding: Finding; reviewe
         <RuleLine statement={finding.other_statement} from={finding.other_valid_from} to={finding.other_valid_to} current={!!finding.other_current} />
       )}
       <p className="text-sm text-muted">{finding.reason}</p>
-      <p className="font-mono text-[11px] text-muted">found {fmtDate(finding.first_seen)}</p>
+      <p className="font-mono text-[12px] text-muted">found {fmtDate(finding.first_seen)}</p>
       {!mode && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="rose-outline" onClick={() => setMode("retire")}>{pair ? "Retire one of them…" : "Retire this rule…"}</Button>
+          <Button variant="accent-outline" onClick={() => setMode("retire")}>{pair ? "Retire one of them…" : "Retire this rule…"}</Button>
           <Button variant="ghost" onClick={() => setMode("dismiss")}>It&apos;s fine…</Button>
         </div>
       )}
@@ -635,7 +635,7 @@ function Submissions() {
           {s.messages.map((m, i) => (
             <p key={i} className={cx("whitespace-pre-line text-sm", i === 0 && s.kind === "expert_reply" ? "text-muted" : "text-ink")}>{m}</p>
           ))}
-          <p className="font-mono text-[11px] text-muted">from {s.author_id} · {fmtDate(s.submitted_at)}</p>
+          <p className="font-mono text-[12px] text-muted">from {s.author_id} · {fmtDate(s.submitted_at)}</p>
           <TextArea label="Why" value={notes[s.submission_id] ?? ""} onChange={(v) => setNotes({ ...notes, [s.submission_id]: v })} rows={2} required
             hint="Taking it in sends it through screening and review like any document; nothing changes the rules yet." />
           <div className="flex gap-2">
@@ -673,10 +673,10 @@ function Alerts() {
           {alerts.map((a) => (
             <li key={`${a.candidate_id}/${a.step}/${a.kind}`} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-sm last:border-0">
               <span className="text-ink">
-                <span className={a.kind === "escalation" ? "font-semibold text-rose" : "font-semibold"}>{ALERT[a.kind]}</span>
+                <span className={a.kind === "escalation" ? "font-semibold text-accent" : "font-semibold"}>{ALERT[a.kind]}</span>
                 {" "}· step &ldquo;{a.step}&rdquo; · to {a.notify.join(", ") || "nobody configured"}
               </span>
-              <span className="font-mono text-[11px] text-muted">{fmtDateTime(a.raised_at)}{a.due_at ? ` · due ${fmtDateTime(a.due_at)}` : ""}</span>
+              <span className="font-mono text-[12px] text-muted">{fmtDateTime(a.raised_at)}{a.due_at ? ` · due ${fmtDateTime(a.due_at)}` : ""}</span>
             </li>
           ))}
         </ul>
@@ -701,10 +701,10 @@ function QueueList({ items }: { items: QueueItem[] }) {
     <Card className="overflow-hidden">
       {items.map((q) => (
         <div key={q.candidate_id} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-sm last:border-0">
-          <span className="text-ink">{q.reviewer_id}{!q.reviewer_allowed && <span className="text-rose"> · cannot approve ({q.requires})</span>}</span>
+          <span className="text-ink">{q.reviewer_id}{!q.reviewer_allowed && <span className="text-accent"> · cannot approve ({q.requires})</span>}</span>
           <span className="flex items-center gap-2">
             {q.risk === "high" && <Pill>High risk</Pill>}
-            {q.overdue ? <Pill icon={Timer}>Overdue</Pill> : <span className="font-mono text-[11px] text-muted">due {fmtDate(q.due_at)}</span>}
+            {q.overdue ? <Pill icon={Timer}>Overdue</Pill> : <span className="font-mono text-[12px] text-muted">due {fmtDate(q.due_at)}</span>}
           </span>
         </div>
       ))}

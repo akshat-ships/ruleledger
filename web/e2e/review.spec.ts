@@ -269,5 +269,7 @@ test("a retired rule shows in Changes as retired, with the date it stops applyin
   const item = page.getByRole("listitem").filter({ hasText: "Invoices: paper copies" });
   await expect(item).toContainText("Retired");
   await expect(item).toContainText("no longer applies from");
-  await expect(item.locator(".line-through")).toHaveCount(0);
+  // Struck through once, like a ledger entry that no longer applies; there is no "previous wording" line.
+  await expect(item.locator(".line-through")).toHaveCount(1);
+  await expect(item.locator(".line-through")).toHaveText("Keep a paper copy of every invoice over 1 lakh.");
 });

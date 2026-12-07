@@ -63,7 +63,7 @@ test("an answer cites its sources and shows the older rule", async ({ page }) =>
   await expect(answer.getByText("Price tolerance is 1% of line value.")).toHaveClass(/line-through/);  // older rule, struck through
   await answer.getByRole("button", { name: "Source 2" }).click();
   const rail = page.getByRole("complementary", { name: "Sources" });
-  await expect(rail.getByRole("button", { name: /§2 Client terms/ })).toHaveClass(/bg-rose-tint/);
+  await expect(rail.getByRole("button", { name: /§2 Client terms/ })).toHaveClass(/bg-accent-tint/);
   await expect(rail).toContainText("client: Northwind");
   const sent = (await calls(page)).filter((c) => c.path === "/v1/workspaces/ap/answers" && c.method === "POST");
   expect(sent.at(-1)?.auth).toBe("Bearer e2e-dev-token");  // the proxy attached the token; the page never had it
@@ -138,7 +138,7 @@ test("a calculation shows its working", async ({ page }) => {
 test("an uncovered question can be sent to an expert with consent", async ({ page }) => {
   await ask(page, "Is TDS deducted on Contoso freight?");
   const card = page.getByRole("article", { name: "Not covered" });
-  await expect(card).toContainText("The approved rules don't cover this.");
+  await expect(card).toContainText("No approved rule covers this yet.");
   await expect(card).toContainText("Tax questions go to the Tax Desk.");
   await card.getByRole("combobox").selectOption("priya");
   const sendButton = card.getByRole("button", { name: "Send to Tax Desk" });

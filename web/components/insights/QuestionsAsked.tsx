@@ -38,7 +38,7 @@ export function QuestionsAsked() {
             {shown.map((q) => (
               <li key={`${q.source_id}/${q.revision_id}/${q.unit}`} className="border-b border-hairline px-4 py-3 last:border-0">
                 <p className="text-sm text-ink">{q.question}</p>
-                <p className="mt-1 font-mono text-[11px] text-muted">{q.title ?? "Connected source"} · {fmtDateTime(q.asked_at)}</p>
+                <p className="mt-1 font-mono text-[12px] text-muted">{q.title ?? "Connected source"} · {fmtDateTime(q.asked_at)}</p>
               </li>
             ))}
           </ul>

@@ -45,9 +45,9 @@ function Messages({ revision }: { revision: Revision }) {
   return (
     <ul className="space-y-2" aria-label="Messages">
       {units.map((u) => (
-        <li key={u.unit} className="rounded-2xl border border-hairline bg-surface p-3">
+        <li key={u.unit} className="rounded-lg border border-hairline bg-surface p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-muted">{u.sender ?? u.unit}</span>
+            <span className="font-mono text-[12px] text-muted">{u.sender ?? u.unit}</span>
             <span className="flex items-center gap-2">
               {u.label ? <Pill>{LABEL[u.label]}</Pill> : <Pill>Not sorted yet</Pill>}
               {u.extracted && <span className="text-xs text-muted">checked for rules</span>}
@@ -104,13 +104,13 @@ function Audience({ revision, onChanged }: { revision: Revision; onChanged: (aud
   if (revision.audience === "connection") return <p className="mt-2 text-xs text-muted">{AUDIENCE.connection}</p>;
   return (
     <div className="mt-2">
-      <p className={revision.audience === "undecided" ? "text-xs text-rose" : "text-xs text-muted"}>
+      <p className={revision.audience === "undecided" ? "text-xs text-accent" : "text-xs text-muted"}>
         {AUDIENCE[revision.audience]}
         {revision.audience === "undecided" && ". Processors get no answers from it until you decide."}
         {!editing && <button type="button" className="ml-2 underline" onClick={() => setEditing(true)}>Change</button>}
       </p>
       {editing && (
-        <div className="mt-3 space-y-3 rounded-2xl border border-hairline p-3" role="group" aria-label="Who can read it">
+        <div className="mt-3 space-y-3 rounded-lg border border-hairline p-3" role="group" aria-label="Who can read it">
           <Select label="Who can read it" value={choice} onChange={setChoice} placeholder="Choose"
             options={[{ value: "workspace", label: "Everyone in the workspace" }, { value: "reviewers", label: "Reviewers and owners" }, { value: "owners", label: "Owners only" }]} />
           <TextArea label="Why" value={reason} onChange={setReason} rows={2} required />
@@ -164,7 +164,7 @@ function Documents() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-ink">{r.source_id}</p>
-                <p className="font-mono text-[11px] text-muted">version {r.revision_id} · received {fmtDate(r.received_at)}</p>
+                <p className="font-mono text-[12px] text-muted">version {r.revision_id} · received {fmtDate(r.received_at)}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Pill>{PARSE[r.parse_status] ?? r.parse_status}</Pill>
@@ -175,7 +175,7 @@ function Documents() {
               </div>
             </div>
             <Audience revision={r} onChanged={(audience) => setRows((all) => all?.map((x) => (x.source_id === r.source_id ? { ...x, audience } : x)) ?? null)} />
-            {r.error_code && <p className="mt-2 text-sm text-rose">{r.error_code === "parse_review_required" ? "Needs a person to check how it was read." : "Reading failed; an administrator has to look at it."}</p>}
+            {r.error_code && <p className="mt-2 text-sm text-accent">{r.error_code === "parse_review_required" ? "Needs a person to check how it was read." : "Reading failed; an administrator has to look at it."}</p>}
             {open === key && <div className="mt-4 border-t border-hairline pt-4"><Messages revision={r} /></div>}
           </Card>
         );
@@ -241,10 +241,10 @@ function UploadForm({ binaryEnabled, onDone }: { binaryEnabled: boolean; onDone:
           setKey(requestKey());  // a different file is a different request
         }} />
       </label>
-      {problem && <p role="alert" className="text-sm text-rose">{problem}</p>}
+      {problem && <p role="alert" className="text-sm text-accent">{problem}</p>}
       <TextInput label="Title" value={title} onChange={(v) => { setTitle(v); setKey(requestKey()); }} required maxLength={200} />
       <label className="flex items-center gap-2 text-sm text-ink">
-        <input type="checkbox" checked={allowed} onChange={(e) => setAllowed(e.target.checked)} className="h-4 w-4 accent-rose" />
+        <input type="checkbox" checked={allowed} onChange={(e) => setAllowed(e.target.checked)} className="h-4 w-4 accent-accent" />
         I am allowed to submit this document to this workspace
       </label>
       {error && <ErrorNote message={error} />}
@@ -307,7 +307,7 @@ function UploadRow({ upload, releaseEnabled, reviewers, onDone }: { upload: Uplo
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-ink">{upload.title}</p>
-          <p className="font-mono text-[11px] text-muted">{KIND[upload.media_type] ?? upload.media_type} · {size(upload.size_bytes)} · {fmtDate(upload.submitted_at)}</p>
+          <p className="font-mono text-[12px] text-muted">{KIND[upload.media_type] ?? upload.media_type} · {size(upload.size_bytes)} · {fmtDate(upload.submitted_at)}</p>
         </div>
         <Pill>{text}</Pill>
       </div>
@@ -316,7 +316,7 @@ function UploadRow({ upload, releaseEnabled, reviewers, onDone }: { upload: Uplo
           <Select label="Who should check it?" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
             options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${r.role}` }))} />
           <label className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4 accent-rose" />
+            <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4 accent-accent" />
             I allow this person to open this document
           </label>
           <Button variant="primary" icon={Send} busy={busy} disabled={!reviewer || !share}
@@ -326,11 +326,11 @@ function UploadRow({ upload, releaseEnabled, reviewers, onDone }: { upload: Uplo
       {action === "release" && upload.receipt_id && (
         <div className="space-y-2 border-t border-hairline pt-3">
           <label className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={process} onChange={(e) => setProcess(e.target.checked)} className="h-4 w-4 accent-rose" />
+            <input type="checkbox" checked={process} onChange={(e) => setProcess(e.target.checked)} className="h-4 w-4 accent-accent" />
             I allow Ruleledger to process this document
           </label>
           <label className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={access} onChange={(e) => setAccess(e.target.checked)} className="h-4 w-4 accent-rose" />
+            <input type="checkbox" checked={access} onChange={(e) => setAccess(e.target.checked)} className="h-4 w-4 accent-accent" />
             Let the reviewer read its passages for the next 24 hours
           </label>
           <Button variant="primary" icon={ShieldCheck} busy={busy} disabled={!process}
@@ -376,7 +376,7 @@ function Diff({ runs }: { runs: EditDraft["diff"] }) {
     <p className="text-sm leading-relaxed text-ink">
       {runs.map(([op, text], i) => (
         <span key={i}>
-          {op === "delete" ? <del className="text-muted">{text}</del> : op === "insert" ? <ins className="rounded bg-rose-tint px-0.5 text-ink no-underline">{text}</ins> : text}{" "}
+          {op === "delete" ? <del className="text-muted">{text}</del> : op === "insert" ? <ins className="rounded bg-accent-tint px-0.5 text-ink no-underline">{text}</ins> : text}{" "}
         </span>
       ))}
     </p>
@@ -403,11 +403,11 @@ function Edits() {
           const k = `${d.change_id}/${d.source_id}/${d.locator}`;
           return (
             <Card as="li" key={k} className="space-y-3 p-4">
-              <p className="font-mono text-[11px] text-muted">{d.source_id} · {d.locator}</p>
+              <p className="font-mono text-[12px] text-muted">{d.source_id} · {d.locator}</p>
               <Diff runs={d.diff} />
               {d.summary && <p className="text-sm text-muted">{d.summary}</p>}
               {d.problems.length > 0 && (
-                <ul role="alert" className="space-y-1 rounded-2xl border border-hairline bg-fill p-3 text-sm text-ink">
+                <ul role="alert" className="space-y-1 rounded-lg border border-hairline bg-fill p-3 text-sm text-ink">
                   {d.problems.map((p) => <li key={p}>{p}</li>)}
                 </ul>
               )}

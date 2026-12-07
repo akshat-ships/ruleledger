@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, ShieldCheck, Sparkles, Timer, X, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, ShieldCheck, Timer, X, type LucideIcon } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -8,7 +8,9 @@ import { useState } from "react";
 
 import { cx } from "@/lib/format";
 
+import { LogoMark, Wordmark } from "./Logo";
 import { isPublicPath, useMe } from "./Me";
+import { ThemeChoice } from "./Theme";
 
 interface NavItem {
   href: string;
@@ -36,10 +38,17 @@ function active(pathname: string, href: string) {
 }
 
 export function Brand() {
+  return <LogoMark className="h-8 w-8" />;
+}
+
+function NavLink({ href, label, icon: Icon, current, onClick }: NavItem & { current: boolean; onClick?: () => void }) {
   return (
-    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-tint text-rose">
-      <Sparkles className="h-[18px] w-[18px]" aria-hidden />
-    </span>
+    <Link href={href} onClick={onClick} aria-current={current ? "page" : undefined}
+      className={cx("flex items-center gap-3 rounded-md px-3 py-2 text-[14px] font-medium",
+        current ? "bg-accent-tint text-accent" : "text-muted hover:bg-fill hover:text-ink")}>
+      <Icon className="h-[18px] w-[18px]" aria-hidden />
+      {label}
+    </Link>
   );
 }
 
@@ -50,40 +59,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState(false);
   if (isPublicPath(pathname)) return <>{children}</>;
   const items = NAV.filter((item) => (item.admin ? admin : !item.roles || (me && item.roles.includes(me.role))));
-  const who = me ? `${me.principal_id} · ${ROLE_LABEL[me.role]}` : "";
+  const role = me ? ROLE_LABEL[me.role] : "";
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col md:flex-row">
-      <nav aria-label="Main" className="sticky top-0 hidden h-screen w-16 shrink-0 flex-col items-center gap-2 border-r border-hairline bg-surface py-4 md:flex">
-        <Link href="/" aria-label="Ruleledger home" className="mb-4">
-          <Brand />
+    <div className="flex min-h-screen w-full flex-col md:flex-row">
+      <nav aria-label="Main" className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-hairline bg-surface px-3 py-5 md:flex">
+        <Link href="/" aria-label="Ruleledger home" className="mb-7 px-2">
+          <Wordmark />
         </Link>
-        {items.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            aria-label={label}
-            aria-current={active(pathname, href) ? "page" : undefined}
-            title={label}
-            className={cx(
-              "relative flex h-10 w-10 items-center justify-center rounded-xl hover:bg-fill",
-              active(pathname, href) ? "text-ink" : "text-muted",
-            )}
-          >
-            {active(pathname, href) && <span className="absolute -left-3 top-2 h-6 w-0.5 rounded-full bg-rose" aria-hidden />}
-            <Icon className="h-5 w-5" aria-hidden />
-          </Link>
-        ))}
-        <div className="relative mt-auto">
-          <button type="button" aria-label={who ? `Account: ${who}` : "Account"} aria-expanded={account} onClick={() => setAccount(!account)}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-fill font-mono text-[11px] text-ink hover:ring-2 hover:ring-hairline">
-            {me?.principal_id.slice(0, 2).toUpperCase() ?? "··"}
+        <div className="flex flex-col gap-0.5">
+          {items.map((item) => <NavLink key={item.href} {...item} current={active(pathname, item.href)} />)}
+        </div>
+        <div className="relative mt-auto border-t border-hairline pt-3">
+          <button type="button" aria-label={me ? `Account: ${me.principal_id}, ${role}` : "Account"} aria-expanded={account} onClick={() => setAccount(!account)}
+            className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-fill">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fill text-[12px] font-semibold text-ink">
+              {me?.principal_id.slice(0, 2).toUpperCase() ?? ""}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[14px] font-medium text-ink">{me?.principal_id ?? "Signing in"}</span>
+              <span className="block truncate text-[12px] text-muted">{role}</span>
+            </span>
           </button>
           {account && (
-            <div role="menu" className="absolute bottom-0 left-12 z-30 w-56 rounded-2xl border border-hairline bg-surface p-2 shadow-card">
-              {who && <p className="px-2 py-1.5 font-mono text-[11px] text-muted">{who}</p>}
+            <div role="menu" className="absolute bottom-14 left-0 z-30 w-full rounded-lg border border-hairline bg-surface p-2 shadow-lg shadow-ink/10">
+              <p className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-muted">Appearance</p>
+              <div className="px-2 pb-2"><ThemeChoice /></div>
               <button type="button" role="menuitem" onClick={() => signOut({ callbackUrl: "/" })}
-                className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm text-ink hover:bg-fill">
+                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-ink hover:bg-fill">
                 <LogOut className="h-4 w-4" aria-hidden /> Sign out
               </button>
             </div>
@@ -92,27 +95,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-hairline bg-surface px-4 md:hidden">
-        <Link href="/" aria-label="Ruleledger home" className="flex items-center gap-2">
-          <Brand />
-          <span className="font-display text-base font-semibold">Ruleledger</span>
-        </Link>
+        <Link href="/" aria-label="Ruleledger home"><Wordmark /></Link>
         <button type="button" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen(!open)}
-          className="flex h-10 w-10 items-center justify-center rounded-xl text-ink hover:bg-fill">
+          className="flex h-10 w-10 items-center justify-center rounded-md text-ink hover:bg-fill">
           {open ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
         </button>
       </header>
       {open && (
-        <div className="border-b border-hairline bg-surface px-4 pb-3 md:hidden">
-          {items.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href} onClick={() => setOpen(false)}
-              className={cx("flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium", active(pathname, href) ? "bg-fill text-ink" : "text-muted")}>
-              <Icon className="h-4 w-4" aria-hidden />
-              {label}
-            </Link>
-          ))}
-          {who && <p className="px-3 pt-2 font-mono text-[11px] text-muted">{who}</p>}
+        <div className="space-y-0.5 border-b border-hairline bg-surface px-3 pb-3 pt-2 md:hidden">
+          {items.map((item) => <NavLink key={item.href} {...item} current={active(pathname, item.href)} onClick={() => setOpen(false)} />)}
+          <div className="mt-2 border-t border-hairline px-3 pt-3">
+            {me && <p className="text-[13px] text-muted">{me.principal_id}, {role}</p>}
+            <div className="mt-2 max-w-[12rem]"><ThemeChoice /></div>
+          </div>
           <button type="button" onClick={() => signOut({ callbackUrl: "/" })}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-muted">
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm font-medium text-muted">
             <LogOut className="h-4 w-4" aria-hidden /> Sign out
           </button>
         </div>

@@ -135,7 +135,7 @@ function AdminQueue() {
           return (
             <Card as="li" key={r.request_id} className="space-y-2 p-4">
               <p className="text-sm font-semibold text-ink">{r.label ?? r.collection_id} <span className="font-normal text-muted">· {KINDS.find((k) => k.value === r.provider)?.label}</span></p>
-              <p className="font-mono text-[11px] text-muted">{r.collection_id} · asked by {r.requested_by} on {fmtDate(r.requested_at)}</p>
+              <p className="font-mono text-[12px] text-muted">{r.collection_id} · asked by {r.requested_by} on {fmtDate(r.requested_at)}</p>
               <fieldset className="space-y-1">
                 <legend className="sr-only">Checks before approving</legend>
                 {CHECKS.map((c, n) => (
@@ -211,14 +211,14 @@ function Controls({ c, onDone }: { c: Connection; onDone: () => void }) {
         </div>
       )}
       {impact && (
-        <div className="space-y-3 rounded-2xl border border-rose p-3" role="group" aria-label="Disconnect this connection">
+        <div className="space-y-3 rounded-lg border border-accent p-3" role="group" aria-label="Disconnect this connection">
           <p className="text-sm text-ink">
             Disconnecting is permanent. Ruleledger stops reading <b>{c.label}</b> and nobody can open the {impact.sources}{" "}
             {impact.sources === 1 ? "thread or item" : "threads or items"} it brought in.
           </p>
           {impact.rules > 0 ? (
             <>
-              <p className="text-sm font-semibold text-rose">
+              <p className="text-sm font-semibold text-accent">
                 {impact.rules} current {impact.rules === 1 ? "rule quotes" : "rules quote"} it and will stop being answered:
               </p>
               <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
@@ -285,7 +285,7 @@ export function Connections() {
                     <p className="text-xs text-muted">Paused since {fmtDateTime(c.paused_at)}. Nothing new is read; what was read stays citable.</p>
                   )}
                   {live && !c.paused_at && c.failures > 0 && (
-                    <p role="alert" className="flex items-center gap-1 text-xs text-rose">
+                    <p role="alert" className="flex items-center gap-1 text-xs text-accent">
                       <AlertTriangle className="h-3 w-3" aria-hidden />
                       {c.failures} failed {c.failures === 1 ? "attempt" : "attempts"}
                       {c.last_error === "throttled" ? " (the provider asked us to slow down)" : c.last_error === "provider_error" ? " (the provider refused or was unavailable)" : ""}

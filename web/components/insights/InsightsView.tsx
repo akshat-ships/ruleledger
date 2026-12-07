@@ -15,12 +15,15 @@ type Tab = "lead" | "questions";
 export function InsightsView() {
   const { me } = useMe();
   const [tab, setTab] = useState<Tab>("lead");
-  if (me && me.role !== "owner") return <Empty icon={Timer} title="For process owners">Insights are shown to process owners.</Empty>;
   return (
-    <div>
+    <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
+      <div className="mx-auto max-w-[960px]">
+      {me && me.role !== "owner" ? <Empty icon={Timer} title="For process owners">Insights are shown to process owners.</Empty> : <>
       <PageHeader eyebrow="Insights" title={tab === "lead" ? "How long rule changes take" : "What people ask"} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "lead", label: "Lead time" }, { value: "questions", label: "Questions people asked" }]} />
       {tab === "lead" ? <LeadTimeView embedded /> : <QuestionsAsked />}
-    </div>
+      </>}
+      </div>
+    </main>
   );
 }

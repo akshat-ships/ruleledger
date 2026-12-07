@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, BookUser, CalendarClock, CircleCheck, CircleX, Clock, FileText, History, Send, Sparkles } from "lucide-react";
+import { ArrowRight, BookUser, CalendarClock, CircleCheck, CircleX, Clock, FileText, History, Send } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { RetireRule } from "@/components/ask/RetireRule";
@@ -16,18 +16,18 @@ const POLL_LIMIT = 90;
 
 type Result = { jobId: string; card: AnswerCard } | { jobId: string; notCovered: NotCoveredCard };
 
-/** "[1] text [2]" → text with rose superscript buttons that select the matching source. */
+/** "[1] text [2]" → text with accent superscript buttons that select the matching source. */
 function CitedText({ text, active, onSelect }: { text: string; active: number; onSelect: (n: number) => void }) {
   const parts = text.split(/(\[\d+\])/g);
   return (
-    <p className="text-[16px] leading-[1.65] text-ink">
+    <p className="font-serif text-[19px] leading-[28px] text-ink">
       {parts.map((part, i) => {
         const m = /^\[(\d+)\]$/.exec(part);
         if (!m) return <Fragment key={i}>{part}</Fragment>;
         const n = Number(m[1]);
         return (
           <button key={i} type="button" onClick={() => onSelect(n)} onMouseEnter={() => onSelect(n)} aria-label={`Source ${n}`}
-            className={cx("ml-0.5 align-super font-mono text-[11px] font-medium", n === active ? "text-rose underline" : "text-rose")}>
+            className={cx("relative -top-2 ml-0.5 rounded px-0.5 align-baseline font-sans text-[12px] font-semibold leading-none text-accent", n === active && "bg-accent-tint")}>
             {n}
           </button>
         );
@@ -39,10 +39,10 @@ function CitedText({ text, active, onSelect }: { text: string; active: number; o
 function SourceChip({ c, onSelect }: { c: Citation; onSelect: (n: number) => void }) {
   return (
     <button type="button" onClick={() => onSelect(c.n)}
-      className="inline-flex shrink-0 items-center gap-2 rounded-full border border-hairline bg-surface px-3 py-1 text-xs hover:border-muted">
+      className="inline-flex shrink-0 items-center gap-2 rounded-md border border-hairline bg-surface px-2.5 py-1 text-xs hover:border-muted">
       <span className="flex h-4 w-4 items-center justify-center rounded bg-fill text-muted"><FileText className="h-2.5 w-2.5" aria-hidden /></span>
-      <span className="font-mono text-[11px] text-ink">{c.citation ?? c.locator ?? c.title ?? "Source"}</span>
-      <span className="font-mono text-[11px] text-rose">{c.n}</span>
+      <span className="text-[12px] text-ink">{c.citation ?? c.locator ?? c.title ?? "Source"}</span>
+      <span className="text-[12px] font-semibold text-accent">{c.n}</span>
     </button>
   );
 }
@@ -52,7 +52,7 @@ function Working({ calc, text, active, onSelect }: { calc: NonNullable<AnswerCar
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-2">
-        {calc.passed ? <CircleCheck className="mt-1 h-4 w-4 shrink-0 text-rose" aria-label="Passed" /> : <CircleX className="mt-1 h-4 w-4 shrink-0 text-rose" aria-label="Did not pass" />}
+        {calc.passed ? <CircleCheck className="mt-1.5 h-4 w-4 shrink-0 text-accent" aria-label="Passed" /> : <CircleX className="mt-1.5 h-4 w-4 shrink-0 text-correction" aria-label="Did not pass" />}
         <CitedText text={text} active={active} onSelect={onSelect} />
       </div>
       {(calc.exception_code || calc.next_owner) && (
@@ -85,10 +85,10 @@ function Older({ card }: { card: AnswerCard }) {
         const current = card.citations.find((c) => c.version_id === old.superseded_by);
         return (
           <div key={old.version_id} className="grid grid-cols-1 gap-3 border-b border-hairline px-4 py-3 text-sm last:border-0 sm:grid-cols-2">
-            <span className="text-ink">{current?.statement} <span className="font-mono text-[11px] text-rose">{current?.n}</span></span>
+            <span className="font-serif text-[16px] text-ink">{current?.statement} <span className="font-sans text-[12px] font-semibold text-accent">{current?.n}</span></span>
             <span>
-              <span className="text-muted line-through">{old.statement}</span>
-              <span className="mt-1 block font-mono text-[11px] text-muted">{old.citation ?? old.title} · {old.label}</span>
+              <span className="font-serif text-[16px] text-muted line-through decoration-correction">{old.statement}</span>
+              <span className="mt-1 block text-[12px] text-muted">{old.citation ?? old.title} · {old.label}</span>
             </span>
           </div>
         );
@@ -112,19 +112,19 @@ function Escalate({ jobId, role }: { jobId: string; role: string | null }) {
   return (
     <div className="space-y-3">
       <label className="block text-sm">
-        <span className="mb-1 block text-muted">Who should answer?</span>
+        <span className="mb-1 block font-medium text-ink">Who should answer?</span>
         <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}
-          className="h-9 w-full rounded-full border border-hairline bg-surface px-3 text-sm">
+          className="h-9 w-full rounded-md border border-hairline bg-surface px-3 text-sm">
           <option value="">{reviewers === null ? "Loading…" : reviewers.length ? "Choose an expert" : "No reviewers available"}</option>
           {reviewers?.map((r) => <option key={r.reviewer_id} value={r.reviewer_id}>{r.reviewer_id} · {r.role}</option>)}
         </select>
       </label>
       <label className="flex items-start gap-2 text-sm text-muted">
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-rose" />
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-accent" />
         <span>Share my question with this expert. If they reply, the process owner will also see the question and the reply before anything becomes part of the knowledge base.</span>
       </label>
       {state === "error" && <ErrorNote message={error} />}
-      <Button variant="rose-outline" icon={Send} busy={state === "sending"} disabled={!reviewer || !consent}
+      <Button variant="accent-outline" icon={Send} busy={state === "sending"} disabled={!reviewer || !consent}
         onClick={async () => {
           setState("sending");
           try {
@@ -156,16 +156,16 @@ function SourcesRail({ card, active, onSelect }: { card: AnswerCard | null; acti
           {card.citations.map((c) => (
             <li key={c.version_id} ref={(el) => { refs.current[c.n] = el; }}>
               <button type="button" onClick={() => onSelect(c.n)}
-                className={cx("w-full rounded-2xl border p-3 text-left", c.n === active ? "border-rose-line bg-rose-tint" : "border-hairline bg-surface")}>
+                className={cx("w-full rounded-lg border p-3 text-left", c.n === active ? "border-accent-line bg-accent-tint" : "border-hairline bg-surface")}>
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-sm font-semibold text-ink">{c.citation ?? c.title ?? "Source"}</span>
-                  <span className={cx("flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px]",
-                    c.n === active ? "bg-rose text-surface" : "border border-hairline text-muted")}>{c.n}</span>
+                  <span className={cx("flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px]",
+                    c.n === active ? "bg-accent text-surface" : "border border-hairline text-muted")}>{c.n}</span>
                 </div>
-                <p className="mt-0.5 font-mono text-[11px] text-muted">{[c.title, c.locator].filter(Boolean).join(" · ")}{c.sources > 1 ? ` · +${c.sources - 1} more` : ""}</p>
-                <p className="mt-2 line-clamp-2 text-[13px] text-ink">{c.statement}</p>
+                <p className="mt-0.5 font-mono text-[12px] text-muted">{[c.title, c.locator].filter(Boolean).join(" · ")}{c.sources > 1 ? ` · +${c.sources - 1} more` : ""}</p>
+                <p className="mt-2 line-clamp-3 font-serif text-[15px] leading-snug text-ink">{c.statement}</p>
                 {Object.keys(c.scope).length > 0 && (
-                  <p className="mt-1 font-mono text-[11px] text-muted">{Object.entries(c.scope).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
+                  <p className="mt-1 font-mono text-[12px] text-muted">{Object.entries(c.scope).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
                 )}
               </button>
               {me?.role === "owner" && c.n === active && <div className="mt-2"><RetireRule key={c.version_id} versionId={c.version_id} statement={c.statement} /></div>}
@@ -178,9 +178,9 @@ function SourcesRail({ card, active, onSelect }: { card: AnswerCard | null; acti
           <SectionLabel icon={History} count={card.older_sources.length}>Older sources</SectionLabel>
           <ul className="mt-3 space-y-2">
             {card.older_sources.map((o) => (
-              <li key={o.version_id} className="rounded-2xl border border-hairline p-3">
-                <p className="text-sm text-muted line-through">{o.statement}</p>
-                <p className="mt-1 font-mono text-[11px] text-muted">{o.citation ?? o.title} · {o.label}</p>
+              <li key={o.version_id} className="rounded-lg border border-hairline p-3">
+                <p className="font-serif text-[15px] text-muted line-through decoration-correction">{o.statement}</p>
+                <p className="mt-1 font-mono text-[12px] text-muted">{o.citation ?? o.title} · {o.label}</p>
               </li>
             ))}
           </ul>
@@ -196,16 +196,16 @@ function AsOf({ value, onChange }: { value: string; onChange: (v: string) => voi
   if (!editing && !value) {
     return (
       <button type="button" onClick={() => setEditing(true)} aria-label="As of: today. Choose another date"
-        className="inline-flex items-center gap-1.5 rounded-full border border-hairline px-3 py-1 text-xs text-muted hover:border-muted">
+        className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1 text-xs text-muted hover:border-muted">
         <CalendarClock className="h-3.5 w-3.5" aria-hidden /> Today
       </button>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline px-3 py-1 text-xs text-muted">
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1 text-xs text-muted">
       <CalendarClock className="h-3.5 w-3.5" aria-hidden />
       <input type="date" value={value} autoFocus={editing && !value} onChange={(e) => onChange(e.target.value)} aria-label="As of date"
-        className="bg-transparent font-mono text-[11px] text-ink outline-none" />
+        className="bg-transparent font-mono text-[12px] text-ink outline-none" />
       <button type="button" onClick={() => { onChange(""); setEditing(false); }} aria-label="Back to today" className="hover:text-ink">×</button>
     </span>
   );
@@ -230,7 +230,7 @@ function Feedback({ jobId }: { jobId: string }) {
       <span className="text-sm text-muted">Was this right?</span>
       <Button variant="ghost" onClick={() => send(true)}>Helpful</Button>
       <Button variant="ghost" onClick={() => send(false)}>Not right</Button>
-      {failed && <span className="text-sm text-rose">Could not save. Try again.</span>}
+      {failed && <span className="text-sm text-correction">Could not save. Try again.</span>}
     </div>
   );
 }
@@ -305,12 +305,10 @@ export function AskView() {
       {(asked || busy) && (
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-rose" aria-hidden /> Answer</p>
-            <div className="flex flex-wrap gap-2 font-mono text-[11px] text-muted">
-              {asOf && <span className="rounded-full border border-hairline px-2 py-0.5">as of {fmtDate(asOf)}</span>}
-            </div>
+            <p className="eyebrow">You asked</p>
+            {asOf && <span className="rounded border border-hairline px-2 py-0.5 text-[12px] text-muted">As of {fmtDate(asOf)}</span>}
           </div>
-          <h1 className="mt-3 font-display text-2xl font-bold leading-tight tracking-tight md:text-[30px]">{asked}</h1>
+          <h1 className="mt-2 font-serif text-[28px] font-semibold leading-tight md:text-[32px]">{asked}</h1>
         </div>
       )}
 
@@ -328,9 +326,13 @@ export function AskView() {
             {card.citations.map((c) => <SourceChip key={c.version_id} c={c} onSelect={setActive} />)}
           </div>
           {card.as_of && asOf && <Pill icon={CalendarClock}>Rules in force on {fmtDate(card.as_of)}</Pill>}
-          {card.calculation
-            ? <Working calc={card.calculation} text={card.rule_text} active={active} onSelect={setActive} />
-            : <CitedText text={card.rule_text} active={active} onSelect={setActive} />}
+          <div className="rounded-lg border border-hairline bg-surface py-4 pl-6 pr-5 shadow-[inset_3px_0_0_0_rgb(var(--c-accent))]">
+            <div className="ruled">
+              {card.calculation
+                ? <Working calc={card.calculation} text={card.rule_text} active={active} onSelect={setActive} />
+                : <CitedText text={card.rule_text} active={active} onSelect={setActive} />}
+            </div>
+          </div>
           <Older card={card} />
           {result && <Feedback jobId={result.jobId} />}
         </article>
@@ -338,7 +340,7 @@ export function AskView() {
 
       {notCovered && result && (
         <article className="space-y-4" aria-label="Not covered">
-          <p className="text-[16px] text-ink">The approved rules don&apos;t cover this.</p>
+          <p className="font-serif text-[20px] text-ink">No approved rule covers this yet.</p>
           <Card className="space-y-3 p-4">
             <p className="flex items-center gap-2 text-sm font-semibold"><BookUser className="h-4 w-4 text-muted" aria-hidden />
               {notCovered.route?.role ? `Ask ${notCovered.route.role}` : "Ask an expert"}</p>
@@ -349,16 +351,24 @@ export function AskView() {
         </article>
       )}
 
-      <form className="rounded-2xl border border-hairline bg-surface p-3 shadow-card" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
+      {!asked && !busy && (
+        <div className="pt-4 md:pt-10">
+          <h1 className="font-serif text-[32px] font-semibold leading-tight text-ink md:text-[38px]">What do you need to check?</h1>
+          <p className="mt-3 max-w-[60ch] text-[15px] leading-relaxed text-muted">
+            Answers come only from rules your process owners have approved, with the passage each one comes from. Pick a date to see the rules that applied then.
+          </p>
+        </div>
+      )}
+      <form className="rounded-lg border border-hairline bg-surface p-3 focus-within:border-accent" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
         <label htmlFor="question" className="sr-only">Your question</label>
         <textarea id="question" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} rows={2}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(question); } }}
           placeholder="Ask about a rule, a document or a client…" className="w-full resize-none bg-transparent px-1 text-[15px] outline-none placeholder:text-muted" />
         <div className="mt-2 flex items-center justify-between gap-2">
           <AsOf value={asOf} onChange={setAsOf} />
-          <button type="submit" disabled={busy || !question.trim()} aria-label="Ask"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-rose text-surface hover:bg-rose-hover disabled:opacity-50">
-            <ArrowRight className="h-4 w-4" aria-hidden />
+          <button type="submit" disabled={busy || !question.trim()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3.5 text-[14px] font-medium text-accent-on hover:bg-accent-hover disabled:opacity-50">
+            Ask <ArrowRight className="h-4 w-4" aria-hidden />
           </button>
         </div>
       </form>

@@ -3,7 +3,7 @@
 import { CheckCircle2, FileText, ShieldCheck, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Brand } from "@/components/shell/AppShell";
+import { Wordmark } from "@/components/shell/Logo";
 import { TextArea } from "@/components/ui/Fields";
 import { Button, Card, ErrorNote, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ScanNote } from "@/components/ui/ScanNote";
@@ -65,17 +65,14 @@ export function ApproveView() {
   return (
     <main className="min-h-screen bg-canvas px-4 py-8 md:py-12">
       <div className="mx-auto max-w-[720px] space-y-6">
-        <header className="flex items-center gap-3">
-          <Brand />
-          <div>
-            <p className="eyebrow">Ruleledger</p>
-            <h1 className="font-display text-xl font-semibold text-ink">Approve a rule change</h1>
-          </div>
+        <header className="space-y-6">
+          <Wordmark />
+          <h1 className="font-serif text-[30px] font-semibold leading-tight text-ink">Approve a rule change</h1>
         </header>
         {done ? (
           <Card className="space-y-2 p-6" role="status">
-            <p className="flex items-center gap-2 font-display text-lg font-semibold text-ink">
-              {done === "approved" ? <CheckCircle2 className="h-5 w-5 text-rose" aria-hidden /> : <XCircle className="h-5 w-5 text-rose" aria-hidden />}
+            <p className="flex items-center gap-2 font-serif text-lg font-semibold text-ink">
+              {done === "approved" ? <CheckCircle2 className="h-5 w-5 text-accent" aria-hidden /> : <XCircle className="h-5 w-5 text-correction" aria-hidden />}
               {done === "approved" ? "Thank you. Your approval is recorded." : "Thank you. Your rejection is recorded."}
             </p>
             <p className="text-sm text-muted">The team has been told. This link no longer works; you can close this page.</p>
@@ -89,8 +86,8 @@ export function ApproveView() {
             <Card className="space-y-3 p-6">
               <p className="text-sm text-muted">Dear {preview.approver}, this change for {preview.company} is waiting for your approval at &ldquo;{preview.step}&rdquo;
                 {preview.due_at ? `, due ${fmtDateTime(preview.due_at)}` : ""}.</p>
-              <p className="font-display text-xl font-semibold leading-snug text-ink">{preview.statement}</p>
-              <p className="font-mono text-[11px] text-muted">
+              <p className="font-serif text-xl font-semibold leading-snug text-ink">{preview.statement}</p>
+              <p className="font-mono text-[12px] text-muted">
                 effective {fmtDate(preview.valid_from)}{preview.valid_to ? ` – ${fmtDate(preview.valid_to)}` : ""}
                 {Object.entries(preview.applicability).map(([k, v]) => ` · ${k}: ${v}`).join("")}
               </p>
@@ -102,7 +99,7 @@ export function ApproveView() {
                   {preview.passages.map((p) => (
                     <li key={`${p.source_id}/${p.locator}`}>
                       <Card className="p-3">
-                        <p className="font-mono text-[11px] text-muted">{[p.title ?? p.source_id, p.citation].filter(Boolean).join(" · ")}</p>
+                        <p className="font-mono text-[12px] text-muted">{[p.title ?? p.source_id, p.citation].filter(Boolean).join(" · ")}</p>
                         <p className="mt-1 text-sm text-ink">{p.text ?? "The passage is no longer available."}</p>
                         <ScanNote confidence={p.ocr_confidence} />
                       </Card>

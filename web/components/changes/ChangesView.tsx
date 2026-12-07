@@ -27,8 +27,8 @@ function Seen({ changeId }: { changeId: string }) {
   return (
     <div className="w-full max-w-xs">
       <p className="text-xs text-muted">{report.acknowledged} of {report.notified} have acknowledged this</p>
-      <div className="mt-1 h-1.5 rounded-full bg-fill" aria-hidden><div className="h-1.5 rounded-full bg-rose" style={{ width: `${Math.round(share * 100)}%` }} /></div>
-      {report.outstanding.length > 0 && <p className="mt-1 font-mono text-[11px] text-muted">Waiting: {report.outstanding.slice(0, 6).join(", ")}{report.outstanding.length > 6 ? "…" : ""}</p>}
+      <div className="mt-1 h-1.5 rounded-full bg-fill" aria-hidden><div className="h-1.5 rounded-full bg-accent" style={{ width: `${Math.round(share * 100)}%` }} /></div>
+      {report.outstanding.length > 0 && <p className="mt-1 font-mono text-[12px] text-muted">Waiting: {report.outstanding.slice(0, 6).join(", ")}{report.outstanding.length > 6 ? "…" : ""}</p>}
     </div>
   );
 }
@@ -37,20 +37,20 @@ function ChangeCard({ change, owner, onAcknowledged }: { change: Change; owner: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Card as="li" className={change.risk === "high" ? "border-l-[3px] border-l-rose p-4" : "p-4"}>
+    <Card as="li" className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-ink">{change.topic}: {change.label}</p>
         <div className="flex flex-wrap gap-1.5">
-          {change.risk === "high" && <Pill icon={ShieldAlert}>High risk</Pill>}
-          <Pill>{change.kind === "new" ? "New rule" : change.kind === "retired" ? "Retired" : "Changed"}</Pill>
+          {change.risk === "high" && <Pill tone="pending" icon={ShieldAlert}>High risk</Pill>}
+          <Pill tone={change.kind === "retired" ? "struck" : "current"}>{change.kind === "new" ? "New rule" : change.kind === "retired" ? "Retired" : "Changed"}</Pill>
         </div>
       </div>
-      <div className="mt-3 space-y-1 text-[15px]">
-        {change.previous_statement && change.kind !== "retired" && <p className="text-muted line-through">{change.previous_statement}</p>}
-        {change.previous_hidden && <p className="text-xs text-muted">The earlier wording is in a document you can&apos;t open.</p>}
-        <p className="text-ink">{change.statement}</p>
+      <div className="mt-3 space-y-1 font-serif text-[17px] leading-relaxed">
+        {change.previous_statement && change.kind !== "retired" && <p className="text-muted line-through decoration-correction">{change.previous_statement}</p>}
+        {change.previous_hidden && <p className="font-sans text-xs text-muted">The earlier wording is in a document you can&apos;t open.</p>}
+        <p className={change.kind === "retired" ? "text-muted line-through decoration-correction" : "text-ink"}>{change.statement}</p>
       </div>
-      <p className="mt-2 font-mono text-[11px] text-muted">
+      <p className="mt-2 font-mono text-[12px] text-muted">
         {change.kind === "retired" && change.effective_to
           ? `no longer applies from ${fmtDate(change.effective_to)}`
           : `effective ${fmtDate(change.effective_from)}${change.effective_to ? ` – ${fmtDate(change.effective_to)}` : ""}`} · approved by {change.approved_by} · published {fmtDate(change.published_at)}
@@ -113,7 +113,7 @@ function Preferences() {
     <div className="space-y-5">
       <SectionLabel icon={Bell}>Notifications</SectionLabel>
       <div className="space-y-2 text-sm">
-        <Button variant={following ? "outline" : "rose-outline"} disabled={following === null} onClick={async () => {
+        <Button variant={following ? "outline" : "accent-outline"} disabled={following === null} onClick={async () => {
           const next = !following;
           try {
             await api("/subscriptions", { method: "POST", body: { topic: "*", active: next } });
@@ -126,7 +126,7 @@ function Preferences() {
       </div>
       <label className="block text-sm">
         <span className="mb-1 block text-muted">How</span>
-        <select value={mode} onChange={(e) => save({ mode: e.target.value, channel })} className="h-9 w-full rounded-full border border-hairline bg-surface px-3">
+        <select value={mode} onChange={(e) => save({ mode: e.target.value, channel })} className="h-9 w-full rounded-md border border-hairline bg-surface px-3">
           <option value="immediate">As they happen</option>
           <option value="daily_digest">One message a day</option>
           <option value="in_app">Only here</option>
@@ -135,7 +135,7 @@ function Preferences() {
       <label className="block text-sm">
         <span className="mb-1 block text-muted">Where</span>
         <select value={channel} onChange={(e) => save({ mode, channel: e.target.value })} disabled={mode === "in_app"}
-          className="h-9 w-full rounded-full border border-hairline bg-surface px-3 disabled:opacity-50">
+          className="h-9 w-full rounded-md border border-hairline bg-surface px-3 disabled:opacity-50">
           <option value="email">E-mail</option>
           <option value="teams">Microsoft Teams</option>
         </select>
@@ -163,7 +163,7 @@ function ForYou() {
   return (
     <ul className="space-y-2" aria-label="Your notifications">
       {items.map((n) => (
-        <Card as="li" key={n.notification_id} className={n.notification_kind === "recall" ? "border-l-[3px] border-l-rose p-4" : "p-4"}>
+        <Card as="li" key={n.notification_id} className={n.notification_kind === "recall" ? "border-correction-line p-4" : "p-4"}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-ink">{n.topic}: {n.label}</p>
             <Pill icon={n.notification_kind === "recall" ? History : Bell}>
@@ -173,8 +173,8 @@ function ForYou() {
           {n.notification_kind === "recall" && n.your_question && (
             <p className="mt-2 text-sm text-ink">You asked &ldquo;{n.your_question}&rdquo;. The answer relied on the earlier rule; ask again for the current one.</p>
           )}
-          <p className="mt-2 text-[15px] text-ink">{n.statement}</p>
-          <p className="mt-2 font-mono text-[11px] text-muted">
+          <p className="mt-2 font-serif text-[17px] text-ink">{n.statement}</p>
+          <p className="mt-2 font-mono text-[12px] text-muted">
             sent {fmtDateTime(n.notified_at)} · {n.delivery === "sent" ? "delivered" : n.delivery === "pending" ? "being delivered" : "shown here only (your notification settings)"}
           </p>
         </Card>
