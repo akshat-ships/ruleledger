@@ -3,15 +3,18 @@
 import { Timer } from "lucide-react";
 import { useState } from "react";
 
+import { AnswerTrustView } from "@/components/insights/AnswerTrustView";
 import { LeadTimeView } from "@/components/insights/LeadTimeView";
 import { QuestionsAsked } from "@/components/insights/QuestionsAsked";
 import { useMe } from "@/components/shell/Me";
 import { Tabs } from "@/components/ui/Fields";
 import { Empty, PageHeader } from "@/components/ui/Primitives";
 
-type Tab = "lead" | "questions";
+type Tab = "lead" | "answers" | "questions";
 
-/** Owner insights: how long changes take, and what people keep asking. */
+const TITLE: Record<Tab, string> = { lead: "How long rule changes take", answers: "Can people trust the answers", questions: "What people ask" };
+
+/** Owner insights: how long changes take, whether answers are trusted, and what people keep asking. */
 export function InsightsView() {
   const { me } = useMe();
   const [tab, setTab] = useState<Tab>("lead");
@@ -19,9 +22,9 @@ export function InsightsView() {
     <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
       <div className="mx-auto max-w-[960px]">
       {me && me.role !== "owner" ? <Empty icon={Timer} title="For process owners">Insights are shown to process owners.</Empty> : <>
-      <PageHeader eyebrow="Insights" title={tab === "lead" ? "How long rule changes take" : "What people ask"} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: "lead", label: "Lead time" }, { value: "questions", label: "Questions people asked" }]} />
-      {tab === "lead" ? <LeadTimeView embedded /> : <QuestionsAsked />}
+      <PageHeader eyebrow="Insights" title={TITLE[tab]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "lead", label: "Lead time" }, { value: "answers", label: "Answers" }, { value: "questions", label: "Questions people asked" }]} />
+      {tab === "lead" ? <LeadTimeView embedded /> : tab === "answers" ? <AnswerTrustView /> : <QuestionsAsked />}
       </>}
       </div>
     </main>

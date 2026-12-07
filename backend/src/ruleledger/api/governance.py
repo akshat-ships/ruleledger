@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import approval_chains, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
+from ruleledger.persistence import answer_trust, approval_chains, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -354,6 +354,10 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     def share_approval_link(workspace_id:str,candidate_id:str,body:LinkRequest,identity=Depends(verified_identity)):
         # The token is returned once and never stored in clear; the web app puts it after '#' so it is never sent to a server.
         return invoke(approval_delivery.share_link,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
+
+    @router.get('/answer-trust')
+    def answer_trust_report(workspace_id:str,days:Annotated[int,Query(ge=1,le=366)]=90,identity=Depends(verified_identity)):
+        return invoke(answer_trust.answer_trust,workspace_id,identity,days=days)
 
     @router.get('/lead-times')
     def lead_times(workspace_id:str,days:Annotated[int,Query(ge=1,le=366)]=90,identity=Depends(verified_identity)):

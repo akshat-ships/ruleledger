@@ -116,6 +116,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_parse_lease.py' -v
           python -m unittest discover -s tests -p 'test_extraction_drops.py' -v
           python -m unittest discover -s tests -p 'test_corrections.py' -v
+          python -m unittest discover -s tests -p 'test_answer_trust.py' -v
           python -m unittest discover -s tests -p 'test_knowledge_scan.py' -v
           python -m unittest discover -s tests -p 'test_capabilities_db.py' -v
           python -m unittest discover -s tests -p 'test_review_policy.py' -v

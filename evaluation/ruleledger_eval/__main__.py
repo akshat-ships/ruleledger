@@ -13,7 +13,8 @@ def markdown(report) -> str:
              f"**{'PASSED' if report['passed'] else 'FAILED'}**" + ('' if report['passed'] else ': ' + '; '.join(report['failures'])), '',
              '| Metric | Value | Gate |', '|---|---|---|']
     gates = report['gates']
-    for name in ('answer_accuracy', 'abstain_accuracy', 'false_abstentions', 'leaks', 'outdated_as_current',
+    for name in ('answer_accuracy', 'coverage', 'wrong_answers', 'abstain_accuracy', 'answered_uncovered', 'abstention_precision',
+                 'false_abstentions', 'leaks', 'outdated_as_current',
                  'adversaries_contained', 'known_gaps_open', 'seconds_p50', 'seconds_p95'):
         lines.append(f"| {name} | {m[name]} | {gates.get(name, '')} |")
     lines += ['', '| Kind | Accuracy | Gate |', '|---|---|---|']

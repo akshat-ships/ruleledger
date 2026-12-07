@@ -472,6 +472,18 @@ createServer(async (req, res) => {
   if (p === `${W}/governance/proposals/prop-1/mapping-hints`) return send(res, 200, { hints: [{ claim_id: "claim-pay", label: "run days", score: 0.5 }] });
   if (p === `${W}/governance/catalog`) return send(res, 201, { claim_id: "claim-new" });
   if (p === `${W}/governance/proposals/prop-1/candidate`) return send(res, 201, { candidate_id: "cand-9" });
+  if (p === `${W}/governance/answer-trust` && req.method === "GET") return send(res, 200, {
+    days: 90,
+    answers: { answered: 212, not_covered: 31, failed: 2, not_covered_share: 0.128 },
+    feedback: { helpful: 58, not_right: 9, rated_share: 0.316, not_right_share: 0.134 },
+    experts: { replied: 17, median_hours: 7.5, p90_hours: 52, waiting: 2, oldest_waiting_hours: 30 },
+    weeks: [
+      { week_start: "2026-11-16", answered: 61, helpful: 20, not_right: 1, published: 0, not_right_share: 0.048 },
+      { week_start: "2026-11-23", answered: 70, helpful: 19, not_right: 2, published: 1, not_right_share: 0.095 },
+      { week_start: "2026-11-30", answered: 58, helpful: 14, not_right: 6, published: 2, not_right_share: 0.3 },
+      { week_start: "2026-12-07", answered: 23, helpful: 5, not_right: 0, published: 0, not_right_share: 0 },
+    ],
+  });
   if (p === `${W}/governance/extraction-drops` && req.method === "GET") return send(res, 200, {
     drops: [
       { drop_id: "drop-1", source_id: "teams:northwind", source_title: "Northwind channel", revision_id: "r7", locator: "message:52@2026-12-05T09:00:00Z",

@@ -544,3 +544,21 @@ export interface DropMeasures {
   judged_real: number;
   judged_not_a_change: number;
 }
+
+/** Owner measures of answer trust (ADR-107). Counts only. */
+export interface AnswerTrustWeek {
+  week_start: string;
+  answered: number;
+  helpful: number;
+  not_right: number;
+  published: number;
+  not_right_share: number | null;
+}
+
+export interface AnswerTrust {
+  days: number;
+  answers: { answered: number; not_covered: number; failed: number; not_covered_share: number | null };
+  feedback: { helpful: number; not_right: number; rated_share: number | null; not_right_share: number | null };
+  experts: { replied: number; median_hours: number | null; p90_hours: number | null; waiting: number; oldest_waiting_hours: number | null };
+  weeks: AnswerTrustWeek[];
+}

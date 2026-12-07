@@ -316,6 +316,21 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.get('/v1/workspaces/admissions/governance/lead-times?days=0',headers=headers).status_code,422)
             self.assertEqual(client.get('/v1/workspaces/admissions/governance/lead-times').status_code,401)
 
+    def test_answer_trust_route(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from ruleledger.api.main import create_app
+        @contextmanager
+        def connection(settings):
+            yield object()
+        client=TestClient(create_app(replace(self.settings,governance_database_url='not-used'),governance_connection_factory=connection))
+        headers={'Authorization':f'Bearer {self.token()}'}
+        with patch('ruleledger.persistence.answer_trust.answer_trust',return_value={'days':30}) as report:
+            result=client.get('/v1/workspaces/admissions/governance/answer-trust?days=30',headers=headers)
+            self.assertEqual((result.status_code,report.call_args.kwargs['days']),(200,30))
+            self.assertEqual(client.get('/v1/workspaces/admissions/governance/answer-trust?days=400',headers=headers).status_code,422)
+            self.assertEqual(client.get('/v1/workspaces/admissions/governance/answer-trust').status_code,401)
+
     def test_connection_routes_explain_a_wrong_link(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

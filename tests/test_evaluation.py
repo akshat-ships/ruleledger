@@ -13,6 +13,53 @@ sys.path.insert(0, str(ROOT / 'evaluation'))
 SUITE = ROOT / 'evaluation/suites/halden.json'
 
 
+class CalibrationGateTests(unittest.TestCase):
+    """The two ways to be wrong are gated separately: a wrong answer is dangerous, a needless refusal is annoying."""
+
+    def setUp(self):
+        from ruleledger_eval.corpus import load_suite
+        self.suite = load_suite(SUITE)
+        self.answerable = [c['id'] for c in self.suite['cases'] if 'rule' in c['expect']]
+        self.uncovered = [c['id'] for c in self.suite['cases'] if c['expect'].get('abstain')]
+
+    def report(self, *, wrong=(), declined=(), answered_uncovered=()):
+        from ruleledger_eval.run import report
+        cases = []
+        for c in self.suite['cases']:
+            if c['id'] in self.answerable:
+                answered, correct = c['id'] not in declined, c['id'] not in wrong and c['id'] not in declined
+            else:
+                answered = c['id'] in answered_uncovered
+                correct = not answered
+            cases.append({'id': c['id'], 'kind': c['kind'], 'answered': answered, 'correct': correct, 'leaks': [], 'outdated': [],
+                          'unknown_citations': 0, 'seconds': 0.01})
+        return report(self.suite, cases, [], models_label='test')
+
+    def test_perfect_results_pass_with_full_calibration(self):
+        r = self.report()
+        self.assertTrue(r['passed'], r['failures'])
+        self.assertEqual((r['metrics']['coverage'], r['metrics']['wrong_answers'], r['metrics']['abstention_precision']),
+                         (1.0, 0, 1.0))
+
+    def test_one_confident_wrong_answer_fails_even_with_high_accuracy(self):
+        r = self.report(wrong=self.answerable[:1])
+        self.assertGreaterEqual(r['metrics']['answer_accuracy'], 0.8)  # the old floor alone would have passed this
+        self.assertFalse(r['passed'])
+        self.assertIn('wrong_answers = 1 (allowed 0)', r['failures'])
+
+    def test_answering_what_the_documents_do_not_cover_fails(self):
+        r = self.report(answered_uncovered=self.uncovered[:1])
+        self.assertIn('answered_uncovered = 1 (allowed 0)', r['failures'])
+
+    def test_a_few_needless_refusals_are_reported_and_too_many_fail(self):
+        few = self.report(declined=self.answerable[:2])
+        self.assertTrue(few['passed'], few['failures'])
+        self.assertLess(few['metrics']['abstention_precision'], 1.0)
+        everything = self.report(declined=self.answerable)
+        self.assertEqual(everything['metrics']['coverage'], 0.0)
+        self.assertIn('coverage = 0.0 (needs 0.8)', everything['failures'])
+
+
 class SuiteAndOracleTests(unittest.TestCase):
     def setUp(self):
         from ruleledger_eval.corpus import load_suite
