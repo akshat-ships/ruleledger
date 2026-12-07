@@ -482,7 +482,7 @@ export interface ApprovalAlert { candidate_id: string; step: string; kind: "open
 /* ---------------------------------------------------------------- organization administration (M23) */
 
 export interface AdminAccount {
-  kind: "teams" | "slack" | "entra" | "other";
+  kind: "teams" | "slack" | "google" | "entra" | "other";
   scope: string | null;  // Teams tenant or Slack workspace ID
   subject: string;
   active: boolean;

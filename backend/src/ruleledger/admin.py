@@ -13,6 +13,8 @@
     python -m ruleledger.admin ops-status              # queue depths, failures, backlog, spend
     python -m ruleledger.admin suspend-person --principal <id> --by admin-id --reason "..." [--reference INC-1]
     python -m ruleledger.admin lift-suspension --principal <id> --by admin-id --reason "..."
+    python -m ruleledger.admin link-google --workspace ap --principal <id> --account <Google account ID> --by <admin>
+    python -m ruleledger.admin activate-google-connection --workspace ap --request <id> --readers-group ap-team@example.com --by <admin> --statement "..."
     python -m ruleledger.admin grant-admin --principal <id> --by operator-id   # Administration page in the app
     python -m ruleledger.admin revoke-admin --principal <id> --by operator-id
     python -m ruleledger.admin export-audit --since 2026-01-01 --until 2027-01-01 --out audit.jsonl
@@ -141,6 +143,50 @@ def link_slack(connection, *, organization_id, workspace_id, actor, principal_id
                team=team, user=subject, replaced=existing[0] if existing and existing[0] != principal_id else None)
 
 
+def link_google(connection, *, organization_id, workspace_id, actor, principal_id, account, replace=False, active=True, admin_verified=False):
+    """Map a Google account (by its account ID, the `sub` of Google sign-in) to a person, or unmap it."""
+    from ruleledger.ingestion.connector_contract import ConnectorRejected
+    from ruleledger.ingestion.google_workspace import GOOGLE_ISSUER, account_id
+    try:
+        subject = account_id(account)
+    except ConnectorRejected:
+        raise AdminRejected('A Google account ID is 5 to 30 digits (Admin console: the user\'s ID)') from None
+    with connection.transaction(), connection.cursor() as cur:
+        if not admin_verified:
+            _actor(cur, organization_id, workspace_id, actor)
+        if not active:
+            row = cur.execute('''UPDATE identity_bindings SET active=false WHERE organization_id=%s AND issuer=%s AND subject=%s AND active
+                RETURNING principal_id''', (organization_id, GOOGLE_ISSUER, subject)).fetchone()
+            if row is None:
+                raise AdminRejected('No active link for that Google account')
+            record(cur, (organization_id, workspace_id), actor=actor, action='google_account_unlinked', subject_type='principal', subject_id=row[0],
+                   account=subject)
+            return
+        if not cur.execute('''SELECT 1 FROM principals p JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
+                WHERE p.organization_id=%s AND p.id=%s AND p.active AND m.workspace_id=%s AND m.active''',
+                           (organization_id, principal_id, workspace_id)).fetchone():
+            raise AdminRejected('That person is not an active member of the workspace')
+        existing = cur.execute('SELECT principal_id FROM identity_bindings WHERE organization_id=%s AND issuer=%s AND subject=%s FOR UPDATE',
+                               (organization_id, GOOGLE_ISSUER, subject)).fetchone()
+        if existing and existing[0] != principal_id and not replace:
+            raise AdminRejected('That Google account is linked to someone else; pass --replace to move it')
+        cur.execute('''INSERT INTO identity_bindings (organization_id,issuer,subject,principal_id,active) VALUES (%s,%s,%s,%s,true)
+            ON CONFLICT (organization_id,issuer,subject) DO UPDATE SET principal_id=EXCLUDED.principal_id,active=true''',
+                    (organization_id, GOOGLE_ISSUER, subject, principal_id))
+        record(cur, (organization_id, workspace_id), actor=actor, action='google_account_linked', subject_type='principal', subject_id=principal_id,
+               account=subject, replaced=existing[0] if existing and existing[0] != principal_id else None)
+
+
+def google_key_info():
+    """The service account key, from the file named by RULELEDGER_GOOGLE_SERVICE_ACCOUNT_FILE (never from the command line)."""
+    path = os.environ.get('RULELEDGER_GOOGLE_SERVICE_ACCOUNT_FILE')
+    if not path:
+        raise AdminRejected('Set RULELEDGER_GOOGLE_SERVICE_ACCOUNT_FILE')
+    import json
+    with open(path, encoding='utf-8') as handle:
+        return json.load(handle)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='python -m ruleledger.admin', description='Ruleledger administrator commands')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -185,6 +231,22 @@ def main(argv=None):
     cmd.add_argument('--by', required=True)
     cmd.add_argument('--statement', required=True, help='why this group may read it, e.g. "AP Team has Full Access to ap-changes@"')
     cmd.add_argument('--download-host', action='append', default=[], help='SharePoint download host for libraries, e.g. contoso.sharepoint.com')
+    for name in ('link-google', 'unlink-google'):
+        cmd = commands.add_parser(name, help='map a Google account ID to a person (or remove the link)')
+        cmd.add_argument('--workspace', required=True)
+        cmd.add_argument('--account', required=True, help='Google account ID (digits)')
+        cmd.add_argument('--by', required=True)
+        if name == 'link-google':
+            cmd.add_argument('--principal', required=True)
+            cmd.add_argument('--replace', action='store_true')
+    cmd = commands.add_parser('activate-google-connection', help='activate an approved Google shared drive or Gmail label request; the '
+                              'members of one Google group read it (needs RULELEDGER_GOOGLE_SERVICE_ACCOUNT_FILE, RULELEDGER_GOOGLE_DOMAIN, '
+                              'RULELEDGER_GOOGLE_ADMIN_SUBJECT)')
+    cmd.add_argument('--workspace', required=True)
+    cmd.add_argument('--request', required=True)
+    cmd.add_argument('--readers-group', required=True, help='Google group email whose members read it')
+    cmd.add_argument('--by', required=True)
+    cmd.add_argument('--statement', required=True)
     purge = commands.add_parser('purge-source', help='remove a source and everything derived from it (cannot be undone)')
     purge.add_argument('--source', required=True)
     purge.add_argument('--revision', action='append', help='only these revisions (repeatable); default all')
@@ -295,6 +357,28 @@ def main(argv=None):
                 except Exception as exc:
                     raise AdminRejected(f'Slack activation failed: {exc}'[:300]) from None
                 print(f"Activated: connection {result['connection_id']}, {result['members']} channel members.")
+                return 0
+            if args.command in ('link-google', 'unlink-google'):
+                try:
+                    link_google(conn, organization_id=org, workspace_id=args.workspace, actor=args.by, principal_id=getattr(args, 'principal', None),
+                                account=args.account, replace=getattr(args, 'replace', False), active=args.command == 'link-google')
+                except AdminRejected as exc:
+                    print(str(exc), file=sys.stderr)
+                    return 1
+                print('Linked.' if args.command == 'link-google' else 'Unlinked.')
+                return 0
+            if args.command == 'activate-google-connection':
+                from ruleledger.persistence.google_activation import activate_google_connection
+                try:
+                    result = activate_google_connection(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
+                                                        domain=os.environ.get('RULELEDGER_GOOGLE_DOMAIN'), group=args.readers_group,
+                                                        key_info=google_key_info(), admin_subject=os.environ.get('RULELEDGER_GOOGLE_ADMIN_SUBJECT'),
+                                                        actor=args.by, statement=args.statement)
+                except Exception as exc:
+                    print(f'Activation failed: {exc}'[:300], file=sys.stderr)
+                    return 1
+                print(f"Activated: connection {result['connection_id']}; the {result['members']} members of {result['group_name']} "
+                      'can see what it brings in.')
                 return 0
             if args.command == 'activate-group-connection':
                 from ruleledger.ingestion.microsoft_transport import EntraApplicationToken

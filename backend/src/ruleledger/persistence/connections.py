@@ -16,7 +16,8 @@ from ruleledger.persistence.connector_onboarding import request_microsoft_collec
 from ruleledger.persistence.human_review import _actor
 
 KINDS = {'microsoft-teams-channel': 'Teams channel', 'microsoft-mailbox': 'Shared mailbox folder', 'microsoft-drive': 'SharePoint or OneDrive library',
-         'microsoft-teams-transcripts': 'Meeting transcripts of one organizer', 'slack-channel': 'Slack channel'}
+         'microsoft-teams-transcripts': 'Meeting transcripts of one organizer', 'slack-channel': 'Slack channel',
+         'google-drive': 'Google shared drive', 'gmail-label': 'Gmail label of a shared account'}
 
 
 class TargetInvalid(ValueError):
@@ -59,6 +60,19 @@ def slack_channel_from_link(link: str) -> str:
         raise TargetInvalid('That Slack address does not name a channel') from None
 
 
+def google_drive_from_link(link: str) -> str:
+    """A shared drive opened in a browser: https://drive.google.com/drive/folders/<drive ID> (or /drive/u/0/folders/...)."""
+    from ruleledger.ingestion.google_workspace import drive_id
+    parts = _url(link)
+    match = re.fullmatch(r'/drive(?:/u/[0-9]+)?/folders/([A-Za-z0-9_-]+)/?', parts.path)
+    if parts.hostname != 'drive.google.com' or not match:
+        raise TargetInvalid('Open the shared drive in Google Drive and copy the address (drive.google.com/drive/folders/…)')
+    try:
+        return drive_id(match.group(1))
+    except ConnectorRejected:
+        raise TargetInvalid('That address does not name a shared drive') from None
+
+
 def collection_for(provider: str, *, link: str | None = None, collection_id: str | None = None) -> str:
     if provider not in KINDS:
         raise TargetInvalid('Unsupported kind of connection')
@@ -67,6 +81,8 @@ def collection_for(provider: str, *, link: str | None = None, collection_id: str
             return teams_channel_from_link(link)
         if provider == 'slack-channel':
             return slack_channel_from_link(link)
+        if provider == 'google-drive':
+            return google_drive_from_link(link)
         raise TargetInvalid('For this kind of connection, enter the identifier your administrator gave you')
     if not collection_id:
         raise TargetInvalid('A link or an identifier is required')
@@ -93,6 +109,7 @@ def list_connections(connection, *, organization_id, workspace_id, identity):
                 AND s.connection_id=c.id AND s.status='active'),c.paused_at,
                 CASE WHEN a.readers_group_name IS NOT NULL THEN 'Members of ' || a.readers_group_name
                      WHEN a.provider IN ('microsoft-teams-channel','slack-channel') AND a.broker_registration_id IS NULL THEN 'Channel members'
+                     WHEN a.readers_group_email IS NOT NULL THEN 'Members of ' || a.readers_group_email
                      WHEN a.broker_registration_id IS NOT NULL THEN 'People who consented individually' END
             FROM connector_onboarding_requests r
             LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)

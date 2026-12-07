@@ -139,6 +139,12 @@
       "test_id": "B603",
       "line": "installed = subprocess.run([shutil.which('tesseract'), '--list-langs'], capture_output=True, timeout=30,",
       "reason": "Fixed argument list to list installed OCR languages at worker start; no input data."
+    },
+    {
+      "file": "backend/src/ruleledger/ingestion/google_workspace.py",
+      "test_id": "B105",
+      "line": "TOKEN_URL = 'https://oauth2.googleapis.com/token'",
+      "reason": "Google OAuth token endpoint URL, not a password."
     }
   ]
 }

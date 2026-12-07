@@ -10,7 +10,8 @@ def _status(approved):
     return 'awaiting_admin_validation' if approved is None else 'awaiting_broker_validation' if approved else 'rejected'
 
 
-PROVIDERS = ('microsoft-drive', 'microsoft-teams-channel', 'microsoft-teams-transcripts', 'microsoft-mailbox', 'slack-channel')
+PROVIDERS = ('microsoft-drive', 'microsoft-teams-channel', 'microsoft-teams-transcripts', 'microsoft-mailbox', 'slack-channel', 'google-drive',
+             'gmail-label')
 
 
 def request_microsoft_collection(connection, *, organization_id, workspace_id, identity, provider, collection_id, authorized, label=None):
@@ -24,6 +25,13 @@ def request_microsoft_collection(connection, *, organization_id, workspace_id, i
         try:
             if SlackChannelAdapter(**slack_collection(collection_id)).collection_id != collection_id:
                 raise ConnectorRejected('Non-canonical collection identifier')
+        except ConnectorRejected:
+            raise ValueError('Invalid collection identifier for provider') from None
+    elif provider in ('google-drive', 'gmail-label'):
+        from ruleledger.ingestion.connector_contract import ConnectorRejected
+        from ruleledger.ingestion.google_workspace import parse_collection as google_collection
+        try:
+            google_collection(provider, collection_id)
         except ConnectorRejected:
             raise ValueError('Invalid collection identifier for provider') from None
     elif provider != 'microsoft-drive':

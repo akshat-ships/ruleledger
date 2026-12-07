@@ -103,10 +103,10 @@ def administration_router(settings, verified_identity, connection_factory):
         role: Literal['employee', 'reviewer', 'owner'] | None
 
     class Account(Strict):
-        kind: Literal['teams', 'slack']
+        kind: Literal['teams', 'slack', 'google']
         workspace_id: str = Field(min_length=1, max_length=200)
         principal_id: str | None = Field(default=None, max_length=200)
-        account: str = Field(min_length=1, max_length=200)  # Entra object ID for Teams, member ID for Slack
+        account: str = Field(min_length=1, max_length=200)  # Entra object ID for Teams, member ID for Slack, account ID for Google
         slack_team: str | None = Field(default=None, max_length=40)
         replace: bool = False
         active: bool = True
@@ -166,6 +166,9 @@ def administration_router(settings, verified_identity, connection_factory):
                 raise HTTPException(409, 'Teams is not configured')
             return invoke(admin.link_account, identity, kind='teams', workspace_id=body.workspace_id, principal_id=body.principal_id,
                           tenant_id=teams_tenant, object_id=body.account, replace=body.replace, active=body.active)
+        if body.kind == 'google':
+            return invoke(admin.link_account, identity, kind='google', workspace_id=body.workspace_id, principal_id=body.principal_id,
+                          user=body.account, replace=body.replace, active=body.active)
         return invoke(admin.link_account, identity, kind='slack', workspace_id=body.workspace_id, principal_id=body.principal_id,
                       team=body.slack_team, user=body.account, replace=body.replace, active=body.active)
 
