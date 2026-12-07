@@ -55,9 +55,9 @@ class TypedExtractionTests(unittest.TestCase):
         p = extract_with_report(Model([row]), (BLOCK,)).proposals[0]
         self.assertEqual((p.typed_value, p.scope, p.parameter), (None, (), None))
 
-    def test_only_bad_items_or_malformed_output_rejects_the_run(self):
-        with self.assertRaises(ExtractionRejected):
-            extract_with_report(Model([{**GOOD, 'quote': 'invented'}]), (BLOCK,))
+    def test_only_bad_items_is_a_report_of_drops_but_malformed_output_rejects_the_run(self):
+        result = extract_with_report(Model([{**GOOD, 'quote': 'invented'}]), (BLOCK,))  # ADR-105: kept for the owner
+        self.assertEqual((result.proposals, result.rejected, result.drops[0].reason), ((), 1, 'evidence'))
         with self.assertRaises(ExtractionRejected):
             extract_with_report(Model({'not': 'a list'}), (BLOCK,))
         self.assertEqual(extract_with_report(Model([]), (BLOCK,)).proposals, ())

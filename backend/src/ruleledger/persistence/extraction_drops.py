@@ -18,8 +18,6 @@ REASON = {'evidence': 'its quote is not in the passage', 'date': 'its date could
           'value': 'its value could not be read', 'fields': 'a part was missing', 'schema': 'it was malformed'}
 WINDOW_DAYS = 90
 
-_READABLE = """JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(d.organization_id,d.source_id,d.revision_id)
-    AND g.principal_id=%s AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp()"""
 
 
 def list_drops(connection, *, organization_id, workspace_id, identity, limit=100):
@@ -29,14 +27,15 @@ def list_drops(connection, *, organization_id, workspace_id, identity, limit=100
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         owner = _actor(cur, scope, identity, ('owner',))
-        cur.execute(f"""SELECT d.id,d.source_id,d.revision_id,d.locator,d.kind,d.statement,d.reason,d.created_at,b.content
-            FROM extraction_drops d {_READABLE}
+        cur.execute("""SELECT d.id,d.source_id,d.revision_id,d.locator,d.kind,d.statement,d.reason,d.created_at,b.content
+            FROM extraction_drops d JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(d.organization_id,d.source_id,d.revision_id)
+                AND g.principal_id=%s AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp()
             LEFT JOIN canonical_blocks b ON (b.organization_id,b.source_id,b.revision_id,b.locator)=(d.organization_id,d.source_id,d.revision_id,d.locator)
             WHERE d.organization_id=%s AND d.workspace_id=%s AND d.decision IS NULL
             ORDER BY d.created_at,d.id LIMIT %s""", (owner, *scope, limit))
         rows = cur.fetchall()
         names = source_names(cur, organization_id, workspace_id, [r[1] for r in rows])
-        cur.execute(f"""SELECT count(*) FILTER (WHERE decision='real_change'),count(*) FILTER (WHERE decision='not_a_change'),count(*)
+        cur.execute("""SELECT count(*) FILTER (WHERE decision='real_change'),count(*) FILTER (WHERE decision='not_a_change'),count(*)
             FROM extraction_drops d WHERE d.organization_id=%s AND d.workspace_id=%s
               AND d.created_at > clock_timestamp() - make_interval(days => %s)""", (*scope, WINDOW_DAYS))
         real, not_change, surfaced = cur.fetchone()
@@ -61,7 +60,9 @@ def decide_drop(connection, *, organization_id, workspace_id, identity, drop_id,
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         owner = _actor(cur, scope, identity, ('owner',))
-        cur.execute(f"""SELECT d.run_id,d.source_id,d.revision_id,d.locator,d.kind,d.statement,b.content FROM extraction_drops d {_READABLE}
+        cur.execute("""SELECT d.run_id,d.source_id,d.revision_id,d.locator,d.kind,d.statement,b.content FROM extraction_drops d
+            JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(d.organization_id,d.source_id,d.revision_id)
+                AND g.principal_id=%s AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp()
             LEFT JOIN canonical_blocks b ON (b.organization_id,b.source_id,b.revision_id,b.locator)=(d.organization_id,d.source_id,d.revision_id,d.locator)
             WHERE d.organization_id=%s AND d.workspace_id=%s AND d.id=%s AND d.decision IS NULL FOR UPDATE OF d""",
             (owner, *scope, drop_id))
