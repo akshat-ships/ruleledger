@@ -3,7 +3,13 @@
 from dataclasses import dataclass
 from uuid import uuid4
 
+from ruleledger.ingestion.leases import Heartbeat
 from ruleledger.ingestion.screening import _identifier,_screen_locked
+
+# A scan holds its job for LEASE_SECONDS and renews while the file is fetched and scanned (ADR-104). ClamAV has its own
+# 30 s deadline, but fetching a 16 MiB object first has only per-read timeouts, so the total can pass one lease.
+LEASE_SECONDS=60
+SCAN_CEILING=300
 
 
 @dataclass(frozen=True,slots=True)
@@ -33,8 +39,17 @@ def claim_job(connection,organization_id):
             return None
         lease=ScanLease(organization_id,*row,str(uuid4()))
         connection.execute('''UPDATE screening_jobs SET status='running',attempts=attempts+1,lease_token=%s,
-            lease_until=clock_timestamp()+interval '60 seconds' WHERE (organization_id,workspace_id,upload_id)=(%s,%s,%s)''',(lease.token,*lease.scope))
+            lease_until=clock_timestamp()+make_interval(secs => %s) WHERE (organization_id,workspace_id,upload_id)=(%s,%s,%s)''',(lease.token,LEASE_SECONDS,*lease.scope))
         return lease
+
+
+def renew_lease(connection,lease):
+    """Extend the lease only while this attempt still owns it; False means stop."""
+    with connection.transaction():
+        row=connection.execute('''UPDATE screening_jobs SET lease_until=clock_timestamp()+make_interval(secs => %s)
+            WHERE (organization_id,workspace_id,upload_id)=(%s,%s,%s) AND status='running' AND lease_token=%s
+            AND lease_until>clock_timestamp() RETURNING 1''',(LEASE_SECONDS,*lease.scope,lease.token)).fetchone()
+    return row is not None
 
 
 def _finish(connection,lease,verdict):
@@ -73,7 +88,8 @@ def process_one(connection,organization_id,*,scanner_id,scanner,object_store=Non
                 _finish(connection,lease,'cancelled');return True
             if row[2] or row[1] in ('clean','blocked'):
                 _finish(connection,lease,'blocked' if row[2] else row[1]);return True
-        _screen_locked(connection,lease.scope,scanner_id,scanner,finalize=lambda conn,verdict:_finish(conn,lease,verdict),object_store=object_store)
+        _screen_locked(connection,lease.scope,scanner_id,scanner,finalize=lambda conn,verdict:_finish(conn,lease,verdict),object_store=object_store,
+                       keepalive=lambda:Heartbeat(connection,lambda conn:renew_lease(conn,lease),lease_seconds=LEASE_SECONDS,ceiling=SCAN_CEILING))
         return True
     finally:
         connection.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))',(key,))

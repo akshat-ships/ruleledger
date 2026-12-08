@@ -4,8 +4,6 @@ Trusted worker/administrator callers only. This is not a customer upload API;
 rights, malware screening, source ACL sync and S3 are outstanding gates.
 """
 
-import threading
-import time
 from dataclasses import dataclass
 from hashlib import sha256
 from uuid import uuid4
@@ -13,6 +11,7 @@ from uuid import uuid4
 from ruleledger.ingestion.blocks import MAX_PAYLOAD, ParseReviewRequired
 from ruleledger.ingestion.documents import parse_document
 from ruleledger.ingestion.evidence_objects import ObjectRef
+from ruleledger.ingestion.leases import Heartbeat
 
 
 class IntakeRejected(ValueError):
@@ -116,42 +115,9 @@ def renew_lease(connection, lease: Lease, *, seconds: int | None = None) -> bool
         return cur.rowcount == 1
 
 
-class _Heartbeat:
-    """Renews a parse lease from a background thread while the parser runs.
-
-    The parser never touches the database, so the thread may use the worker's connection (psycopg
-    serialises access). Renewal stops at the ceiling, on the first failed renewal, or when stopped.
-    """
-
-    def __init__(self, connection, lease: Lease, ceiling: float):
-        self._connection, self._lease = connection, lease
-        self._deadline = time.monotonic() + ceiling
-        self._stop = threading.Event()
-        self.lost = False
-        self.renewals = 0
-        self._thread = threading.Thread(target=self._run, name='parse-lease', daemon=True)
-
-    def _run(self):
-        while not self._stop.wait(LEASE_SECONDS / 3):
-            if time.monotonic() >= self._deadline:
-                return
-            try:
-                if not renew_lease(self._connection, self._lease):
-                    self.lost = True
-                    return
-                self.renewals += 1
-            except Exception:  # noqa: BLE001 - a broken renewal must never crash the parse; the lease simply lapses
-                self.lost = True
-                return
-
-    def __enter__(self):
-        self._thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self._stop.set()
-        self._thread.join()
-        return False
+def _Heartbeat(connection, lease: Lease, ceiling: float) -> Heartbeat:
+    """Renews this parse's lease while it runs; see `leases.Heartbeat`."""
+    return Heartbeat(connection, lambda conn: renew_lease(conn, lease), lease_seconds=LEASE_SECONDS, ceiling=ceiling)
 
 
 def finish_job(connection, lease: Lease, *, blocks=(), failure: str | None = None) -> bool:

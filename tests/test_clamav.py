@@ -50,3 +50,27 @@ class ClamAVTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         scanner._exchange(b'zPING\x00',monotonic()+1)
+
+
+class ScannerAddressTests(unittest.TestCase):
+    """A Unix socket path, or a daemon on loopback in the same task; never a remote host."""
+
+    def test_unix_and_loopback_addresses(self):
+        import socket
+        from time import monotonic
+        from ruleledger.ingestion.clamav import ClamAVScanner
+        for address, family, target in (('/run/clamav/clamd.sock', socket.AF_UNIX, '/run/clamav/clamd.sock'),
+                                         ('127.0.0.1:3310', socket.AF_INET, ('127.0.0.1', 3310))):
+            scanner = ClamAVScanner(address)
+            with patch('ruleledger.ingestion.clamav.socket.socket') as factory:
+                client = factory.return_value.__enter__.return_value
+                client.recv.side_effect = [b'PONG\x00', b'']
+                self.assertEqual(scanner._exchange(b'zPING\x00', monotonic() + 1), b'PONG')
+                factory.assert_called_once_with(family, socket.SOCK_STREAM)
+                client.connect.assert_called_once_with(target)
+
+    def test_remote_or_malformed_addresses_are_refused(self):
+        from ruleledger.ingestion.clamav import ClamAVScanner
+        for address in ('10.0.0.5:3310', 'clamav:3310', 'localhost:3310', '127.0.0.1:0', '127.0.0.1:70000', 'relative/clamd.sock', '0.0.0.0:3310'):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                ClamAVScanner(address)

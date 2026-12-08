@@ -6,6 +6,10 @@ output "image_repository" {
   value = aws_ecr_repository.application.repository_url
 }
 
+output "component_repositories" {
+  value = { for name, repo in aws_ecr_repository.component : name => repo.repository_url }
+}
+
 output "evidence_bucket" {
   value = aws_s3_bucket.evidence.id
 }
@@ -25,4 +29,8 @@ output "runtime_security_group" {
 }
 output "private_api_dns_name" {
   value = try(aws_lb.api[0].dns_name, null)
+}
+output "lane_security_groups" {
+  description = "Security groups each service lane joins, by name"
+  value       = local.lane_security_groups
 }

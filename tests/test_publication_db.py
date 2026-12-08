@@ -481,6 +481,32 @@ class PublicationTests(unittest.TestCase):
         released=release_upload(self.db,**params,identity=owner,receipt_id=receipt,authorized=True,reviewer_access=False)
         self.assertEqual(bytes(self.db.execute('SELECT payload FROM revision_payloads WHERE source_id=%s',(released['source_id'],)).fetchone()[0]),payload)
 
+    def test_a_scan_longer_than_the_lease_finishes_once_and_is_never_reclaimed(self):
+        import psycopg, time
+        from psycopg import sql
+        from unittest import mock
+        from ruleledger.persistence.authorization import IdentityReference
+        from ruleledger.persistence.quarantine import submit_upload,list_uploads
+        from ruleledger.ingestion import screening_jobs
+        from ruleledger.ingestion.screening import ScreeningResult
+        self.db.execute("INSERT INTO identity_bindings VALUES ('a','https://identity.example','owner','owner',true)")
+        scope=dict(organization_id='a',workspace_id='admissions',identity=IdentityReference('https://identity.example','owner'))
+        upload=submit_upload(self.db,**scope,title='Draft',media_type='text/plain',content='Slow scan fixture',request_key='slow',authorized=True)['upload_id']
+        rival=psycopg.connect(os.environ["RULELEDGER_TEST_DATABASE_URL"],autocommit=True)
+        self.addCleanup(rival.close)
+        rival.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self.schema)))
+        stolen=[]
+        def slow(_):
+            for _ in range(7):  # well past a 3 s lease
+                time.sleep(1)
+                stolen.append(screening_jobs.claim_job(rival,'a'))
+            return ScreeningResult('clean','fixture-v1')
+        with mock.patch.object(screening_jobs,'LEASE_SECONDS',3):
+            self.assertTrue(screening_jobs.process_one(self.db,'a',scanner_id='clamav-local',scanner=slow))
+        self.assertEqual(stolen,[None]*len(stolen))
+        row=next(r for r in list_uploads(self.db,**scope) if r['upload_id']==upload)
+        self.assertEqual((row['scan_job_status'],row['scan_attempts']),('clean',1))
+
     def test_screening_queue_recovers_and_retries_without_releasing(self):
         from ruleledger.persistence.authorization import IdentityReference
         from ruleledger.persistence.quarantine import submit_upload,list_uploads

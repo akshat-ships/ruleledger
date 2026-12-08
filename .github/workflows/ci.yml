@@ -11,7 +11,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build --platform linux/amd64 -f infrastructure/Dockerfile.aws -t ruleledger-release-check .
-      - run: docker run --rm --network none ruleledger-release-check python -c 'import os; assert os.getuid() == 10001; import boto3, psycopg, uvicorn; from ruleledger.aws_runtime import configuration; assert not os.environ.get("RULELEDGER_AWS_RUNTIME")'
+      - run: docker run --rm --network none ruleledger-release-check python -c 'import os; assert os.getuid() == 10001; import boto3, psycopg, uvicorn; from ruleledger.aws_runtime import configuration, run_screening, api_settings; assert not os.environ.get("RULELEDGER_AWS_RUNTIME"); assert not os.path.exists("/app/frontend")'
+  web-image-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -f infrastructure/Dockerfile.web --build-arg NEXT_PUBLIC_WORKSPACE_ID=ci-check -t ruleledger-web-check .
+      - name: The web server starts as an unprivileged user and sends unsigned visitors to sign in
+        run: |
+          docker run -d --name web -p 3000:3000 -e NEXTAUTH_SECRET="$(openssl rand -hex 16)" -e NEXTAUTH_URL=http://127.0.0.1:3000 \
+            -e RULELEDGER_API_URL=http://127.0.0.1:9 -e RULELEDGER_WORKSPACE_ID=ci-check ruleledger-web-check
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:3000/signin && break; sleep 1; done
+          test "$(docker exec web id -u)" = 10001
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/signin)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)" = 307
+  clamav-image-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -f infrastructure/Dockerfile.clamav -t ruleledger-clamav-check .
+      - name: Signatures are present and clamd answers on loopback only, even with no network
+        run: |
+          docker run -d --name clamav --network none ruleledger-clamav-check
+          docker exec clamav sh -c 'ls /var/lib/clamav/*.c[lv]d'
+          docker exec clamav clamdscan --ping 120
+          docker exec clamav sh -c 'grep -x "TCPAddr 127.0.0.1" /etc/clamav/clamd.conf'
   aws-sdk-contract:
     runs-on: ubuntu-latest
     steps:

@@ -77,7 +77,8 @@ resource "aws_subnet" "private" {
   tags                    = { Name = "${local.name}-private-${count.index + 1}" }
 }
 
-# No internet gateway, NAT gateway, public subnet, load balancer or interface endpoints yet.
+# No internet gateway, NAT gateway or public subnet unless upload screening is enabled (runtime.tf); even then only
+# the screening task's security group may leave the VPC.
 resource "aws_security_group" "app" {
   name        = "${local.name}-app"
   description = "Reserved application task boundary; no public ingress"
@@ -125,6 +126,29 @@ resource "aws_ecr_repository" "application" {
   depends_on = [terraform_data.approval]
 }
 
+# The web app and the ClamAV daemon are separate images with their own immutable repositories (ADR-109).
+resource "aws_ecr_repository" "component" {
+  for_each             = toset(["web", "clamav"])
+  name                 = "${local.name}-${each.key}"
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = false
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+  depends_on = [terraform_data.approval]
+}
+
+resource "aws_ecr_lifecycle_policy" "component_untagged" {
+  for_each   = aws_ecr_repository.component
+  repository = each.value.name
+  policy = jsonencode({ rules = [{
+    rulePriority = 1
+    description  = "Expire untagged build layers after seven days; retain tagged rollback versions"
+    selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 7 }
+    action       = { type = "expire" }
+  }] })
+}
+
 resource "aws_ecr_lifecycle_policy" "untagged" {
   repository = aws_ecr_repository.application.name
   policy = jsonencode({ rules = [{
@@ -136,7 +160,7 @@ resource "aws_ecr_lifecycle_policy" "untagged" {
 }
 
 resource "aws_cloudwatch_log_group" "service" {
-  for_each          = toset(["api", "connector", "ingestion", "answer", "migration"])
+  for_each          = toset(["api", "connector", "ingestion", "answer", "migration", "web", "screening"])
   name              = "/ruleledger/staging/${each.key}"
   retention_in_days = 14
   depends_on        = [terraform_data.approval]

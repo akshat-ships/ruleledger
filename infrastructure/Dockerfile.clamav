@@ -1,0 +1,10 @@
+# ClamAV daemon beside the screening container in one ECS task (ADR-109). The two share the task's loopback, so clamd
+# listens on 127.0.0.1:3310 only and the scanner refuses any other host. Signatures are fetched at build time for a
+# fast start and kept current at runtime by freshclam through the screening task's NAT egress (the scanner refuses
+# signatures older than 48 hours).
+FROM clamav/clamav:stable
+RUN freshclam --foreground --stdout \
+    && sed -i -e '/^LocalSocket/d' -e '/^TCPSocket/d' -e '/^TCPAddr/d' /etc/clamav/clamd.conf \
+    && printf 'TCPSocket 3310\nTCPAddr 127.0.0.1\n' >> /etc/clamav/clamd.conf \
+    && grep -q '^TCPAddr 127.0.0.1$' /etc/clamav/clamd.conf
+ENV CLAMAV_NO_MILTERD=true

@@ -13,8 +13,10 @@ MAX_OLDER = 3
 
 
 def _evidence(cur, scope, version_id):
-    cur.execute("""SELECT e.source_id,e.revision_id,e.locator,b.section_path,m.value FROM version_evidence e
+    # The uploader's own title beats the inferred one (ADR-109); the worker may read only that column of an upload.
+    cur.execute("""SELECT e.source_id,e.revision_id,e.locator,b.section_path,COALESCE(u.title,m.value) FROM version_evidence e
         LEFT JOIN revision_metadata m ON (m.organization_id,m.source_id,m.revision_id,m.field)=(e.organization_id,e.source_id,e.revision_id,'title')
+        LEFT JOIN quarantined_uploads u ON u.organization_id=e.organization_id AND u.workspace_id=e.workspace_id AND e.source_id='manual:'||u.id
         LEFT JOIN canonical_blocks b ON (b.organization_id,b.source_id,b.revision_id,b.locator)=(e.organization_id,e.source_id,e.revision_id,e.locator)
         WHERE e.organization_id=%s AND e.workspace_id=%s AND e.version_id=%s ORDER BY e.source_id,e.locator""", (*scope, version_id))
     return [dict(source_id=s, revision_id=r, locator=loc, title=t, citation=citation_label(tuple(sec or ())))
