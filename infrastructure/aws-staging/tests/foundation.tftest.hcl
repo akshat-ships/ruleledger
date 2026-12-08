@@ -102,8 +102,8 @@ run "runtime_dark_launch" {
     error_message = "Optional API ingress must remain internal and use HTTPS."
   }
   assert {
-    condition = length(aws_subnet.public) == 0 && length(aws_vpc_security_group_ingress_rule.private_https) == 1 && length(aws_vpc_security_group_ingress_rule.public_https) == 0
-    error_message = "Without listed ranges the load balancer stays internal, reachable from the VPC only."
+    condition = aws_lb.api[0].internal && length(aws_subnet.public) == 2 && length(aws_vpc_security_group_ingress_rule.private_https) == 1 && length(aws_vpc_security_group_ingress_rule.public_https) == 0
+    error_message = "Without listed ranges the load balancer stays internal, reachable from the VPC only; public subnets hold only the NAT gateway."
   }
   assert {
     condition = output.lane_security_groups["api"] == ["app", "api_direct", "identity_egress"] && output.lane_security_groups["web"] == ["app", "web_client", "identity_egress"] && output.lane_security_groups["ingestion"] == ["app"] && aws_vpc_security_group_ingress_rule.api_direct[0].from_port == 8000
