@@ -9,13 +9,13 @@ jobs:
   aws-image-contract:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --platform linux/amd64 -f infrastructure/Dockerfile.aws -t ruleledger-release-check .
       - run: docker run --rm --network none ruleledger-release-check python -c 'import os; assert os.getuid() == 10001; import boto3, psycopg, uvicorn; from ruleledger.aws_runtime import configuration, run_screening, api_settings; assert not os.environ.get("RULELEDGER_AWS_RUNTIME"); assert not os.path.exists("/app/frontend")'
   web-image-contract:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --platform linux/amd64 -f infrastructure/Dockerfile.web --build-arg NEXT_PUBLIC_WORKSPACE_ID=ci-check -t ruleledger-web-check .
       - name: The web server starts as an unprivileged user and sends unsigned visitors to sign in
         run: |
@@ -28,7 +28,7 @@ jobs:
   clamav-image-contract:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --platform linux/amd64 -f infrastructure/Dockerfile.clamav -t ruleledger-clamav-check .
       - name: Signatures are present and clamd answers on loopback only, even with no network
         run: |
@@ -39,8 +39,8 @@ jobs:
   aws-sdk-contract:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements-aws.txt
@@ -56,8 +56,8 @@ jobs:
   aws-terraform-contract:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.10.5
       - run: terraform init -backend=false -input=false
@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start isolated staging
         run: |
           export RULELEDGER_STAGING_DB_PASSWORD="$(openssl rand -hex 32)"
@@ -95,8 +95,8 @@ jobs:
   frontend-contract:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: node --check frontend/app.mjs
@@ -104,8 +104,8 @@ jobs:
   foundation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Compile backend
@@ -131,8 +131,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements-db.txt -r backend/requirements-api.txt
@@ -198,8 +198,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements-db.txt -r backend/requirements-api.txt
@@ -216,7 +216,7 @@ jobs:
         env:
           PYTHONPATH: evaluation:backend/src
         run: python -m ruleledger_eval capture --out evaluation-report
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: evaluation-report
@@ -225,8 +225,8 @@ jobs:
   api-contract:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements-api.txt
@@ -247,8 +247,8 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -264,8 +264,8 @@ jobs:
   document-parsers:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-hin poppler-utils
