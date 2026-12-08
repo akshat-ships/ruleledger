@@ -134,10 +134,17 @@ def build_worker():
 
 
 def migrate():
-    import psycopg
+    """Apply release migrations, then provision and verify every login role from `role_passwords` (ADR-110)."""
     from hashlib import sha256
+    from ruleledger import role_provisioning
     config = configuration('migration')
-    with psycopg.connect(database_url(config, 'migration', 'staging_admin'), autocommit=True) as conn:
+    try:
+        role_passwords = role_provisioning.validate(config.get('role_passwords'))
+    except role_provisioning.ProvisioningRejected as exc:
+        raise RuntimeError(f'Invalid role_passwords in the migration secret: {exc}') from None
+    import psycopg
+    url = database_url(config, 'migration', 'staging_admin')
+    with psycopg.connect(url, autocommit=True) as conn:
         conn.execute('SELECT pg_advisory_lock(863455019)')
         if conn.execute("SELECT to_regclass('public.release_migrations')").fetchone()[0] is None:
             if conn.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public'").fetchone()[0]:
@@ -154,3 +161,7 @@ def migrate():
                 with conn.transaction():
                     conn.execute(content)
                     conn.execute('INSERT INTO release_migrations VALUES (%s,%s)', (name, sha256(content.encode()).hexdigest()))
+        # Roles after the tables they are granted on; still under the release lock so two runs cannot interleave.
+        role_provisioning.provision(conn, role_passwords)
+    evidence = role_provisioning.verify_all(url, role_passwords, organization_id=config['organization_id'])
+    print(json.dumps(evidence), flush=True)

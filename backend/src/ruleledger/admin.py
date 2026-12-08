@@ -290,6 +290,12 @@ def main(argv=None):
     corrections.add_argument('--since', required=True, help='YYYY-MM-DD (UTC)')
     corrections.add_argument('--until', required=True, help='YYYY-MM-DD (UTC), exclusive')
     corrections.add_argument('--out', required=True)
+    cmd = commands.add_parser('provision-roles', help='create or reset the production database roles to their exact grants '
+                              '(run as the migration role; ADR-110)')
+    cmd.add_argument('--passwords-file', required=True, help='owner-only JSON of login role to password')
+    cmd = commands.add_parser('verify-roles', help='log in as each production role and prove its start-up check and tenant fence')
+    cmd.add_argument('--passwords-file', required=True)
+    cmd.add_argument('--evidence', required=True, help='where to write the evidence JSON (no secrets)')
     verify = commands.add_parser('verify-audit')
     verify.add_argument('file')
     args = parser.parse_args(argv)
@@ -330,6 +336,22 @@ def main(argv=None):
                     print(str(exc), file=sys.stderr)
                     return 1
                 print('Granted.' if args.command == 'grant-admin' else 'Revoked.')
+                return 0
+            if args.command in ('provision-roles', 'verify-roles'):
+                import json
+                from pathlib import Path
+                from ruleledger import role_provisioning as rp
+                try:
+                    passwords = rp.load_passwords(Path(args.passwords_file).expanduser())
+                    if args.command == 'provision-roles':
+                        print(json.dumps(rp.provision(conn, passwords), indent=2))
+                    else:
+                        evidence = rp.verify_all(url, passwords, organization_id=org)
+                        rp.write_evidence(evidence, Path(args.evidence).expanduser())
+                        print(f"Verified {len(evidence['roles'])} roles; evidence written to {args.evidence}")
+                except (rp.ProvisioningRejected, RuntimeError) as exc:
+                    print(str(exc), file=sys.stderr)
+                    return 1
                 return 0
             if args.command == 'export-corrections':
                 import json

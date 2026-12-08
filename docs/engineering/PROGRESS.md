@@ -412,3 +412,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Upload screening on AWS: screening lane plus a ClamAV sidecar on loopback (the scanner refuses any non-loopback host), live signature updates through a NAT gateway only the screening task may use, HTTPS only; screening leases now renew (fails without renewal, tested). Answers cite uploads by their title.
 - AWS_ACTIVATION.md lists all nine database roles, the web secret keys and the screening step. CI builds and probes all three images.
 - Not done: Terraform not run here (files parse with an HCL parser; CI validates and runs the contract tests); images built only in CI; uploads stay in the database in staging; inbound email and newer connectors not wired on AWS; base images not digest-pinned.
+
+## 2026-12-08 — M34 one role plan, provisioned and proved (branch `m34/role-provisioner`)
+
+- `ruleledger.roles`: every restricted database role's grants built from the same contracts its start-up check enforces; create-or-reset (hand grants removed), worker roles fenced by their own policy. Synthetic staging now uses it (SMOKE OK) (ADR-110).
+- Verification logs in as each role, refuses privileged flags, runs the role's start-up check and counts another organization's rows everywhere it can read. All six synthetic-staging roles pass; tests show it catches an unfenced table, a hand-added write grant and a BYPASSRLS role, and that a failure part way through provisioning leaves no role.
+- AWS: the migration task provisions and verifies every role from `role_passwords` in its secret and logs the evidence; it refuses before connecting without valid passwords. `admin provision-roles` / `verify-roles` for reachable databases.
+- Not done: not run against RDS (no AWS run yet); the cross-tenant count is meaningful only after data is loaded (activation re-runs the task); identity-scope denials inside an organization still verified by hand.

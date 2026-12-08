@@ -52,78 +52,16 @@ def _migrate(conn,root):
 
 
 def _roles(conn):
-    from psycopg import sql
+    """Synthetic roles from the shared grant plan (ADR-110); production uses the same plan via `admin provision-roles`."""
     from psycopg.conninfo import make_conninfo
-    from ruleledger.api.database import (READ_TABLES,_REQUEST_COLUMNS,TEAMS_REPLY_COLUMNS,TEAMS_WORKER_COLUMNS,FEEDBACK_COLUMNS,FEEDBACK_UPDATE_COLUMNS,
-        TEAMS_CONVERSATION_COLUMNS,TEAMS_CONVERSATION_UPDATE)
-    from ruleledger.api.governance_database import TABLES,INSERT,UPDATE
-    from ruleledger.api import release_database
-    from ruleledger.ingestion import screening_cli
-    def grant(role,action,tables,columns=None):
-        cols=sql.SQL(' ({})').format(sql.SQL(',').join(map(sql.Identifier,columns))) if columns else sql.SQL('')
-        conn.execute(sql.SQL('GRANT {}{} ON {} TO {}').format(sql.SQL(action),cols,sql.SQL(',').join(map(sql.Identifier,tables)),sql.Identifier(role)))
-    def role(name):
+    from ruleledger import roles
+    kinds={'rl_staging_read':'read','rl_staging_answer':'answer_api','rl_staging_governance':'governance','rl_staging_worker':'worker',
+           'rl_staging_release':'release','rl_staging_screening':'screening','rl_staging_scim':'scim'}
+    urls={}
+    for name,kind in kinds.items():
         password=token_urlsafe(32)
-        if not conn.execute('SELECT 1 FROM pg_roles WHERE rolname=%s',(name,)).fetchone():
-            conn.execute(sql.SQL('CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE').format(sql.Identifier(name)))
-        conn.execute(sql.SQL('ALTER ROLE {} PASSWORD {}').format(sql.Identifier(name),sql.Literal(password)))
-        conn.execute(sql.SQL('GRANT USAGE ON SCHEMA public TO {}').format(sql.Identifier(name)))
-        return make_conninfo(host='db',dbname='ruleledger_staging',user=name,password=password)
-    read='rl_staging_read'; answer='rl_staging_answer'; governance='rl_staging_governance'; worker='rl_staging_worker'
-    release='rl_staging_release'
-    screening='rl_staging_screening'
-    scim='rl_staging_scim'
-    urls={name:role(name) for name in (read,answer,governance,worker,release,screening,scim)}
-    from ruleledger.api import scim_database
-    grant(scim,'SELECT',scim_database.TABLES)
-    for action,grants in (('INSERT',scim_database.INSERT),('UPDATE',scim_database.UPDATE)):
-        for table,columns in grants.items():grant(scim,action,(table,),columns)
-    grant(scim,'DELETE',scim_database.DELETE)
-    conn.execute(sql.SQL('GRANT ruleledger_provisioning TO {}').format(sql.Identifier(scim)))
-    grant(read,'SELECT',READ_TABLES)
-    grant(answer,'SELECT',(*READ_TABLES,'answer_jobs'));grant(answer,'INSERT',('answer_jobs',),_REQUEST_COLUMNS)
-    grant(answer,'SELECT',('teams_replies','answer_feedback'));grant(answer,'INSERT',('teams_replies',),TEAMS_REPLY_COLUMNS)
-    grant(answer,'SELECT',('teams_conversations',));grant(answer,'INSERT',('teams_conversations',),TEAMS_CONVERSATION_COLUMNS)
-    grant(answer,'UPDATE',('teams_conversations',),TEAMS_CONVERSATION_UPDATE)
-    grant(answer,'INSERT',('answer_feedback',),FEEDBACK_COLUMNS);grant(answer,'UPDATE',('answer_feedback',),FEEDBACK_UPDATE_COLUMNS)
-    grant(governance,'SELECT',TABLES)
-    for action,grants in (('INSERT',INSERT),('UPDATE',UPDATE)):
-        for table,columns in grants.items():grant(governance,action,(table,),columns)
-    grant(release,'SELECT',release_database.TABLES)
-    for action,grants in (('INSERT',release_database.INSERT),('UPDATE',release_database.UPDATE)):
-        for table,columns in grants.items():grant(release,action,(table,),columns)
-    grant(screening,'SELECT',screening_cli.TABLES)
-    for action,grants in (('INSERT',screening_cli.INSERT),('UPDATE',screening_cli.UPDATE)):
-        for table,columns in grants.items():grant(screening,action,(table,),columns)
-    # Synthetic worker only. Provision its org fence for tables previously used only by trusted tests.
-    worker_tables=('source_resources','source_revisions','workspace_sources','revision_payloads','ingestion_jobs','canonical_blocks',
-        'extraction_runs','extraction_proposals','change_cases','extraction_jobs','connector_connections','connector_resources','connector_changes','connector_schedules',
-        'revision_access_grants','inference_budgets','inference_usage','answer_jobs','claim_embeddings',
-        'revision_metadata','source_version_proposals','knowledge_findings','capability_calculations','message_triage','notifications','change_fanout','document_edit_drafts','edit_draft_scans',
-        'candidate_step_alerts','approval_links','extraction_drops')
-    grant(worker,'SELECT',tuple(sorted(set(worker_tables)|set(READ_TABLES)|{'extraction_policies','source_authority','claim_catalog','workspace_capabilities','capability_bindings','entities','entity_aliases',
-        'change_subscriptions','topic_policies','knowledge_topics','publications','claim_versions','version_evidence',
-        'principal_contacts','notification_preferences','workspaces','candidates','approval_chains','approval_chain_steps',
-        'approval_chain_members','candidate_chains','candidate_approval_votes','candidate_approval_delegations','external_approvers','source_audiences'})))
-    # Answer citations name an upload by its title; the worker reads that column and the keys, never the content (ADR-109).
-    grant(worker,'SELECT',('quarantined_uploads',),('organization_id','workspace_id','id','title'))
-    grant(worker,'UPDATE',('candidate_step_alerts',),('delivered_at','delivered_to'))
-    grant(worker,'UPDATE',('approval_links',),('revoked_at',))
-    grant(worker,'UPDATE',('notification_preferences',),('last_digest_at',))
-    grant(worker,'SELECT',('teams_replies','teams_conversations'));grant(worker,'UPDATE',('teams_replies',),TEAMS_WORKER_COLUMNS)
-    # Connector grant persistence needs consent metadata, never credential references.
-    grant(worker,'SELECT',('connector_activations',),('organization_id','connection_id','broker_registration_id'))
-    grant(worker,'SELECT',('microsoft_employee_consents',),('organization_id','registration_id','subject','revoked_at','expires_at'))
-    grant(worker,'INSERT',tuple(t for t in worker_tables if t!='inference_budgets'))
-    grant(worker,'UPDATE',tuple(t for t in worker_tables if t not in ('claim_embeddings','inference_budgets')))
-    for table in ('identity_bindings','principals','workspace_memberships','extraction_policies','inference_budgets'):
-        grant(worker,'UPDATE',(table,),('organization_id',))
-    for table in (*worker_tables,'extraction_policies'):
-        conn.execute(sql.SQL('ALTER TABLE {} ENABLE ROW LEVEL SECURITY').format(sql.Identifier(table)))
-        existing=conn.execute('SELECT 1 FROM pg_policies WHERE schemaname=\'public\' AND tablename=%s AND policyname=\'staging_worker_scope\'',(table,)).fetchone()
-        if not existing:
-            check=sql.SQL('false') if table=='extraction_policies' else sql.SQL("organization_id=current_setting('ruleledger.organization_id',true)")
-            conn.execute(sql.SQL("CREATE POLICY staging_worker_scope ON {} TO {} USING (organization_id=current_setting('ruleledger.organization_id',true)) WITH CHECK ({})").format(sql.Identifier(table),sql.Identifier(worker),check))
+        roles.apply(conn,name,kind,password=password)
+        urls[name]=make_conninfo(host='db',dbname='ruleledger_staging',user=name,password=password)
     return urls
 
 
