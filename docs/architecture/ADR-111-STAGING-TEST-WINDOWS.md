@@ -42,6 +42,13 @@ time in total, so staging should exist only while it is being tested.
   settings for `STAGING_TFVARS_JSON`. *Smoke test* (`ops/aws/smoke.py`) connects to the load balancer but verifies
   TLS for the staging name.
 
+- *Sign-in egress.* Microsoft sign-in needs the web task (token exchange) and the API (signing keys) to reach
+  `login.microsoftonline.com`, which the private subnets could not. A running window therefore has one NAT gateway,
+  and the web and API tasks join an `identity_egress` group allowing HTTPS out; screening keeps its own group. The
+  workers, which handle document text and model calls, keep endpoint-only egress. Security groups cannot filter by
+  name, so web and API can reach any HTTPS host; a domain allow-list needs AWS Network Firewall (about $0.40 an hour),
+  a production decision.
+
 **Consequences.** Teams, Slack, inbound email and SCIM cannot reach an IP-locked window. The byte bound reserves
 more budget than a token count would; route ceilings for profile models are set to fit the 60 000-character input
 limit. Terraform validation and contract tests run only in CI. GitHub's scheduled runs can start late, so a window

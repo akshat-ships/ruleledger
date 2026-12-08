@@ -10,7 +10,7 @@
 #   window.sh wait                       until every service is stable
 #   window.sh smoke                      the post-deploy checks (ops/aws/smoke.py)
 #   window.sh close                      runtime off, database stopped; then proves nothing billable is left
-#   window.sh guard                      close only if the open window's time has passed (hourly)
+#   window.sh guard                      close if the window's time has passed; stop a database running with no window (hourly)
 #
 # Needs: AWS_REGION, TF_STATE_BUCKET, STAGING_TFVARS_JSON (non-secret, from ops/aws/staging_secrets.py),
 # STAGING_WORKSPACE_ID; terraform, aws, jq, docker (images only), python3 (smoke only).
@@ -61,9 +61,23 @@ database_up() {
   echo "Database did not become available" >&2; return 1
 }
 
+# Stopped is the only state that costs nothing by the hour; RDS can stop only an available instance, so wait for one.
+database_stop() {
+  for _ in $(seq 1 40); do
+    case "$(database_status)" in
+      stopped|missing) return 0 ;;
+      available) aws rds stop-db-instance --db-instance-identifier "$DB" >/dev/null; log "Stopping the database"; return 0 ;;
+      stopping) return 0 ;;
+    esac
+    sleep 30
+  done
+  echo "::warning::The database did not become stoppable; stop it in the RDS console" >&2; return 1
+}
+
 foundation() {
   init; closed_vars; apply
   log "Foundation ready. Database host: $(tf output -raw database_host)"
+  database_stop
 }
 
 images() {
@@ -150,7 +164,7 @@ smoke() {
 
 close() {
   init; closed_vars; apply
-  case "$(database_status)" in available) aws rds stop-db-instance --db-instance-identifier "$DB" >/dev/null; log "Stopping the database" ;; esac
+  database_stop || true
   # Prove nothing billable by the hour is left (the database, if stopping, bills storage only).
   local left=0 count
   for check in \
@@ -170,7 +184,12 @@ guard() {
   local expires
   expires="$(aws ecs describe-clusters --clusters ruleledger-staging --include TAGS \
     --query "clusters[0].tags[?key=='WindowExpiresAt'].value | [0]" --output text 2>/dev/null || echo None)"
-  if [ "$expires" = None ] || [ -z "$expires" ]; then echo "No window open"; return 0; fi
+  if [ "$expires" = None ] || [ -z "$expires" ]; then
+    # AWS restarts a stopped database after 7 days; with no window open it should not be running. (The open workflow
+    # shares this workflow's concurrency group, so this never runs while a window is being opened.)
+    if [ "$(database_status)" = available ]; then log "No window open, but the database was running"; database_stop; fi
+    echo "No window open"; return 0
+  fi
   if jq -en --arg e "$expires" '$e | fromdateiso8601 > now' >/dev/null; then echo "Window open until $expires"; return 0; fi
   log "Window expired at $expires; closing"
   close
