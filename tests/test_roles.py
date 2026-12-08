@@ -135,7 +135,7 @@ class ProvisioningTests(unittest.TestCase):
         from ruleledger import tenant_setup
         from ruleledger.api.entra_auth import entra_issuer
         created = tenant_setup.ensure(self.admin, dict(TENANT), organization_id='fresh')
-        self.assertTrue(all(created.values()), created)
+        self.assertEqual({k for k, v in created.items() if not v}, {'budget_changed'}, created)
         issuer, subject = entra_issuer(TENANT['entra_tenant_id']), TENANT['owner_object_id']
         row = self.admin.execute("""SELECT m.role, a.active, b.monthly_limit, p.model_id, p.enabled FROM identity_bindings i
             JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(i.organization_id,i.principal_id)
@@ -144,11 +144,15 @@ class ProvisioningTests(unittest.TestCase):
             JOIN extraction_policies p ON (p.organization_id,p.workspace_id)=(m.organization_id,m.workspace_id)
             WHERE i.organization_id='fresh' AND i.issuer=%s AND i.subject=%s AND i.active""", (issuer, subject)).fetchone()
         self.assertEqual(row, ('owner', True, 25_000_000_000, TENANT['extraction_model_id'], True))
-        self.admin.execute("UPDATE inference_budgets SET monthly_limit=1 WHERE organization_id='fresh'")
-        again = tenant_setup.ensure(self.admin, {**TENANT, 'monthly_budget_usd': 99, 'organization_name': 'Renamed'}, organization_id='fresh')
-        self.assertFalse(any(again.values()), again)
-        self.assertEqual(self.admin.execute("SELECT o.name, b.monthly_limit FROM organizations o JOIN inference_budgets b ON b.organization_id=o.id "
-                                            "WHERE o.id='fresh'").fetchone(), ('Acme', 1))
+        same = tenant_setup.ensure(self.admin, dict(TENANT), organization_id='fresh')
+        self.assertFalse(any(same.values()), same)
+        # Names stay as they are; the budget follows the secret.
+        again = tenant_setup.ensure(self.admin, {**TENANT, 'monthly_budget_usd': 99, 'calls_per_minute': 5, 'organization_name': 'Renamed'},
+                                    organization_id='fresh')
+        self.assertEqual({k for k, v in again.items() if v}, {'budget_changed'})
+        self.assertEqual(self.admin.execute("SELECT o.name, b.monthly_limit, b.calls_per_minute FROM organizations o "
+                                            "JOIN inference_budgets b ON b.organization_id=o.id WHERE o.id='fresh'").fetchone(),
+                         ('Acme', 99_000_000_000, 5))
 
     def test_rerunning_removes_grants_added_by_hand(self):
         from psycopg import sql

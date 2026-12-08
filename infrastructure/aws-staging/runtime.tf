@@ -76,7 +76,10 @@ locals {
   worker_lanes  = setintersection(local.runtime_lanes, toset(["ingestion", "answer"]))
   # Internet-facing only for the listed ranges of a test window; public subnets also carry screening's NAT (ADR-111).
   public_ingress = var.enable_private_ingress && length(var.public_ingress_cidrs) > 0
-  public_subnets = local.screening || local.public_ingress
+  # Microsoft sign-in needs the web and API tasks to reach login.microsoftonline.com (token exchange, signing keys),
+  # so any running window has one NAT gateway; only the egress security groups may use it (ADR-111).
+  egress         = var.enable_runtime
+  public_subnets = local.egress || local.public_ingress
   # The web server calls the API inside the VPC (ADR-111), so a public load balancer needs no route back in.
   api_internal_url = "http://api.ruleledger.internal:8000"
   endpoints     = var.enable_runtime ? toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sts", "bedrock-runtime"]) : toset([])
@@ -179,10 +182,11 @@ resource "aws_vpc_security_group_egress_rule" "s3" {
   to_port           = 443
 }
 
-# Public subnets exist only for a public test window's load balancer or for upload screening's NAT (ADR-109, ADR-111).
-# Tasks never run in them. ClamAV refuses signatures older than 48 hours and the private subnets have no internet, so
-# freshclam updates through one NAT gateway; the route exists for the runtime route table, but only the screening
-# security group allows traffic out, so every other task keeps its endpoint-only egress.
+# Public subnets carry the NAT gateway of a running window and a public window's load balancer (ADR-109, ADR-111); tasks
+# never run in them. The NAT route exists for the runtime route table, but only two security groups allow traffic out:
+# `identity_egress` (web and API: Microsoft sign-in) and `screening` (ClamAV refuses signatures older than 48 hours, so
+# freshclam updates). Both are HTTPS only. The workers, which handle document text and model calls, keep endpoint-only
+# egress.
 resource "aws_internet_gateway" "public" {
   count  = local.public_subnets ? 1 : 0
   vpc_id = aws_vpc.staging.id
@@ -209,20 +213,34 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public[0].id
 }
 resource "aws_eip" "nat" {
-  count  = local.screening ? 1 : 0
+  count  = local.egress ? 1 : 0
   domain = "vpc"
 }
-resource "aws_nat_gateway" "screening" {
-  count         = local.screening ? 1 : 0
+resource "aws_nat_gateway" "egress" {
+  count         = local.egress ? 1 : 0
   allocation_id = aws_eip.nat[0].id
   subnet_id     = aws_subnet.public[0].id
   depends_on    = [aws_internet_gateway.public]
 }
-resource "aws_route" "screening_egress" {
-  count                  = local.screening ? 1 : 0
+resource "aws_route" "egress" {
+  count                  = local.egress ? 1 : 0
   route_table_id         = aws_route_table.runtime[0].id
   destination_cidr_block = "0.0.0.0/0"
-  nat_gateway_id         = aws_nat_gateway.screening[0].id
+  nat_gateway_id         = aws_nat_gateway.egress[0].id
+}
+resource "aws_security_group" "identity_egress" {
+  count       = local.egress ? 1 : 0
+  name        = "${local.name}-identity-egress"
+  description = "Microsoft sign-in over HTTPS; web and API tasks only"
+  vpc_id      = aws_vpc.staging.id
+}
+resource "aws_vpc_security_group_egress_rule" "identity_https" {
+  count             = local.egress ? 1 : 0
+  security_group_id = aws_security_group.identity_egress[0].id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
 }
 resource "aws_security_group" "screening" {
   count       = local.screening ? 1 : 0
@@ -298,9 +316,10 @@ locals {
   # Which security groups each service lane joins, by name; the names are known at plan time, so the contract tests
   # can check them. Only the screening lane joins the internet-egress group.
   # The API also joins api_direct (reachable on 8000 from web_client only); the web app joins web_client (ADR-111).
-  lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lookup({ screening = ["screening_egress"], api = ["api_direct"], web = ["web_client"] }, lane, [])) }
+  lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lookup({ screening = ["screening_egress"], api = ["api_direct", "identity_egress"], web = ["web_client", "identity_egress"] }, lane, [])) }
   security_group_ids = { app = aws_security_group.app.id, screening_egress = try(aws_security_group.screening[0].id, null),
-  api_direct = try(aws_security_group.api_direct[0].id, null), web_client = try(aws_security_group.web_client[0].id, null) }
+  api_direct = try(aws_security_group.api_direct[0].id, null), web_client = try(aws_security_group.web_client[0].id, null),
+  identity_egress = try(aws_security_group.identity_egress[0].id, null) }
   admin_secret_arn = try(aws_db_instance.staging[0].master_user_secret[0].secret_arn, "")
   application_image = "${aws_ecr_repository.application.repository_url}@${var.image_digest}"
   logs = { for lane in local.runtime_lanes : lane => { logDriver = "awslogs", options = { "awslogs-group" = aws_cloudwatch_log_group.service[lane].name, "awslogs-region" = var.region, "awslogs-stream-prefix" = lane } } }
@@ -387,7 +406,7 @@ resource "aws_ecs_service" "runtime" {
       container_port   = each.key == "api" ? 8000 : 3000
     }
   }
-  depends_on = [aws_vpc_endpoint.runtime, aws_vpc_endpoint.s3, aws_route_table_association.runtime, aws_lb_listener.api, aws_route.screening_egress]
+  depends_on = [aws_vpc_endpoint.runtime, aws_vpc_endpoint.s3, aws_route_table_association.runtime, aws_lb_listener.api, aws_route.egress]
 }
 
 resource "aws_security_group" "api_ingress" {

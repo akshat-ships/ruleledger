@@ -40,7 +40,7 @@ run "cost_conservative_foundation" {
     error_message = "Default foundation must not create runtime services or billable endpoints."
   }
   assert {
-    condition     = length(aws_nat_gateway.screening) == 0 && length(aws_internet_gateway.public) == 0 && length(aws_subnet.public) == 0
+    condition     = length(aws_nat_gateway.egress) == 0 && length(aws_internet_gateway.public) == 0 && length(aws_subnet.public) == 0
     error_message = "Default foundation must have no internet path."
   }
   assert {
@@ -86,8 +86,8 @@ run "runtime_dark_launch" {
     error_message = "Register four service lanes (api, web, two workers) and one manual migration task."
   }
   assert {
-    condition = length(aws_nat_gateway.screening) == 0 && !contains(keys(aws_ecs_service.runtime), "screening")
-    error_message = "Without upload screening there is no screening lane and no internet path."
+    condition = !contains(keys(aws_ecs_service.runtime), "screening") && length(aws_nat_gateway.egress) == 1 && alltrue([for lane, groups in output.lane_security_groups : contains(["api", "web"], lane) == contains(groups, "identity_egress")])
+    error_message = "Without upload screening there is no screening lane; only the web and API tasks may leave the VPC, for Microsoft sign-in."
   }
   assert {
     condition = aws_lb_target_group.web[0].port == 3000 && aws_lb_target_group.api[0].port == 8000 && length(aws_lb_listener_rule.api) == 2 && aws_lb_listener_rule.api[0].priority == 10
@@ -106,8 +106,12 @@ run "runtime_dark_launch" {
     error_message = "Without listed ranges the load balancer stays internal, reachable from the VPC only."
   }
   assert {
-    condition = output.lane_security_groups["api"] == ["app", "api_direct"] && output.lane_security_groups["web"] == ["app", "web_client"] && output.lane_security_groups["ingestion"] == ["app"] && aws_vpc_security_group_ingress_rule.api_direct[0].from_port == 8000
+    condition = output.lane_security_groups["api"] == ["app", "api_direct", "identity_egress"] && output.lane_security_groups["web"] == ["app", "web_client", "identity_egress"] && output.lane_security_groups["ingestion"] == ["app"] && aws_vpc_security_group_ingress_rule.api_direct[0].from_port == 8000
     error_message = "Only the web task may call the API directly."
+  }
+  assert {
+    condition = aws_vpc_security_group_egress_rule.identity_https[0].from_port == 443 && aws_vpc_security_group_egress_rule.identity_https[0].to_port == 443
+    error_message = "Sign-in egress is HTTPS only."
   }
   assert {
     condition = length(jsondecode(aws_iam_role_policy.bedrock["ingestion"].policy).Statement) == 2 && jsondecode(aws_iam_role_policy.bedrock["ingestion"].policy).Statement[1].Resource == "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5-5" && jsondecode(aws_iam_role_policy.bedrock["ingestion"].policy).Statement[1].Condition.StringEquals["bedrock:InferenceProfileArn"] == "arn:aws:bedrock:ap-south-1:000000000000:inference-profile/apac.anthropic.claude-sonnet-5-5"
@@ -147,8 +151,8 @@ run "public_window_locked_to_listed_ranges" {
     error_message = "A public window is reachable only from the listed ranges."
   }
   assert {
-    condition = length(aws_nat_gateway.screening) == 0 && alltrue([for service in aws_ecs_service.runtime : !one(service.network_configuration).assign_public_ip])
-    error_message = "A public load balancer adds no NAT and no public task addresses."
+    condition = output.lane_security_groups["ingestion"] == ["app"] && output.lane_security_groups["answer"] == ["app"] && alltrue([for service in aws_ecs_service.runtime : !one(service.network_configuration).assign_public_ip])
+    error_message = "A public load balancer gives no task a public address, and the workers no internet path."
   }
   assert {
     condition = aws_ecs_cluster.staging.tags["WindowExpiresAt"] == "2026-12-10T18:00:00Z"
@@ -218,7 +222,7 @@ run "upload_screening_has_narrow_egress" {
     }
   }
   assert {
-    condition = length(aws_nat_gateway.screening) == 1 && length(aws_ecs_service.runtime) == 5
+    condition = length(aws_nat_gateway.egress) == 1 && length(aws_ecs_service.runtime) == 5
     error_message = "Screening adds one service and one NAT gateway."
   }
   assert {

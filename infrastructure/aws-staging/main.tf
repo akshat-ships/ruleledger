@@ -77,8 +77,8 @@ resource "aws_subnet" "private" {
   tags                    = { Name = "${local.name}-private-${count.index + 1}" }
 }
 
-# No internet gateway or public subnet unless upload screening or a public test window is enabled (runtime.tf); tasks
-# never run in public subnets, and only the screening task's security group may leave the VPC.
+# No internet gateway, NAT or public subnet unless a window's runtime is on (runtime.tf); tasks never run in public
+# subnets, and only the web and API (Microsoft sign-in) and screening (signature updates) groups may leave the VPC.
 resource "aws_security_group" "app" {
   name        = "${local.name}-app"
   description = "Reserved application task boundary; no public ingress"

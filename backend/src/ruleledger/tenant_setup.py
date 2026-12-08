@@ -1,8 +1,9 @@
 """The first tenant on a fresh deployment: organization, workspace and one owner who can sign in (ADR-111).
 
 Run by the AWS migration task from the `tenant` block of its secret, as the database administrator. It only creates
-what is missing and never changes what exists, so re-running it after people have used the app is harmless: budgets,
-names and the extraction model are changed in the app (or by the admin commands) afterwards, not here.
+what is missing and never changes what exists (names, people, the extraction model), so re-running it after people have
+used the app is harmless. The one exception is the model budget (`monthly_budget_usd`, `calls_per_minute`): the app has
+no screen to change it, so the secret is its source and each run applies it.
 
     "tenant": {"organization_name": "Acme", "workspace_id": "ap", "workspace_name": "Accounts payable",
                "entra_tenant_id": "<uuid>", "owner_object_id": "<the owner's Entra object ID>",
@@ -62,8 +63,14 @@ def ensure(connection, tenant: dict, *, organization_id: str) -> dict:
             VALUES (%s,%s,%s,'owner',true)''', (org, workspace, principal))
         insert('sign_in', 'INSERT INTO identity_bindings (organization_id,issuer,subject,principal_id,active) VALUES (%s,%s,%s,%s,true)',
                (org, issuer, subject, principal))
-        insert('budget', 'INSERT INTO inference_budgets (organization_id,monthly_limit,calls_per_minute) VALUES (%s,%s,%s)',
-               (org, round(tenant['monthly_budget_usd'] * 1_000_000_000), tenant['calls_per_minute']))
+        limit = round(tenant['monthly_budget_usd'] * 1_000_000_000)
+        before = connection.execute('SELECT monthly_limit,calls_per_minute FROM inference_budgets WHERE organization_id=%s',
+                                    (org,)).fetchone()
+        connection.execute('INSERT INTO inference_budgets (organization_id,monthly_limit,calls_per_minute) VALUES (%s,%s,%s) '
+                           'ON CONFLICT (organization_id) DO UPDATE SET monthly_limit=EXCLUDED.monthly_limit,'
+                           'calls_per_minute=EXCLUDED.calls_per_minute', (org, limit, tenant['calls_per_minute']))
+        created['budget'] = before is None
+        created['budget_changed'] = before is not None and tuple(before) != (limit, tenant['calls_per_minute'])
         if created['owner']:
             grant_admin(connection, organization_id=org, principal_id=principal, actor='deployment')
         has_policy = connection.execute('SELECT 1 FROM extraction_policies WHERE organization_id=%s AND workspace_id=%s',

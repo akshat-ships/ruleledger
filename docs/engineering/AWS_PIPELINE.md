@@ -22,7 +22,7 @@ Bedrock models included (credits sometimes exclude Marketplace products).
 |---|---|
 | 6 interface endpoints × 2 zones | ≈ $0.12 |
 | Containers (API, web, two workers, screening) | ≈ $0.12 |
-| NAT gateway (screening's signature updates) | ≈ $0.045 + data |
+| NAT gateway (Microsoft sign-in, virus-signature updates) | ≈ $0.045 + data |
 | Load balancer + public IPv4 addresses | ≈ $0.03 + usage |
 | Database (db.t4g.micro) | ≈ $0.02 (my estimate; not verified) |
 | **Total** | **≈ $0.35 an hour → about $8.50 for 24 hours** |

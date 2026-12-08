@@ -27,8 +27,14 @@ def markdown(report) -> str:
         by_adversary.setdefault((a['adversary'], a['expect']), []).append(a['contained'])
     lines += ['', '## Hostile model scenarios', '', '| Scenario | Expected | Contained |', '|---|---|---|']
     lines += [f'| {name} | {expect} | {sum(v)}/{len(v)} |' for (name, expect), v in by_adversary.items()]
-    lines += ['', 'Scripted models measure the system around the models (retrieval, access, time, guards), not model quality. '
-              'Timings are from the machine that ran it.', '']
+    if report.get('cost'):
+        cost = report['cost']
+        lines += ['', f"**Model spend:** ${cost['spent_usd']} of a ${cost['cap_usd']} cap", '', '| Stage | Calls | Input tokens | Output tokens | Uncertain |',
+                  '|---|---|---|---|---|'] + [f"| {k} | {v['calls']} | {v['input_tokens']} | {v['output_tokens']} | {v['uncertain']} |"
+                                             for k, v in cost['by_stage'].items()]
+    lines += ['', ('Live models: these numbers measure the models as deployed.' if report.get('cost') else
+                   'Scripted models measure the system around the models (retrieval, access, time, guards), not model quality.')
+              + ' Timings are from the machine that ran it.', '']
     return '\n'.join(lines)
 
 
@@ -37,11 +43,17 @@ def run(args):
     from ruleledger_eval.corpus import load_suite
     from ruleledger_eval.run import run_suite
     suite = load_suite(args.suite)
+    models = ledger = None
+    if args.bedrock_policy:
+        from ruleledger_eval.live import live
+        models, _, ledger, label = live(args.bedrock_policy, max_usd=args.max_usd)
     with psycopg.connect(args.database_url, autocommit=True) as connection:
-        report = run_suite(connection, suite, adversaries=not args.no_adversaries)
+        report = run_suite(connection, suite, models=models, adversaries=not args.no_adversaries)
+    if ledger is not None:
+        report['models'], report['cost'] = label, ledger.summary()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    stem = f"{report['suite']}-{report['models']}"
+    stem = f"{report['suite']}-{'live' if args.bedrock_policy else report['models']}"
     (out / f'{stem}.json').write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
     (out / f'{stem}.md').write_text(markdown(report))
     print(markdown(report))
@@ -61,6 +73,12 @@ def capture(args):
         model = BedrockModel(client, model_id=args.bedrock_model, approved_models=frozenset({args.bedrock_model}), region=args.region,
                              enabled=True, max_output_tokens=2048)
         label = f'live ({args.bedrock_model})'
+    ledger = None
+    if args.bedrock_policy:
+        if model is not None:
+            raise SystemExit('--bedrock-policy and --bedrock-model are exclusive')
+        from ruleledger_eval.live import live
+        _, model, ledger, label = live(args.bedrock_policy, max_usd=args.max_usd)
     if args.oracle:
         if model is not None:
             raise SystemExit('--oracle and --bedrock-model are exclusive')
@@ -69,7 +87,9 @@ def capture(args):
     try:
         report = run_capture(suite, model=model, models_label=label)
     except ValueError as exc:
-        raise SystemExit(f'{exc} (--bedrock-model, or --oracle to check the file)') from None
+        raise SystemExit(f'{exc} (--bedrock-policy, --bedrock-model, or --oracle to check the file)') from None
+    if ledger is not None:
+        report['cost'] = ledger.summary()
     if args.ledger:
         from ruleledger.ingestion.extraction import PROMPT_VERSION
         from ruleledger_eval.sealing import record_run
@@ -78,9 +98,13 @@ def capture(args):
                                     metrics={k: x.get(k) for k in ('recall', 'precision', 'value_accuracy', 'client_accuracy', 'date_accuracy')})
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / 'capture.json').write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + '\n')
-    (out / 'capture.md').write_text(capture_markdown(report))
-    print(capture_markdown(report))
+    text = capture_markdown(report)
+    if report.get('cost'):
+        text += f"\n**Model spend:** ${report['cost']['spent_usd']} of a ${report['cost']['cap_usd']} cap\n"
+    stem = 'capture-live' if args.bedrock_policy else 'capture'
+    (out / f'{stem}.json').write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + '\n')
+    (out / f'{stem}.md').write_text(text)
+    print(text)
     return 0 if report['passed'] else 1
 
 
@@ -116,11 +140,15 @@ def main(argv=None):
     r.add_argument('--database-url', required=True, help='Scratch PostgreSQL with pgvector; a temporary schema is created and dropped')
     r.add_argument('--out', default='evaluation-report')
     r.add_argument('--no-adversaries', action='store_true')
+    r.add_argument('--bedrock-policy', help='Run with live Bedrock models from this worker policy file (real calls, your AWS credentials)')
+    r.add_argument('--max-usd', type=float, default=5.0, help='Stop calling models past this spend (default 5)')
     c = commands.add_parser('capture', help='Capture accuracy on labelled conversations (dates, grouping, injection warnings; extraction with a live model)')
     c.add_argument('--suite', default=str(Path(__file__).resolve().parents[1] / 'suites/capture.json'))
     c.add_argument('--out', default='evaluation-report')
     c.add_argument('--bedrock-model', help='Also run extraction on this Bedrock model (real calls, your AWS credentials)')
     c.add_argument('--region', default='ap-south-1')
+    c.add_argument('--bedrock-policy', help="Extraction on the policy's extract route, governed and capped (real calls, your AWS credentials)")
+    c.add_argument('--max-usd', type=float, default=5.0)
     c.add_argument('--oracle', action='store_true', help='Run extraction with an oracle built from the labels (checks the file; measures no model)')
     c.add_argument('--ledger', help='Sealing ledger: records this run and labels it first run or repeat (keep it beside the private set)')
     s = commands.add_parser('seal', help='Seal a held-out set: record its fingerprint so every later run is labelled first or repeat')
