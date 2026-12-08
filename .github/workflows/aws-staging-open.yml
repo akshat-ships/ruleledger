@@ -35,13 +35,13 @@ jobs:
       HOURS: ${{ inputs.hours }}
       ALLOW_IPS: ${{ inputs.allow_ips }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-duration-seconds: 3600
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false
@@ -89,7 +89,7 @@ jobs:
         run: ops/aws/window.sh up "$EXPIRES" "$CIDRS" true
       - name: Role evidence (no secrets)
         if: ${{ always() && !inputs.foundation_only }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: staging-window-evidence
           path: .window/migration-evidence.json
