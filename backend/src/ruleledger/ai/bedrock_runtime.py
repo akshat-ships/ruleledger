@@ -14,8 +14,19 @@ from ruleledger.ingestion.ocr import ocr_from_env
 
 
 STAGES=('embedding','rerank','generate','verify','extract')
-# Restrict initial implementation to explicitly approved direct foundation IDs.
+# Direct foundation IDs, or an Anthropic geographic inference profile (newer Claude models are served only through
+# one). A profile's geography must contain the deployment region, so processing stays in that geography; `global.`
+# profiles route anywhere and are refused (ADR-111).
 DIRECT_ID=re.compile(r'(?:amazon|anthropic|cohere|meta|mistral|ai21|deepseek|openai|qwen)\.[a-z0-9][a-z0-9.-]*:[0-9]+')
+PROFILE_ID=re.compile(r'(us|eu|apac|jp)\.anthropic\.[a-z0-9][a-z0-9.-]*(?::[0-9]+)?')
+_GEOGRAPHY={'us':('us-',),'eu':('eu-',),'apac':('ap-',),'jp':('ap-northeast-1','ap-northeast-3')}
+
+
+def model_allowed(model_id,region):
+    if DIRECT_ID.fullmatch(model_id):
+        return True
+    profile=PROFILE_ID.fullmatch(model_id)
+    return bool(profile) and region.startswith(_GEOGRAPHY[profile.group(1)])
 
 
 class BedrockPolicy:
@@ -30,8 +41,8 @@ class BedrockPolicy:
                 or not isinstance(self.role_name,str) or not re.fullmatch('[A-Za-z0-9+=,.@_-]{1,64}',self.role_name)):
             raise BudgetDenied('Invalid AWS workload scope')
         models=config['approved_models']
-        if not isinstance(models,list) or not models or any(not isinstance(m,str) or not DIRECT_ID.fullmatch(m) for m in models) or len(set(models))!=len(models):
-            raise BudgetDenied('Direct approved foundation models required')
+        if not isinstance(models,list) or not models or any(not isinstance(m,str) or not model_allowed(m,self.region) for m in models) or len(set(models))!=len(models):
+            raise BudgetDenied('Approved models must be direct foundation IDs or an in-geography inference profile')
         self.approved_models=frozenset(models)
         routes=config['routes']
         if not isinstance(routes,dict) or set(routes)!=set(STAGES):

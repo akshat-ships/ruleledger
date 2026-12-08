@@ -1,0 +1,114 @@
+name: Open staging window
+# Opens a time-limited AWS test window (ADR-111): builds this commit's images, turns the runtime on, migrates and
+# proves the database roles, starts the services and smoke-tests them. Waits for your approval (environment
+# `staging`). The window closes itself after the chosen hours (aws-staging-close.yml); close it sooner by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Hours until it closes automatically (1-12)"
+        default: "4"
+        required: true
+      allow_ips:
+        description: "Public IPv4 addresses allowed in, comma-separated"
+        required: true
+      foundation_only:
+        description: "First run only: network, database and image repositories; nothing billed by the hour"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: aws-staging
+  cancel-in-progress: false
+jobs:
+  open:
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 90
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      STAGING_TFVARS_JSON: ${{ vars.STAGING_TFVARS_JSON }}
+      STAGING_WORKSPACE_ID: ${{ vars.STAGING_WORKSPACE_ID }}
+      HOURS: ${{ inputs.hours }}
+      ALLOW_IPS: ${{ inputs.allow_ips }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 3600
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: Foundation (network, database, repositories)
+        if: inputs.foundation_only
+        run: ops/aws/window.sh foundation
+      - name: Check inputs
+        if: ${{ !inputs.foundation_only }}
+        id: window
+        run: |
+          set -euo pipefail
+          echo "expires=$(ops/aws/window.sh expiry "$HOURS")" >> "$GITHUB_OUTPUT"
+          users="$(python3 ops/aws/allow_ips.py "$ALLOW_IPS")"
+          runner="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')"
+          echo "users=$users" >> "$GITHUB_OUTPUT"
+          echo "with_runner=$(python3 ops/aws/allow_ips.py "$ALLOW_IPS,$runner")" >> "$GITHUB_OUTPUT"
+      - name: Build and push images
+        if: ${{ !inputs.foundation_only }}
+        run: ops/aws/window.sh images
+      - name: Runtime on, services stopped
+        if: ${{ !inputs.foundation_only }}
+        env:
+          EXPIRES: ${{ steps.window.outputs.expires }}
+          CIDRS: ${{ steps.window.outputs.with_runner }}
+        run: ops/aws/window.sh up "$EXPIRES" "$CIDRS" false
+      - name: Migrate, set up the first tenant, provision and prove the database roles
+        if: ${{ !inputs.foundation_only }}
+        run: ops/aws/window.sh migrate
+      - name: Start services
+        if: ${{ !inputs.foundation_only }}
+        env:
+          EXPIRES: ${{ steps.window.outputs.expires }}
+          CIDRS: ${{ steps.window.outputs.with_runner }}
+        run: |
+          ops/aws/window.sh up "$EXPIRES" "$CIDRS" true
+          ops/aws/window.sh wait
+      - name: Smoke test
+        if: ${{ !inputs.foundation_only }}
+        run: ops/aws/window.sh smoke
+      - name: Remove this runner's address
+        if: ${{ always() && !inputs.foundation_only && steps.window.outputs.users != '' }}
+        env:
+          EXPIRES: ${{ steps.window.outputs.expires }}
+          CIDRS: ${{ steps.window.outputs.users }}
+        run: ops/aws/window.sh up "$EXPIRES" "$CIDRS" true
+      - name: Role evidence (no secrets)
+        if: ${{ always() && !inputs.foundation_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-window-evidence
+          path: .window/migration-evidence.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Summary
+        if: ${{ success() && !inputs.foundation_only }}
+        env:
+          EXPIRES: ${{ steps.window.outputs.expires }}
+        run: |
+          {
+            echo "### Staging window open"
+            echo "- Open: https://$(jq -r .public_hostname infrastructure/aws-staging/staging.auto.tfvars.json)"
+            echo "- Closes automatically after: $EXPIRES (UTC)"
+            echo "- Reachable only from: $ALLOW_IPS"
+            echo "- Close sooner: run **Close staging window**"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: If this failed
+        if: failure()
+        env:
+          EXPIRES: ${{ steps.window.outputs.expires }}
+        run: echo "::warning::Anything already started keeps costing until the window closes at $EXPIRES. Run 'Close staging window' now to stop it."

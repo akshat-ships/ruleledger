@@ -1,0 +1,30 @@
+{
+  "account_id": "123456789012",
+  "region": "us-east-1",
+  "availability_zones": ["us-east-1a", "us-east-1b"],
+  "organization_id": "acme",
+  "hostname": "staging.example.com",
+  "billing_alert_email": "you@example.com",
+  "gross_monthly_budget_usd": 60,
+  "net_monthly_budget_usd": 20,
+  "dns_zone_id": "Z0000000000000000000",
+  "certificate_arn": "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000",
+  "entra": {
+    "tenant_id": "00000000-0000-0000-0000-000000000000",
+    "api_client_id": "00000000-0000-0000-0000-000000000000",
+    "web_client_id": "00000000-0000-0000-0000-000000000000"
+  },
+  "tenant": {
+    "organization_name": "Acme",
+    "workspace_id": "ap",
+    "workspace_name": "Accounts payable",
+    "owner_object_id": "00000000-0000-0000-0000-000000000000",
+    "monthly_budget_usd": 25,
+    "calls_per_minute": 30
+  },
+  "features": {"release": true, "administration": true, "screening": true},
+  "bedrock_policies": {
+    "ingestion": "~/private/bedrock-ingestion.json",
+    "answer": "~/private/bedrock-answer.json"
+  }
+}

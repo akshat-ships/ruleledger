@@ -28,3 +28,5 @@ logs/
 .cache/
 coverage/
 evaluation-report/
+.window/
+*.auto.tfvars.json

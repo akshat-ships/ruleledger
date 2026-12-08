@@ -1,5 +1,6 @@
 """Provider-independent text inference contract and opt-in Bedrock adapter."""
 
+import re
 from dataclasses import dataclass
 from typing import Protocol
 from ruleledger.ai.governance import BudgetDenied
@@ -20,6 +21,20 @@ class TextModel(Protocol):
 
 class InferenceRejected(ValueError):
     pass
+
+
+# Bedrock's CountTokens is not offered for models served only through an inference profile (ADR-111). For those the
+# ceiling check uses the UTF-8 length: a byte-level token never covers less than one byte, so it cannot undercount.
+_PROFILE=re.compile(r'(?:us|eu|apac|jp|global)\.')
+FRAMING_TOKENS=256
+
+
+def counts_on_runtime(model_id):
+    return not _PROFILE.match(model_id)
+
+
+def byte_bound(system,document):
+    return len(system.encode())+len(document.encode())+FRAMING_TOKENS
 
 
 class BedrockModel:
@@ -47,7 +62,8 @@ class BedrockModel:
         system,document=redact(system),redact(document)
         message=dict(system=[{'text':system}],messages=[{'role':'user','content':[{'text':document}]}])
         if self._max_input is not None:
-            count=self._client.count_tokens(modelId=self.model_id,input={'converse':message}).get('inputTokens')
+            count=(self._client.count_tokens(modelId=self.model_id,input={'converse':message}).get('inputTokens') if counts_on_runtime(self.model_id)
+                   else byte_bound(system,document))
             if type(count) is not int or not 0<count<=self._max_input:
                 raise BudgetDenied('Input token ceiling exceeded or unavailable')
         self._before_call()

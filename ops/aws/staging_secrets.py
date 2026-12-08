@@ -1,0 +1,137 @@
+"""Create or update the staging lanes' runtime secrets, from your own machine (ADR-111).
+
+    PYTHONPATH=backend/src python ops/aws/staging_secrets.py --config ~/private/staging-config.json \
+        --out ~/private/staging.tfvars.json
+
+Run with your own AWS credentials (never GitHub's). It generates every database password and the web session
+secret, asks for the web app's Entra client secret without echoing it, fetches the region's RDS certificate bundle,
+looks up the database host, validates the tenant and worker policies with the application's own rules, and writes
+one Secrets Manager secret per lane (`ruleledger-staging/<lane>`). It prints and writes no secret value: the output
+file holds secret ARNs, model IDs and settings, which go into the GitHub variable STAGING_TFVARS_JSON.
+
+Re-running replaces every password. That is safe: each window's migration task re-provisions the roles before any
+service starts. Signed-in browser sessions end.
+"""
+
+import argparse
+import getpass
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import urllib.request
+
+OPTIONAL_ROLES = {'release': 'rl_release', 'administration': 'rl_administration', 'screening': 'rl_screening'}
+CONFIG_KEYS = {'account_id', 'region', 'availability_zones', 'organization_id', 'hostname', 'billing_alert_email',
+               'gross_monthly_budget_usd', 'net_monthly_budget_usd', 'certificate_arn', 'dns_zone_id', 'entra', 'tenant',
+               'features', 'bedrock_policies'}
+
+
+class ConfigRejected(ValueError):
+    pass
+
+
+def _token():
+    return secrets.token_urlsafe(32)
+
+
+def role_passwords(features):
+    """Core roles always; release and administration with uploads/administration; screening with screening."""
+    wanted = {'rl_api_read', 'rl_api_answer', 'rl_governance', 'rl_ingestion', 'rl_answer'}
+    wanted |= {OPTIONAL_ROLES[name] for name in ('release', 'administration', 'screening') if features.get(name)}
+    return {role: _token() for role in sorted(wanted)}
+
+
+def worker_policy(path, config, lane):
+    from ruleledger.ai.bedrock_runtime import BedrockPolicy
+    policy = json.loads(Path(path).expanduser().read_text())
+    policy.update(organization_id=config['organization_id'], account_id=config['account_id'], region=config['region'],
+                  task_role_name=f'ruleledger-staging-{lane}-task')
+    BedrockPolicy(policy)  # the worker's own rules, including model geography and price review date
+    return policy
+
+
+def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, passwords=None, session_secret=None):
+    """Every lane's secret payload, and the non-secret Terraform variables that point at them."""
+    from ruleledger import role_provisioning, tenant_setup
+    from ruleledger.api.entra_auth import entra_issuer
+    if set(config) != CONFIG_KEYS:
+        raise ConfigRejected(f'The config needs exactly: {", ".join(sorted(CONFIG_KEYS))}')
+    features, entra = config['features'], config['entra']
+    if features.get('release') and not features.get('screening'):
+        raise ConfigRejected('Uploads (release) need screening: without it no upload leaves quarantine')
+    passwords = passwords or role_passwords(features)
+    role_provisioning.validate(passwords)
+    tenant = tenant_setup.validate({**config['tenant'], 'entra_tenant_id': entra['tenant_id'],
+                                    'extraction_model_id': policies['ingestion']['routes']['extract']['model_id']})
+    base = {'organization_id': config['organization_id'], 'database_host': database_host, 'rds_ca_pem': rds_ca_pem}
+    origin = f"https://{config['hostname']}"
+    api_passwords = {'read': passwords['rl_api_read'], 'answer': passwords['rl_api_answer'], 'governance': passwords['rl_governance']}
+    api_passwords.update({name: passwords[role] for name, role in OPTIONAL_ROLES.items() if name != 'screening' and role in passwords})
+    lanes = {
+        'api': {**base, 'passwords': api_passwords, 'issuer': entra_issuer(entra['tenant_id']), 'audience': entra['api_client_id'],
+                'entra_tenant_id': entra['tenant_id'], 'entra_scope': 'access_as_user', 'public_url': origin},
+        'ingestion': {**base, 'passwords': {'ingestion': passwords['rl_ingestion']}, 'bedrock_policy': policies['ingestion']},
+        'answer': {**base, 'passwords': {'answer': passwords['rl_answer']}, 'bedrock_policy': policies['answer']},
+        'migration': {**base, 'passwords': {}, 'role_passwords': passwords, 'tenant': tenant},
+        'web': {'NEXTAUTH_SECRET': session_secret or _token(), 'NEXTAUTH_URL': origin, 'AZURE_AD_TENANT_ID': entra['tenant_id'],
+                'AZURE_AD_CLIENT_ID': entra['web_client_id'], 'AZURE_AD_CLIENT_SECRET': web_client_secret,
+                'RULELEDGER_API_SCOPE': f"api://{entra['api_client_id']}/access_as_user", 'RULELEDGER_WORKSPACE_ID': tenant['workspace_id']},
+    }
+    if 'rl_screening' in passwords:
+        lanes['screening'] = {**base, 'passwords': {'screening': passwords['rl_screening']}}
+    tfvars = {key: config[key] for key in ('account_id', 'region', 'availability_zones', 'organization_id', 'billing_alert_email',
+                                           'gross_monthly_budget_usd', 'net_monthly_budget_usd')}
+    tfvars.update(api_certificate_arn=config['certificate_arn'], dns_zone_id=config['dns_zone_id'], public_hostname=config['hostname'],
+                  enable_database=True, deployment_approved=True,
+                  runtime_readiness_approved=True, enable_upload_screening=bool(features.get('screening')),
+                  worker_model_ids={lane: sorted(policies[lane]['approved_models']) for lane in ('ingestion', 'answer')})
+    return lanes, tfvars
+
+
+def _put(client, name, payload):
+    value = json.dumps(payload)
+    try:
+        client.put_secret_value(SecretId=name, SecretString=value)
+    except client.exceptions.ResourceNotFoundException:
+        return client.create_secret(Name=name, SecretString=value, Tags=[{'Key': 'Product', 'Value': 'Ruleledger'}])['ARN']
+    return client.describe_secret(SecretId=name)['ARN']
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--config', required=True, type=Path)
+    parser.add_argument('--out', required=True, type=Path, help='non-secret Terraform variables for STAGING_TFVARS_JSON')
+    args = parser.parse_args(argv)
+    import boto3
+    config = json.loads(args.config.expanduser().read_text())
+    session = boto3.Session(region_name=config['region'])
+    if session.client('sts').get_caller_identity()['Account'] != config['account_id']:
+        print('Your AWS credentials are for a different account than the config', file=sys.stderr)
+        return 1
+    try:
+        instance = session.client('rds').describe_db_instances(DBInstanceIdentifier='ruleledger-staging')['DBInstances'][0]
+        host = instance['Endpoint']['Address']
+    except Exception:
+        print('No staging database yet: run the "Open staging window" workflow once with foundation_only=true', file=sys.stderr)
+        return 1
+    region = config['region']
+    with urllib.request.urlopen(f'https://truststore.pki.rds.amazonaws.com/{region}/{region}-bundle.pem', timeout=20) as response:
+        ca = response.read().decode()
+    if not ca.startswith('-----BEGIN CERTIFICATE-----'):
+        print('Unexpected RDS certificate bundle', file=sys.stderr)
+        return 1
+    policies = {lane: worker_policy(config['bedrock_policies'][lane], config, lane) for lane in ('ingestion', 'answer')}
+    client_secret = getpass.getpass("Web app registration's client secret (not shown): ")
+    lanes, tfvars = build(config, database_host=host, rds_ca_pem=ca, web_client_secret=client_secret, policies=policies)
+    client = session.client('secretsmanager')
+    tfvars['runtime_secret_arns'] = {lane: _put(client, f'ruleledger-staging/{lane}', payload) for lane, payload in lanes.items()}
+    args.out.expanduser().write_text(json.dumps(tfvars, indent=2) + '\n')
+    os.chmod(args.out.expanduser(), 0o600)
+    print(f"Wrote {len(lanes)} secrets ({', '.join(sorted(lanes))}); Terraform variables in {args.out}")
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
