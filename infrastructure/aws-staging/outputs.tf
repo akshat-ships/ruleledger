@@ -27,8 +27,24 @@ output "runtime_task_definitions" {
 output "runtime_security_group" {
   value = aws_security_group.app.id
 }
-output "private_api_dns_name" {
-  value = try(aws_lb.api[0].dns_name, null)
+output "load_balancer_dns_name" {
+  description = "Point your staging hostname (CNAME) here"
+  value       = try(aws_lb.api[0].dns_name, null)
+}
+output "load_balancer_public" {
+  value = local.public_ingress
+}
+output "service_names" {
+  value = { for lane, service in aws_ecs_service.runtime : lane => service.name }
+}
+output "database_identifier" {
+  value = try(aws_db_instance.staging[0].identifier, null)
+}
+output "database_host" {
+  value = try(aws_db_instance.staging[0].address, null)
+}
+output "migration_log_group" {
+  value = try(aws_cloudwatch_log_group.service["migration"].name, null)
 }
 output "lane_security_groups" {
   description = "Security groups each service lane joins, by name"

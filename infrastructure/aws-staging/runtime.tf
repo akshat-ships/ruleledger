@@ -45,6 +45,24 @@ variable "enable_upload_screening" {
   default     = false
   description = "Screen uploads with ClamAV. Adds a NAT gateway (signature updates) used only by the screening task; separate cost review."
 }
+variable "public_ingress_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "IPv4 ranges allowed to reach the load balancer from the internet during a test window (at most 10, each /24 or narrower). Empty keeps it internal (ADR-111)."
+  validation {
+    condition     = length(var.public_ingress_cidrs) <= 10 && alltrue([for c in var.public_ingress_cidrs : can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/(2[4-9]|3[0-2])$", c)) && can(cidrhost(c, 0))])
+    error_message = "List at most 10 IPv4 ranges, each /24 or narrower; never 0.0.0.0/0."
+  }
+}
+variable "public_hostname" {
+  type        = string
+  default     = ""
+  description = "Staging name in the Route 53 zone from infrastructure/aws-bootstrap; pointed at a public window's load balancer."
+}
+variable "dns_zone_id" {
+  type    = string
+  default = ""
+}
 variable "clamav_image_digest" {
   type        = string
   default     = ""
@@ -56,6 +74,11 @@ locals {
   runtime_lanes = var.enable_runtime ? toset(concat(["api", "ingestion", "answer", "migration", "web"], local.screening ? ["screening"] : [])) : toset([])
   service_lanes = setsubtract(local.runtime_lanes, toset(["migration"]))
   worker_lanes  = setintersection(local.runtime_lanes, toset(["ingestion", "answer"]))
+  # Internet-facing only for the listed ranges of a test window; public subnets also carry screening's NAT (ADR-111).
+  public_ingress = var.enable_private_ingress && length(var.public_ingress_cidrs) > 0
+  public_subnets = local.screening || local.public_ingress
+  # The web server calls the API inside the VPC (ADR-111), so a public load balancer needs no route back in.
+  api_internal_url = "http://api.ruleledger.internal:8000"
   endpoints     = var.enable_runtime ? toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sts", "bedrock-runtime"]) : toset([])
   commands = {
     api       = ["python", "-m", "uvicorn", "ruleledger.aws_runtime:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
@@ -67,7 +90,7 @@ locals {
   # Task size per lane; ClamAV holds its signatures in memory and briefly twice during an update.
   sizes = { ingestion = ["512", "1024"], screening = ["1024", "4096"] }
   # Web settings come from its own secret, one JSON key each; none are baked into the image (ADR-109).
-  web_secret_keys = ["NEXTAUTH_SECRET", "NEXTAUTH_URL", "AZURE_AD_TENANT_ID", "AZURE_AD_CLIENT_ID", "AZURE_AD_CLIENT_SECRET", "RULELEDGER_API_SCOPE", "RULELEDGER_API_URL", "RULELEDGER_WORKSPACE_ID"]
+  web_secret_keys = ["NEXTAUTH_SECRET", "NEXTAUTH_URL", "AZURE_AD_TENANT_ID", "AZURE_AD_CLIENT_ID", "AZURE_AD_CLIENT_SECRET", "RULELEDGER_API_SCOPE", "RULELEDGER_WORKSPACE_ID"]
 }
 
 resource "terraform_data" "runtime_gate" {
@@ -93,7 +116,7 @@ resource "terraform_data" "runtime_gate" {
       error_message = "Upload screening requires runtime and the ClamAV image digest."
     }
     precondition {
-      condition = !var.enable_runtime || (toset(keys(var.runtime_secret_arns)) == local.runtime_lanes && length(distinct(values(var.runtime_secret_arns))) == length(local.runtime_lanes) && alltrue([for arn in values(var.runtime_secret_arns) : can(regex("^arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$", arn))]) && toset(keys(var.worker_model_ids)) == local.worker_lanes && alltrue([for ids in values(var.worker_model_ids) : length(ids) > 0 && alltrue([for id in ids : can(regex("^[a-z0-9][a-z0-9.-]*:[0-9]+$", id))])]))
+      condition = !var.enable_runtime || (toset(keys(var.runtime_secret_arns)) == local.runtime_lanes && length(distinct(values(var.runtime_secret_arns))) == length(local.runtime_lanes) && alltrue([for arn in values(var.runtime_secret_arns) : can(regex("^arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$", arn))]) && toset(keys(var.worker_model_ids)) == local.worker_lanes && alltrue([for ids in values(var.worker_model_ids) : length(ids) > 0 && alltrue([for id in ids : can(regex("^((amazon|anthropic|cohere|meta|mistral|ai21|deepseek|openai|qwen)\\.[a-z0-9][a-z0-9.-]*:[0-9]+|(us|eu|apac|jp)\\.anthropic\\.[a-z0-9][a-z0-9.-]*(:[0-9]+)?)$", id))])]))
       error_message = "Supply distinct same-account Secrets Manager ARNs and explicit worker model IDs."
     }
   }
@@ -156,33 +179,34 @@ resource "aws_vpc_security_group_egress_rule" "s3" {
   to_port           = 443
 }
 
-# Upload screening only (ADR-109): ClamAV refuses signatures older than 48 hours and the private subnets have no
-# internet, so freshclam updates through one NAT gateway. The route exists for the runtime route table, but only the
-# screening security group allows traffic out; every other task keeps its endpoint-only egress.
-resource "aws_internet_gateway" "screening" {
-  count  = local.screening ? 1 : 0
+# Public subnets exist only for a public test window's load balancer or for upload screening's NAT (ADR-109, ADR-111).
+# Tasks never run in them. ClamAV refuses signatures older than 48 hours and the private subnets have no internet, so
+# freshclam updates through one NAT gateway; the route exists for the runtime route table, but only the screening
+# security group allows traffic out, so every other task keeps its endpoint-only egress.
+resource "aws_internet_gateway" "public" {
+  count  = local.public_subnets ? 1 : 0
   vpc_id = aws_vpc.staging.id
 }
-resource "aws_subnet" "nat" {
-  count                   = local.screening ? 1 : 0
+resource "aws_subnet" "public" {
+  count                   = local.public_subnets ? 2 : 0
   vpc_id                  = aws_vpc.staging.id
-  availability_zone       = var.availability_zones[0]
-  cidr_block              = cidrsubnet(aws_vpc.staging.cidr_block, 8, 200)
+  availability_zone       = var.availability_zones[count.index]
+  cidr_block              = cidrsubnet(aws_vpc.staging.cidr_block, 8, 200 + count.index)
   map_public_ip_on_launch = false
-  tags                    = { Name = "${local.name}-nat" }
+  tags                    = { Name = "${local.name}-public-${count.index + 1}" }
 }
-resource "aws_route_table" "nat" {
-  count  = local.screening ? 1 : 0
+resource "aws_route_table" "public" {
+  count  = local.public_subnets ? 1 : 0
   vpc_id = aws_vpc.staging.id
   route {
     cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.screening[0].id
+    gateway_id = aws_internet_gateway.public[0].id
   }
 }
-resource "aws_route_table_association" "nat" {
-  count          = local.screening ? 1 : 0
-  subnet_id      = aws_subnet.nat[0].id
-  route_table_id = aws_route_table.nat[0].id
+resource "aws_route_table_association" "public" {
+  count          = local.public_subnets ? 2 : 0
+  subnet_id      = aws_subnet.public[count.index].id
+  route_table_id = aws_route_table.public[0].id
 }
 resource "aws_eip" "nat" {
   count  = local.screening ? 1 : 0
@@ -191,8 +215,8 @@ resource "aws_eip" "nat" {
 resource "aws_nat_gateway" "screening" {
   count         = local.screening ? 1 : 0
   allocation_id = aws_eip.nat[0].id
-  subnet_id     = aws_subnet.nat[0].id
-  depends_on    = [aws_internet_gateway.screening]
+  subnet_id     = aws_subnet.public[0].id
+  depends_on    = [aws_internet_gateway.public]
 }
 resource "aws_route" "screening_egress" {
   count                  = local.screening ? 1 : 0
@@ -236,7 +260,7 @@ resource "aws_iam_role_policy" "execution" {
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
     { Effect = "Allow", Action = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource = local.lane_repositories[each.key] },
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.service[each.key].arn}:*" },
-    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = lookup(var.runtime_secret_arns, each.key, "invalid") }
+    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = concat([lookup(var.runtime_secret_arns, each.key, "invalid")], each.key == "migration" ? [local.admin_secret_arn] : []) }
   ] })
 }
 resource "aws_iam_role" "task" {
@@ -244,10 +268,25 @@ resource "aws_iam_role" "task" {
   name               = "${local.name}-${each.key}-task"
   assume_role_policy = local.ecs_trust
 }
+# Direct foundation models in this region; a geographic inference profile (newer Claude models are served only
+# through one) may invoke its models in the profile's regions, and only through that profile (ADR-111).
+locals {
+  profile_pattern = "^(us|eu|apac|jp)\\."
+  bedrock_statements = { for lane in local.worker_lanes : lane => concat(
+    [for id in lookup(var.worker_model_ids, lane, toset([])) : {
+      Effect = "Allow", Action = ["bedrock:InvokeModel", "bedrock:CountTokens"], Resource = "arn:aws:bedrock:${var.region}::foundation-model/${id}"
+    } if !can(regex(local.profile_pattern, id))],
+    flatten([for id in lookup(var.worker_model_ids, lane, toset([])) : [
+      { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = "arn:aws:bedrock:${var.region}:${var.account_id}:inference-profile/${id}" },
+      { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = "arn:aws:bedrock:*::foundation-model/${regex("^[a-z]+\\.(.+)$", id)[0]}",
+        Condition = { StringEquals = { "bedrock:InferenceProfileArn" = "arn:aws:bedrock:${var.region}:${var.account_id}:inference-profile/${id}" } } }
+    ] if can(regex(local.profile_pattern, id))])
+  ) }
+}
 resource "aws_iam_role_policy" "bedrock" {
   for_each = local.worker_lanes
   role     = aws_iam_role.task[each.key].name
-  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["bedrock:InvokeModel", "bedrock:CountTokens"], Resource = [for id in lookup(var.worker_model_ids, each.key, toset([])) : "arn:aws:bedrock:${var.region}::foundation-model/${id}"] }] })
+  policy   = jsonencode({ Version = "2012-10-17", Statement = local.bedrock_statements[each.key] })
 }
 resource "aws_iam_role_policy" "evidence" {
   count = var.enable_runtime ? 1 : 0
@@ -258,8 +297,11 @@ resource "aws_iam_role_policy" "evidence" {
 locals {
   # Which security groups each service lane joins, by name; the names are known at plan time, so the contract tests
   # can check them. Only the screening lane joins the internet-egress group.
-  lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lane == "screening" ? ["screening_egress"] : []) }
-  security_group_ids   = { app = aws_security_group.app.id, screening_egress = try(aws_security_group.screening[0].id, null) }
+  # The API also joins api_direct (reachable on 8000 from web_client only); the web app joins web_client (ADR-111).
+  lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lookup({ screening = ["screening_egress"], api = ["api_direct"], web = ["web_client"] }, lane, [])) }
+  security_group_ids = { app = aws_security_group.app.id, screening_egress = try(aws_security_group.screening[0].id, null),
+  api_direct = try(aws_security_group.api_direct[0].id, null), web_client = try(aws_security_group.web_client[0].id, null) }
+  admin_secret_arn = try(aws_db_instance.staging[0].master_user_secret[0].secret_arn, "")
   application_image = "${aws_ecr_repository.application.repository_url}@${var.image_digest}"
   logs = { for lane in local.runtime_lanes : lane => { logDriver = "awslogs", options = { "awslogs-group" = aws_cloudwatch_log_group.service[lane].name, "awslogs-region" = var.region, "awslogs-stream-prefix" = lane } } }
   # Python lanes (api, workers, migration, screening): one container from the application image, configured by one secret.
@@ -272,7 +314,8 @@ locals {
       RULELEDGER_DATABASE_HOST = try(aws_db_instance.staging[0].address, ""), RULELEDGER_EVIDENCE_BUCKET = aws_s3_bucket.evidence.id,
       RULELEDGER_LIVE_BEDROCK = contains(local.worker_lanes, lane) ? "1" : "0"
     }, lane == "screening" ? { RULELEDGER_CLAMD_SOCKET = "127.0.0.1:3310" } : {}) : { name = name, value = value }],
-    secrets = [{ name = "RULELEDGER_RUNTIME_SECRET", valueFrom = lookup(var.runtime_secret_arns, lane, "invalid") }],
+    secrets = concat([{ name = "RULELEDGER_RUNTIME_SECRET", valueFrom = lookup(var.runtime_secret_arns, lane, "invalid") }],
+      lane == "migration" ? [{ name = "RULELEDGER_DATABASE_ADMIN_PASSWORD", valueFrom = "${local.admin_secret_arn}:password::" }] : []),
     portMappings = lane == "api" ? [{ containerPort = 8000, protocol = "tcp" }] : [],
     logConfiguration = local.logs[lane]
   } }
@@ -280,6 +323,7 @@ locals {
     lane == "web" ? jsonencode([{
       name = "web", image = "${aws_ecr_repository.component["web"].repository_url}@${var.web_image_digest}", essential = true,
       user = "10001:10001", stopTimeout = 30,
+      environment = [{ name = "RULELEDGER_API_URL", value = local.api_internal_url }],
       secrets = [for key in local.web_secret_keys : { name = key, valueFrom = "${lookup(var.runtime_secret_arns, "web", "invalid")}:${key}::" }],
       portMappings = [{ containerPort = 3000, protocol = "tcp" }],
       logConfiguration = try(local.logs["web"], null)
@@ -329,6 +373,12 @@ resource "aws_ecs_service" "runtime" {
     enable   = true
     rollback = true
   }
+  dynamic "service_registries" {
+    for_each = each.key == "api" ? [1] : []
+    content {
+      registry_arn = aws_service_discovery_service.api[0].arn
+    }
+  }
   dynamic "load_balancer" {
     for_each = contains(["api", "web"], each.key) && var.enable_private_ingress ? [1] : []
     content {
@@ -346,9 +396,17 @@ resource "aws_security_group" "api_ingress" {
   vpc_id = aws_vpc.staging.id
 }
 resource "aws_vpc_security_group_ingress_rule" "private_https" {
-  count             = var.enable_private_ingress ? 1 : 0
+  count             = var.enable_private_ingress && !local.public_ingress ? 1 : 0
   security_group_id = aws_security_group.api_ingress[0].id
   cidr_ipv4         = aws_vpc.staging.cidr_block
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+resource "aws_vpc_security_group_ingress_rule" "public_https" {
+  for_each          = local.public_ingress ? toset(var.public_ingress_cidrs) : toset([])
+  security_group_id = aws_security_group.api_ingress[0].id
+  cidr_ipv4         = each.value
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
@@ -372,12 +430,12 @@ resource "aws_vpc_security_group_ingress_rule" "api_target" {
 resource "aws_lb" "api" {  # serves the web app and the API
   count              = var.enable_private_ingress ? 1 : 0
   name               = "${local.name}-api"
-  internal           = true
+  internal           = !local.public_ingress
   load_balancer_type = "application"
-  subnets            = aws_subnet.private[*].id
+  subnets            = local.public_ingress ? aws_subnet.public[*].id : aws_subnet.private[*].id
   security_groups    = [aws_security_group.api_ingress[0].id]
   drop_invalid_header_fields = true
-  depends_on = [terraform_data.runtime_gate]
+  depends_on = [terraform_data.runtime_gate, aws_route_table_association.public]
 }
 resource "aws_lb_target_group" "api" {
   count       = var.enable_private_ingress ? 1 : 0
@@ -451,12 +509,63 @@ resource "aws_vpc_security_group_ingress_rule" "web_target" {
   from_port                    = 3000
   to_port                      = 3000
 }
-# The web task calls the API through the load balancer over HTTPS.
-resource "aws_vpc_security_group_egress_rule" "web_to_api" {
-  count                        = var.enable_private_ingress ? 1 : 0
-  security_group_id            = aws_security_group.app.id
-  referenced_security_group_id = aws_security_group.api_ingress[0].id
+# The web server calls the API directly inside the VPC by its private DNS name (ADR-111): only the web task may reach
+# the API's port. Load balancer to task traffic is already plain HTTP inside the VPC, so this adds no new exposure.
+resource "aws_service_discovery_private_dns_namespace" "internal" {
+  count = var.enable_runtime ? 1 : 0
+  name  = "ruleledger.internal"
+  vpc   = aws_vpc.staging.id
+}
+resource "aws_service_discovery_service" "api" {
+  count = var.enable_runtime ? 1 : 0
+  name  = "api"
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.internal[0].id
+    routing_policy = "MULTIVALUE"
+    dns_records {
+      ttl  = 10
+      type = "A"
+    }
+  }
+}
+resource "aws_security_group" "api_direct" {
+  count       = var.enable_runtime ? 1 : 0
+  name        = "${local.name}-api-direct"
+  description = "API port, reachable from the web task only"
+  vpc_id      = aws_vpc.staging.id
+}
+resource "aws_security_group" "web_client" {
+  count       = var.enable_runtime ? 1 : 0
+  name        = "${local.name}-web-client"
+  description = "The web task's calls to the API"
+  vpc_id      = aws_vpc.staging.id
+}
+resource "aws_vpc_security_group_ingress_rule" "api_direct" {
+  count                        = var.enable_runtime ? 1 : 0
+  security_group_id            = aws_security_group.api_direct[0].id
+  referenced_security_group_id = aws_security_group.web_client[0].id
   ip_protocol                  = "tcp"
-  from_port                    = 443
-  to_port                      = 443
+  from_port                    = 8000
+  to_port                      = 8000
+}
+resource "aws_vpc_security_group_egress_rule" "web_to_api" {
+  count                        = var.enable_runtime ? 1 : 0
+  security_group_id            = aws_security_group.web_client[0].id
+  referenced_security_group_id = aws_security_group.api_direct[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 8000
+  to_port                      = 8000
+}
+
+# A public window's name follows the load balancer, which is recreated each window (ADR-111).
+resource "aws_route53_record" "public" {
+  count   = local.public_ingress && var.dns_zone_id != "" && var.public_hostname != "" ? 1 : 0
+  zone_id = var.dns_zone_id
+  name    = var.public_hostname
+  type    = "A"
+  alias {
+    name                   = aws_lb.api[0].dns_name
+    zone_id                = aws_lb.api[0].zone_id
+    evaluate_target_health = false
+  }
 }

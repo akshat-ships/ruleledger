@@ -1,0 +1,41 @@
+name: Close staging window
+# Turns the runtime off and stops the database (ADR-111). Runs by hand, and hourly to close a window whose time has
+# passed. Uses environment `staging-close` (no approval) and a role that is denied creating anything that costs money
+# or starting any task; it can only tear down and stop.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: aws-staging
+  cancel-in-progress: false
+jobs:
+  close:
+    # Until the pipeline is set up, the hourly run does nothing.
+    if: ${{ vars.AWS_CLOSE_ROLE_ARN != '' }}
+    runs-on: ubuntu-24.04
+    environment: staging-close
+    timeout-minutes: 45
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      STAGING_TFVARS_JSON: ${{ vars.STAGING_TFVARS_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CLOSE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: Close now
+        if: github.event_name == 'workflow_dispatch'
+        run: ops/aws/window.sh close
+      - name: Close if the window's time has passed
+        if: github.event_name == 'schedule'
+        run: ops/aws/window.sh guard

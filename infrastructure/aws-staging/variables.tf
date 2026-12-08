@@ -72,3 +72,13 @@ variable "database_class" {
     error_message = "Staging permits only bounded micro/small instances."
   }
 }
+
+variable "window_expires_at" {
+  type        = string
+  default     = ""
+  description = "RFC 3339 time a test window closes; the close workflow tears runtime down after it (ADR-111)."
+  validation {
+    condition     = var.window_expires_at == "" || can(timeadd(var.window_expires_at, "0s"))
+    error_message = "Use an RFC 3339 time such as 2026-12-10T18:00:00Z, or leave it empty."
+  }
+}

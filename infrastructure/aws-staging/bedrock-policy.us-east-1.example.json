@@ -1,0 +1,19 @@
+{
+  "organization_id": "<your organization id>",
+  "account_id": "<12-digit account id>",
+  "region": "us-east-1",
+  "task_role_name": "ruleledger-staging-ingestion-task",
+  "approved_models": [
+    "amazon.titan-embed-text-v2:0",
+    "us.anthropic.claude-haiku-5-5",
+    "us.anthropic.claude-sonnet-5-5"
+  ],
+  "price_valid_until": "2000-01-01",
+  "routes": {
+    "embedding": {"model_id":"amazon.titan-embed-text-v2:0","max_input_tokens":8192,"max_output_tokens":0,"input_rate":1,"output_rate":0},
+    "rerank": {"model_id":"us.anthropic.claude-haiku-5-5","max_input_tokens":20000,"max_output_tokens":256,"input_rate":1,"output_rate":1},
+    "generate": {"model_id":"us.anthropic.claude-sonnet-5-5","max_input_tokens":40000,"max_output_tokens":1024,"input_rate":1,"output_rate":1},
+    "verify": {"model_id":"us.anthropic.claude-haiku-5-5","max_input_tokens":40000,"max_output_tokens":512,"input_rate":1,"output_rate":1},
+    "extract": {"model_id":"us.anthropic.claude-sonnet-5-5","max_input_tokens":64000,"max_output_tokens":2048,"input_rate":1,"output_rate":1}
+  }
+}

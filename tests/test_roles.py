@@ -37,20 +37,42 @@ class PasswordsFileTests(unittest.TestCase):
                 self.assertIn(message, str(caught.exception))
 
 
+def _core_passwords():
+    return {name: uuid4().hex + uuid4().hex for name in ('rl_api_read', 'rl_api_answer', 'rl_governance', 'rl_ingestion', 'rl_answer')}
+
+
+TENANT = {'organization_name': 'Acme', 'workspace_id': 'ap', 'workspace_name': 'Accounts payable',
+          'entra_tenant_id': '11111111-2222-3333-4444-555555555555', 'owner_object_id': '66666666-7777-8888-9999-000000000000',
+          'monthly_budget_usd': 25, 'calls_per_minute': 30, 'extraction_model_id': 'us.anthropic.claude-sonnet-5-5'}
+
+
 class MigrationSecretTests(unittest.TestCase):
-    def test_the_migration_task_refuses_before_connecting_without_role_passwords(self):
+    def test_the_migration_task_refuses_before_connecting(self):
         from unittest import mock
         from ruleledger import aws_runtime
-        secret = {'organization_id': 'org', 'database_host': 'db.example.eu-west-1.rds.amazonaws.com', 'passwords': {'migration': 'x' * 30}}
+        secret = {'organization_id': 'org', 'database_host': 'db.example.eu-west-1.rds.amazonaws.com'}
         env = {'RULELEDGER_AWS_RUNTIME': '1', 'RULELEDGER_LANE': 'migration', 'RULELEDGER_ORGANIZATION_ID': 'org',
                'RULELEDGER_DATABASE_HOST': secret['database_host'], 'AWS_REGION': 'eu-west-1'}
-        for role_passwords in (None, {'rl_api_read': 'x' * 30}):
-            config = dict(secret, **({'role_passwords': role_passwords} if role_passwords else {}))
-            with self.subTest(role_passwords=bool(role_passwords)), \
-                    mock.patch.dict(os.environ, {**env, 'RULELEDGER_RUNTIME_SECRET': json.dumps(config)}), \
+        cases = [('no role passwords', {'tenant': TENANT}, 'x' * 30, 'Invalid migration secret'),
+                 ('a core role missing', {'role_passwords': {'rl_api_read': 'x' * 30}, 'tenant': TENANT}, 'x' * 30, 'Missing core'),
+                 ('no tenant', {'role_passwords': _core_passwords()}, 'x' * 30, 'tenant needs'),
+                 ('no administrator password', {'role_passwords': _core_passwords(), 'tenant': TENANT}, '', 'administrator password')]
+        for name, extra, admin, message in cases:
+            run_env = {**env, 'RULELEDGER_RUNTIME_SECRET': json.dumps({**secret, **extra}), 'RULELEDGER_DATABASE_ADMIN_PASSWORD': admin}
+            with self.subTest(name), mock.patch.dict(os.environ, run_env), \
                     mock.patch.object(aws_runtime, 'database_url', side_effect=AssertionError('connected')), \
-                    self.assertRaisesRegex(RuntimeError, 'role_passwords'):
+                    self.assertRaisesRegex(RuntimeError, message):
                 aws_runtime.migrate()
+
+    def test_tenant_rules(self):
+        from ruleledger.tenant_setup import TenantRejected, validate
+        self.assertEqual(validate(dict(TENANT)), TENANT)
+        for change in ({'owner_object_id': 'not-a-uuid'}, {'workspace_id': 'AP Team'}, {'monthly_budget_usd': True},
+                       {'monthly_budget_usd': 0}, {'calls_per_minute': 0}, {'organization_name': ' '}):
+            with self.subTest(change=change), self.assertRaises(TenantRejected):
+                validate({**TENANT, **change})
+        with self.assertRaises(TenantRejected):
+            validate({**TENANT, 'surprise': 1})
 
 
 @unittest.skipUnless(DB, 'RULELEDGER_TEST_DATABASE_URL not set')
@@ -108,6 +130,25 @@ class ProvisioningTests(unittest.TestCase):
         for kind, url in self.provision(roles.KINDS).items():
             with self.subTest(kind=kind):
                 self.assertEqual(roles.verify(url, kind, organization_id='not-yet-created')['start_up_check'], 'passed')
+
+    def test_the_first_owner_can_sign_in_and_rerunning_changes_nothing(self):
+        from ruleledger import tenant_setup
+        from ruleledger.api.entra_auth import entra_issuer
+        created = tenant_setup.ensure(self.admin, dict(TENANT), organization_id='fresh')
+        self.assertTrue(all(created.values()), created)
+        issuer, subject = entra_issuer(TENANT['entra_tenant_id']), TENANT['owner_object_id']
+        row = self.admin.execute("""SELECT m.role, a.active, b.monthly_limit, p.model_id, p.enabled FROM identity_bindings i
+            JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(i.organization_id,i.principal_id)
+            JOIN organization_admins a ON (a.organization_id,a.principal_id)=(i.organization_id,i.principal_id)
+            JOIN inference_budgets b ON b.organization_id=i.organization_id
+            JOIN extraction_policies p ON (p.organization_id,p.workspace_id)=(m.organization_id,m.workspace_id)
+            WHERE i.organization_id='fresh' AND i.issuer=%s AND i.subject=%s AND i.active""", (issuer, subject)).fetchone()
+        self.assertEqual(row, ('owner', True, 25_000_000_000, TENANT['extraction_model_id'], True))
+        self.admin.execute("UPDATE inference_budgets SET monthly_limit=1 WHERE organization_id='fresh'")
+        again = tenant_setup.ensure(self.admin, {**TENANT, 'monthly_budget_usd': 99, 'organization_name': 'Renamed'}, organization_id='fresh')
+        self.assertFalse(any(again.values()), again)
+        self.assertEqual(self.admin.execute("SELECT o.name, b.monthly_limit FROM organizations o JOIN inference_budgets b ON b.organization_id=o.id "
+                                            "WHERE o.id='fresh'").fetchone(), ('Acme', 1))
 
     def test_rerunning_removes_grants_added_by_hand(self):
         from psycopg import sql

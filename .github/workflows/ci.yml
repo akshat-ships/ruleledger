@@ -66,6 +66,13 @@ jobs:
         working-directory: infrastructure/aws-staging
       - run: terraform test
         working-directory: infrastructure/aws-staging
+      - name: One-time bootstrap (state, GitHub sign-in roles, certificate) is valid
+        run: terraform init -backend=false -input=false && terraform validate
+        working-directory: infrastructure/aws-bootstrap
+      - name: Test-window scripts
+        run: |
+          bash -n ops/aws/window.sh
+          shellcheck ops/aws/window.sh
   synthetic-staging:
     runs-on: ubuntu-latest
     timeout-minutes: 12

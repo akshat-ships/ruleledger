@@ -77,8 +77,8 @@ resource "aws_subnet" "private" {
   tags                    = { Name = "${local.name}-private-${count.index + 1}" }
 }
 
-# No internet gateway, NAT gateway or public subnet unless upload screening is enabled (runtime.tf); even then only
-# the screening task's security group may leave the VPC.
+# No internet gateway or public subnet unless upload screening or a public test window is enabled (runtime.tf); tasks
+# never run in public subnets, and only the screening task's security group may leave the VPC.
 resource "aws_security_group" "app" {
   name        = "${local.name}-app"
   description = "Reserved application task boundary; no public ingress"
@@ -109,6 +109,8 @@ resource "aws_vpc_security_group_egress_rule" "postgres" {
 
 resource "aws_ecs_cluster" "staging" {
   name = local.name
+  # Read by the hourly close workflow: a test window past this time is closed (ADR-111).
+  tags = var.window_expires_at == "" ? {} : { WindowExpiresAt = var.window_expires_at }
   setting {
     name  = "containerInsights"
     value = "disabled"

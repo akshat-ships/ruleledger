@@ -71,9 +71,41 @@ class BedrockRuntimeTests(unittest.TestCase):
         with self.assertRaises(BudgetDenied):worker.extraction_model.complete('system','document')
         self.assertEqual(self.client.counts,0)
 
-    def test_no_cross_region_profile_or_underreserved_embedding(self):
-        data=config();data['approved_models'].append('us.anthropic.claude-v1:0')
-        with self.assertRaises(BudgetDenied):BedrockPolicy(data,today=lambda:self.clock[0])
+    def test_inference_profiles_only_inside_the_regions_geography(self):
+        def policy(region,model):
+            data=config();data['region']=region;data['approved_models'].append(model)
+            return BedrockPolicy(data,today=lambda:self.clock[0])
+        for region,model in (('us-east-1','us.anthropic.claude-sonnet-5-5'),('ap-south-1','apac.anthropic.claude-haiku-5-5'),
+                             ('eu-west-1','eu.anthropic.claude-sonnet-4-5-20250929-v1:0'),('ap-northeast-1','jp.anthropic.claude-sonnet-5-5')):
+            with self.subTest(model=model):
+                self.assertIn(model,policy(region,model).approved_models)
+        for region,model in (('ap-south-1','us.anthropic.claude-sonnet-5-5'),('us-east-1','global.anthropic.claude-sonnet-5-5'),
+                             ('ap-south-1','jp.anthropic.claude-sonnet-5-5'),('us-east-1','us.meta.llama4-maverick-17b-instruct-v1:0'),
+                             ('us-east-1','anthropic.claude-sonnet-5-5'),('us-east-1','us.anthropic.claude-sonnet-5-5:x')):
+            with self.subTest(model=model),self.assertRaises(BudgetDenied):
+                policy(region,model)
+
+    def test_profile_models_never_call_count_tokens_and_bound_by_bytes(self):
+        from ruleledger.ai.gateway import FRAMING_TOKENS,BedrockModel
+        client=Client();client.meta=SimpleNamespace(region_name='us-east-1')
+        model=BedrockModel(client,model_id='us.anthropic.claude-sonnet-5-5',approved_models=frozenset({'us.anthropic.claude-sonnet-5-5'}),
+                           region='us-east-1',enabled=True,max_input_tokens=FRAMING_TOKENS+20)
+        model.complete('sys','x'*17)  # 3 + 17 bytes + framing: exactly the ceiling
+        self.assertEqual((client.counts,client.calls),(0,1))
+        with self.assertRaises(BudgetDenied):model.complete('sys','é'*9)  # 18 bytes, one over: refused before any call
+        self.assertEqual((client.counts,client.calls),(0,1))
+
+    def test_the_us_east_1_example_is_valid_once_filled_in(self):
+        import json
+        from pathlib import Path
+        data=json.loads((Path(__file__).resolve().parents[1]/'infrastructure/aws-staging/bedrock-policy.us-east-1.example.json').read_text())
+        with self.assertRaisesRegex(BudgetDenied,'Invalid AWS workload scope'):BedrockPolicy(dict(data),today=lambda:self.clock[0])
+        data.update(organization_id='org',account_id='123456789012')
+        with self.assertRaisesRegex(BudgetDenied,'pricing review expired'):BedrockPolicy(dict(data),today=lambda:self.clock[0])
+        data['price_valid_until']='2026-12-31'
+        self.assertEqual(BedrockPolicy(data,today=lambda:self.clock[0]).region,'us-east-1')
+
+    def test_no_underreserved_embedding(self):
         data=config();data['routes']['embedding']['max_input_tokens']=500
         with self.assertRaises(BudgetDenied):BedrockPolicy(data,today=lambda:self.clock[0])
 

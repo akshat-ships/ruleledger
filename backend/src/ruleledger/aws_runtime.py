@@ -39,14 +39,14 @@ def _ca_file(ca):
     return path
 
 
-def database_url(config, name, role):
+def database_url(config, name, role, *, password=None):
     from psycopg.conninfo import make_conninfo
     try:
         host = config['database_host']
         region = os.environ['AWS_REGION']
         if not re.fullmatch(r'[a-z0-9.-]+', host) or not host.endswith(f'.{region}.rds.amazonaws.com'):
             raise ValueError()
-        password = config['passwords'][name]
+        password = config['passwords'][name] if password is None else password
         if not isinstance(password, str) or not password:
             raise ValueError()
         ca = config['rds_ca_pem']
@@ -134,16 +134,24 @@ def build_worker():
 
 
 def migrate():
-    """Apply release migrations, then provision and verify every login role from `role_passwords` (ADR-110)."""
+    """Apply release migrations, set up the first tenant, then provision and verify every login role (ADR-110, ADR-111).
+
+    The administrator password is RDS's own managed secret, injected by ECS at launch, so its rotation never breaks a
+    release.
+    """
     from hashlib import sha256
-    from ruleledger import role_provisioning
+    from ruleledger import role_provisioning, tenant_setup
     config = configuration('migration')
+    admin_password = os.environ.pop('RULELEDGER_DATABASE_ADMIN_PASSWORD', '')
     try:
         role_passwords = role_provisioning.validate(config.get('role_passwords'))
-    except role_provisioning.ProvisioningRejected as exc:
-        raise RuntimeError(f'Invalid role_passwords in the migration secret: {exc}') from None
+        tenant = tenant_setup.validate(config.get('tenant'))
+    except (role_provisioning.ProvisioningRejected, tenant_setup.TenantRejected) as exc:
+        raise RuntimeError(f'Invalid migration secret: {exc}') from None
+    if not admin_password:
+        raise RuntimeError('RDS administrator password not injected')
     import psycopg
-    url = database_url(config, 'migration', 'staging_admin')
+    url = database_url(config, 'migration', 'staging_admin', password=admin_password)
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute('SELECT pg_advisory_lock(863455019)')
         if conn.execute("SELECT to_regclass('public.release_migrations')").fetchone()[0] is None:
@@ -161,7 +169,8 @@ def migrate():
                 with conn.transaction():
                     conn.execute(content)
                     conn.execute('INSERT INTO release_migrations VALUES (%s,%s)', (name, sha256(content.encode()).hexdigest()))
-        # Roles after the tables they are granted on; still under the release lock so two runs cannot interleave.
+        # Tenant and roles after the tables they need; still under the release lock so two runs cannot interleave.
+        created = tenant_setup.ensure(conn, tenant, organization_id=config['organization_id'])
         role_provisioning.provision(conn, role_passwords)
     evidence = role_provisioning.verify_all(url, role_passwords, organization_id=config['organization_id'])
-    print(json.dumps(evidence), flush=True)
+    print(json.dumps({'tenant_created': created, **evidence}), flush=True)
