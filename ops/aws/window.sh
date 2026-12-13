@@ -141,7 +141,10 @@ migrate() {
     --query 'events[].message' --output json | jq -r '.[]' > "$WORK/migration.log" || true
   grep -h '"tenant_created"' "$WORK/migration.log" | tail -1 > "$WORK/migration-evidence.json" || true
   if [ "$code" != 0 ]; then
-    echo "Migration failed (exit $code). Last lines:" >&2; tail -20 "$WORK/migration.log" >&2; exit 1
+    echo "Migration failed (exit $code). Last lines:" >&2; tail -20 "$WORK/migration.log" >&2
+    aws ecs describe-tasks --cluster ruleledger-staging --tasks "$arn" \
+      --query 'tasks[0].{stopped:stoppedReason,container:containers[0].reason}' --output json >&2 || true
+    exit 1
   fi
   log "Migrated; roles verified: $(jq -c '[.roles[] | .role]' "$WORK/migration-evidence.json")"
 }
