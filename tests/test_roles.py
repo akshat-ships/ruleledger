@@ -183,6 +183,16 @@ class ProvisioningTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'privileged role'):
             roles.verify(url, 'governance', organization_id='a')
 
+    def test_provisioning_refuses_a_role_it_cannot_unprivilege(self):
+        """RDS has no superuser to strip BYPASSRLS, so provisioning stops rather than leave a privileged role."""
+        from psycopg import sql
+        from ruleledger import roles
+        self.provision(('read',))
+        name = f'rl_t{self.suffix}_read'
+        self.admin.execute(sql.SQL('ALTER ROLE {} BYPASSRLS').format(sql.Identifier(name)))
+        with self.assertRaisesRegex(RuntimeError, 'SUPERUSER or BYPASSRLS'):
+            roles.apply(self.admin, name, 'read', schema=self.schema)
+
     def test_a_failure_part_way_leaves_no_role_behind(self):
         from ruleledger import role_provisioning as rp
         exists = "SELECT 1 FROM pg_roles WHERE rolname='rl_api_read'"
