@@ -322,7 +322,9 @@ locals {
   identity_egress = try(aws_security_group.identity_egress[0].id, null) }
   admin_secret_arn = try(aws_db_instance.staging[0].master_user_secret[0].secret_arn, "")
   application_image = "${aws_ecr_repository.application.repository_url}@${var.image_digest}"
-  logs = { for lane in local.runtime_lanes : lane => { logDriver = "awslogs", options = { "awslogs-group" = aws_cloudwatch_log_group.service[lane].name, "awslogs-region" = var.region, "awslogs-stream-prefix" = lane } } }
+  # The migration exits within seconds on failure; "blocking" delivers its last lines before the container stops (the
+  # default non-blocking mode can drop them). Long-running services keep the default so a slow log API cannot stall them.
+  logs = { for lane in local.runtime_lanes : lane => { logDriver = "awslogs", options = merge({ "awslogs-group" = aws_cloudwatch_log_group.service[lane].name, "awslogs-region" = var.region, "awslogs-stream-prefix" = lane }, lane == "migration" ? { "mode" = "blocking" } : {}) } }
   # Python lanes (api, workers, migration, screening): one container from the application image, configured by one secret.
   python_container = { for lane in setsubtract(local.runtime_lanes, toset(["web"])) : lane => {
     name = lane, image = local.application_image, essential = true,
