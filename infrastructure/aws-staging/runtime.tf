@@ -556,7 +556,7 @@ resource "aws_security_group" "api_direct" {
 resource "aws_security_group" "web_client" {
   count       = var.enable_runtime ? 1 : 0
   name        = "${local.name}-web-client"
-  description = "The web task's calls to the API"
+  description = "Calls from the web task to the API"
   vpc_id      = aws_vpc.staging.id
 }
 resource "aws_vpc_security_group_ingress_rule" "api_direct" {
