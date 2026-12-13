@@ -100,7 +100,12 @@ def apply(conn, name, kind, *, password=None, schema='public'):
     ident = sql.Identifier(name)
     if not conn.execute('SELECT 1 FROM pg_roles WHERE rolname=%s', (name,)).fetchone():
         conn.execute(sql.SQL('CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE').format(ident))
-    conn.execute(sql.SQL('ALTER ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE').format(ident))
+    # Managed PostgreSQL (RDS) has no true superuser: naming SUPERUSER or BYPASSRLS in ALTER ROLE is refused even to
+    # restate the default. Check those two instead, and fail closed if either is somehow set.
+    superuser, bypass = conn.execute('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=%s', (name,)).fetchone()
+    if superuser or bypass:
+        raise RuntimeError(f'Role {name} has SUPERUSER or BYPASSRLS; only a database superuser can remove it')
+    conn.execute(sql.SQL('ALTER ROLE {} LOGIN NOCREATEDB NOCREATEROLE').format(ident))
     if password is not None:
         if not isinstance(password, str) or len(password) < 24:
             raise ValueError('Role passwords must be at least 24 characters')
