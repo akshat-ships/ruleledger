@@ -22,6 +22,8 @@ resource "aws_s3_bucket_versioning" "state" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   bucket = aws_s3_bucket.state.id
   rule {
+    # Keep AWS's default refusal of customer-provided keys (SSE-C); otherwise Terraform would remove it.
+    blocked_encryption_types = ["SSE-C"]
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
     }
@@ -50,11 +52,16 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 # `staging` is the GitHub environment that needs your approval (open a window). `staging-close` needs none, so the
 # hourly guard can close an expired window unattended; its role cannot create anything that costs money.
+# GitHub names repositories created after 15 July 2026 by owner and repository ID as well as name
+# ("repo:owner@123/name@456:..."). Both forms are accepted, each pinned to this one repository and environment.
 locals {
-  roles = {
-    deployer = "repo:${var.github_repository}:environment:staging"
-    closer   = "repo:${var.github_repository}:environment:staging-close"
-  }
+  environments = { deployer = "staging", closer = "staging-close" }
+  repo_owner   = split("/", var.github_repository)[0]
+  repo_name    = split("/", var.github_repository)[1]
+  roles = { for role, environment in local.environments : role => compact([
+    "repo:${var.github_repository}:environment:${environment}",
+    var.github_repository_id == "" ? "" : "repo:${local.repo_owner}@${var.github_owner_id}/${local.repo_name}@${var.github_repository_id}:environment:${environment}",
+  ]) }
 }
 resource "aws_iam_role" "github" {
   for_each             = local.roles

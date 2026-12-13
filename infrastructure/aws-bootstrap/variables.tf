@@ -21,6 +21,24 @@ variable "github_repository" {
     error_message = "Use owner/name."
   }
 }
+variable "github_owner_id" {
+  type        = string
+  default     = "281560688"
+  description = "Numeric ID of the repository owner (api.github.com/repos/<owner>/<name> -> owner.id); part of GitHub's immutable OIDC subject."
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_owner_id))
+    error_message = "A numeric GitHub owner ID."
+  }
+}
+variable "github_repository_id" {
+  type        = string
+  default     = "1472202033"
+  description = "Numeric ID of the repository (api.github.com/repos/<owner>/<name> -> id). Empty accepts only the name-based subject."
+  validation {
+    condition     = can(regex("^[0-9]*$", var.github_repository_id))
+    error_message = "A numeric GitHub repository ID, or empty."
+  }
+}
 variable "staging_hostname" {
   type        = string
   description = "The HTTPS name people open during a test window, e.g. staging.example.com."

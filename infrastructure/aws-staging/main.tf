@@ -199,6 +199,8 @@ resource "aws_s3_bucket_versioning" "evidence" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "evidence" {
   bucket = aws_s3_bucket.evidence.id
   rule {
+    # Keep AWS's default refusal of customer-provided keys (SSE-C); otherwise Terraform would remove it.
+    blocked_encryption_types = ["SSE-C"]
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
     }
