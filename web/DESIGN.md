@@ -1,38 +1,44 @@
-# Ruleledger design: the Ledger identity
+# Ruleledger design: the Switch identity
 
-Ruleledger keeps an organisation's rules the way an accountant keeps a ledger: every entry has a date, a source and
-a signature, and nothing is erased, only struck through. The interface borrows that book, not a generic dashboard.
+Ruleledger lives next to Outlook and Teams, so it borrows their habits (a coloured app bar with search in the middle,
+an icon rail on the left, white cards with soft shadows, 8 px corners) and keeps its own colours and one idea: the
+switch. The logo is a rule's track changing course: the faded track is the rule that was replaced and stops; the
+orange point is the rule in force today. The same drawing shows a rule's history wherever the app shows one.
 
 ## Colour (tailwind.config.ts is the only place colours are defined)
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `canvas` | #f4f7f5 | #0f1513 | Page |
-| `surface` | #ffffff | #161e1b | Cards, panels, fields |
-| `ink` | #17201c | #e4ece8 | Text |
-| `muted` | #4e5e57 | #9cafa6 | Supporting text |
-| `hairline` / `rule` | #d7e0db / #e3ebe6 | #2a3631 / #24302b | Borders, ledger ruling |
-| `accent` (ledger green) | #1e5b4f | #74c3aa | The one accent: primary actions, current rule, selection, focus |
-| `correction` (red ink) | #b3261e | #f2897e | Struck-out rules (retired, superseded) and errors only |
-| `pending` | #8a5a00 | #e8b75a | Waiting and high risk |
+| `brand` | #0e2a47 | #0b1626 | The app bar |
+| `accent` (harbour navy) | #0e2a47 | #9dbce6 | Primary actions, links, the current rule, selection, focus |
+| `signal` (orange) | #e8573a | #f0714f | Only what changed, the logo's point, counts that need attention. Never text on its own colour |
+| `canvas` / `surface` | #f4f6f9 / #ffffff | #0f1724 / #172234 | Page / cards, panels, fields |
+| `ink` / `muted` | #172033 / #5a667a | #e6ebf2 / #9aa7b8 | Text / supporting text |
+| `hairline` / `fill` / `rule` | #e1e6ed / #eef1f5 / #e8ecf2 | #2a374b / #1f2b3f / #243246 | Borders, quiet fills, dividers |
+| `correction` | #b42318 | #f2897e | Struck-out (retired, superseded) rules and errors only |
+| `pending` | #5b3fa8 | #b9a5ef | Waiting for someone |
+| `ok` | #1e6b45 | #7fd0a5 | Approved, done |
 
 A build check fails if a hex colour appears anywhere else under `web/`. Dark mode is a class on `<html>`, set before
 paint from the person's choice (System, Light or Dark, in the account menu), stored in this browser only.
 
 ## Type
 
-- Source Serif 4 for the words that matter: page titles, questions, and every rule statement. A rule always reads as
-  an entry in the book, in serif; a superseded one is struck through in correction red.
-- Public Sans for the interface, with tabular figures for dates and amounts (`font-mono` maps to it).
-- Sentence case everywhere; no all-caps labels.
+Figtree for everything (self-hosted through `@fontsource`, no calls to Google), with Segoe UI as the fallback.
+Page titles 24–28 px bold; rule text 19 on 30; interface 14 on 20; tables 13. Figures use tabular numbers
+(`font-mono` is an alias that only switches them on). Sentence case everywhere; no all-caps labels.
 
 ## Shape and structure
 
-- 6–8px corners (`rounded-md`, `rounded-lg`); no pill buttons. Borders, not shadows; only toasts and menus float.
-- Tabs are underlined, not filled. Status tags are small rectangles: `current` (green), `struck` (red), `pending`.
-- The answer to a question sits on ruled lines with a green margin: the ledger entry. That is the one decorative
-  device; it appears nowhere else.
-- Navigation is a labelled sidebar on desktop and a menu on phones.
+- The app bar is 48 px, navy, with the mark and name on the left, "Ask a question about your rules" in the middle
+  (it sends the question to Ask), and the account menu on the right.
+- The rail is 76 px: icon over a short label, a 3 px navy bar marks the current page. Administration sits at the
+  bottom. Phones get a menu button in the app bar instead.
+- Cards are white with a soft shadow (`shadow-card`) in light mode and a hairline border in dark mode; menus and
+  toasts use `shadow-float`. Status tags are rounded: current (navy tint), changed (orange tint), waiting (purple),
+  approved (green), retired (struck through).
+- The switch drawing appears where a rule's history is shown (Ask: "How this rule changed"). It is the one
+  decorative device.
 
 ## Words
 
@@ -41,7 +47,7 @@ do. Buttons keep the same verb through the flow.
 
 ## Screens without the app shell
 
-Sign-in (`/signin`) and client approval (`/approve`) show only the wordmark and one card: no sidebar, because the
+Sign-in (`/signin`) and client approval (`/approve`) show only the wordmark and one card: no app bar, because the
 person has no session (or no account). Both say plainly what went wrong when something does.
 
 ## Checking the whole interface

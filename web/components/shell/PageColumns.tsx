@@ -18,7 +18,7 @@ export function PageColumns({
       </main>
       <aside
         aria-label={railLabel}
-        className="min-w-0 border-t border-hairline bg-canvas px-4 py-6 sm:px-6 lg:sticky lg:top-0 lg:h-screen lg:w-[320px] lg:shrink-0 lg:overflow-y-auto lg:border-l lg:border-t-0 lg:bg-surface lg:px-5 xl:w-[360px]"
+        className="min-w-0 border-t border-hairline bg-canvas px-4 py-6 sm:px-6 lg:sticky lg:top-12 lg:h-[calc(100vh-3rem)] lg:w-[320px] lg:shrink-0 lg:overflow-y-auto lg:border-l lg:border-t-0 lg:bg-surface lg:px-5 xl:w-[360px]"
       >
         {rail}
       </aside>

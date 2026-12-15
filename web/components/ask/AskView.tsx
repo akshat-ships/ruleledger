@@ -4,12 +4,13 @@ import { ArrowRight, BookUser, CalendarClock, CircleCheck, CircleX, Clock, FileT
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { RetireRule } from "@/components/ask/RetireRule";
+import { ASK_EVENT } from "@/components/shell/AppShell";
 import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
 import { Button, Card, ErrorNote, Pill, SectionLabel } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
 import { cx, fmtDate, locatorLabel, roleName } from "@/lib/format";
-import type { AnswerCard, AnswerPoll, Citation, NotCoveredCard } from "@/lib/types";
+import type { AnswerCard, AnswerPoll, Citation, NotCoveredCard, OlderSource } from "@/lib/types";
 
 const POLL_MS = 1000;
 const POLL_LIMIT = 90;
@@ -20,14 +21,14 @@ type Result = { jobId: string; card: AnswerCard } | { jobId: string; notCovered:
 function CitedText({ text, active, onSelect }: { text: string; active: number; onSelect: (n: number) => void }) {
   const parts = text.split(/(\[\d+\])/g);
   return (
-    <p className="font-serif text-[19px] leading-[28px] text-ink">
+    <p className="text-[19px] leading-[30px] text-ink">
       {parts.map((part, i) => {
         const m = /^\[(\d+)\]$/.exec(part);
         if (!m) return <Fragment key={i}>{part}</Fragment>;
         const n = Number(m[1]);
         return (
           <button key={i} type="button" onClick={() => onSelect(n)} onMouseEnter={() => onSelect(n)} aria-label={`Source ${n}`}
-            className={cx("relative -top-2 ml-0.5 rounded px-0.5 align-baseline font-sans text-[12px] font-semibold leading-none text-accent", n === active && "bg-accent-tint")}>
+            className={cx("relative -top-1 ml-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded px-1 align-baseline text-[11px] font-bold leading-none", n === active ? "bg-accent text-accent-on" : "bg-accent-tint text-accent")}>
             {n}
           </button>
         );
@@ -83,24 +84,41 @@ function Working({ calc, text, active, onSelect }: { calc: NonNullable<AnswerCar
   );
 }
 
-function Older({ card }: { card: AnswerCard }) {
+/** One replaced rule drawn as the logo's switch: the old track fades and stops, the current one carries on to the point. */
+function Switch({ old, current }: { old: OlderSource; current: Citation | undefined }) {
+  const until = old.valid_to ? `Until ${fmtDate(old.valid_to)}` : old.label;
+  const since = current?.valid_from ? `Since ${fmtDate(current.valid_from)}` : "In force now";
+  return (
+    <li className="relative min-h-[128px] pl-[76px]">
+      <svg viewBox="0 0 60 128" className="absolute left-0 top-0 h-[128px] w-[60px] text-accent" aria-hidden focusable="false">
+        <path d="M16 6V58" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="5" strokeLinecap="round" />
+        <path d="M16 6V24C16 50 44 52 44 78V104" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="44" cy="106" r="7" className="fill-signal" />
+      </svg>
+      <div className="pt-3">
+        <p className="text-[12px] text-muted">{until}{old.citation || old.title ? `, ${old.citation ?? old.title}` : ""}</p>
+        <p className="text-[15px] text-muted line-through decoration-correction">{old.statement}</p>
+      </div>
+      <div className="pt-6">
+        <p className="text-[12px] text-muted">{since}{current ? `, ${sourceName(current)}` : ""}</p>
+        <p className="text-[15px] font-semibold text-ink">{current?.statement ?? "The rule above"}{current && <span className="ml-1 text-[12px] font-bold text-accent">{current.n}</span>}</p>
+      </div>
+    </li>
+  );
+}
+
+/** Older sources, never presented as current: each one shows what replaced it and when. */
+function RuleHistory({ card }: { card: AnswerCard }) {
   if (!card.older_sources.length) return null;
   return (
-    <Card className="overflow-hidden">
-      <div className="grid grid-cols-2 border-b border-hairline px-4 py-2 eyebrow"><span>Current rule</span><span>Older sources say</span></div>
-      {card.older_sources.map((old) => {
-        const current = card.citations.find((c) => c.version_id === old.superseded_by);
-        return (
-          <div key={old.version_id} className="grid grid-cols-1 gap-3 border-b border-hairline px-4 py-3 text-sm last:border-0 sm:grid-cols-2">
-            <span className="font-serif text-[16px] text-ink">{current?.statement} <span className="font-sans text-[12px] font-semibold text-accent">{current?.n}</span></span>
-            <span>
-              <span className="font-serif text-[16px] text-muted line-through decoration-correction">{old.statement}</span>
-              <span className="mt-1 block text-[12px] text-muted">{old.citation ?? old.title} · {old.label}</span>
-            </span>
-          </div>
-        );
-      })}
-    </Card>
+    <section aria-label="How this rule changed" className="border-t border-hairline pt-4">
+      <h2 className="mb-2 text-[14px] font-semibold text-ink">How this rule changed</h2>
+      <ul className="space-y-2">
+        {card.older_sources.map((old) => (
+          <Switch key={old.version_id} old={old} current={card.citations.find((c) => c.version_id === old.superseded_by)} />
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -304,6 +322,17 @@ export function AskView() {
     }
   }, [asOf, busy]);
 
+  // A question sent from the app bar: on arrival (?q=) or while this page is open (event).
+  const askRef = useRef(ask);
+  useEffect(() => { askRef.current = ask; }, [ask]);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) { window.history.replaceState(null, "", "/"); askRef.current(q.slice(0, 1000)); }
+    const onAsk = (e: Event) => { const text = (e as CustomEvent<string>).detail; if (typeof text === "string") askRef.current(text.slice(0, 1000)); };
+    window.addEventListener(ASK_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_EVENT, onAsk);
+  }, []);
+
   const card = result && "card" in result ? result.card : null;
   const notCovered = result && "notCovered" in result ? result.notCovered : null;
 
@@ -315,7 +344,7 @@ export function AskView() {
             <p className="eyebrow">You asked</p>
             {asOf && <span className="rounded border border-hairline px-2 py-0.5 text-[12px] text-muted">As of {fmtDate(asOf)}</span>}
           </div>
-          <h1 className="mt-2 font-serif text-[28px] font-semibold leading-tight md:text-[32px]">{asked}</h1>
+          <h1 className="mt-1.5 text-[22px] font-bold leading-snug tracking-[-0.01em] md:text-[26px]">{asked}</h1>
         </div>
       )}
 
@@ -333,21 +362,23 @@ export function AskView() {
             {card.citations.map((c) => <SourceChip key={c.version_id} c={c} onSelect={setActive} />)}
           </div>
           {card.as_of && asOf && <Pill icon={CalendarClock}>Rules in force on {fmtDate(card.as_of)}</Pill>}
-          <div className="rounded-lg border border-hairline bg-surface py-4 pl-6 pr-5 shadow-[inset_3px_0_0_0_rgb(var(--c-accent))]">
-            <div className="ruled">
-              {card.calculation
-                ? <Working calc={card.calculation} text={card.rule_text} active={active} onSelect={setActive} />
-                : <CitedText text={card.rule_text} active={active} onSelect={setActive} />}
+          <Card className="space-y-4 px-6 py-5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Pill tone="current">Current rule</Pill>
+              {card.citations[0]?.valid_from && <span className="text-[13px] text-muted">In force since {fmtDate(card.citations[0].valid_from)}</span>}
             </div>
-          </div>
-          <Older card={card} />
+            {card.calculation
+              ? <Working calc={card.calculation} text={card.rule_text} active={active} onSelect={setActive} />
+              : <CitedText text={card.rule_text} active={active} onSelect={setActive} />}
+            <RuleHistory card={card} />
+          </Card>
           {result && <Feedback jobId={result.jobId} />}
         </article>
       )}
 
       {notCovered && result && (
         <article className="space-y-4" aria-label="Not covered">
-          <p className="font-serif text-[20px] text-ink">No approved rule covers this yet.</p>
+          <p className="text-[20px] font-semibold text-ink">No approved rule covers this yet.</p>
           <Card className="space-y-3 p-4">
             <p className="flex items-center gap-2 text-sm font-semibold"><BookUser className="h-4 w-4 text-muted" aria-hidden />
               {notCovered.route?.role ? `Ask ${notCovered.route.role}` : "Ask an expert"}</p>
@@ -360,13 +391,13 @@ export function AskView() {
 
       {!asked && !busy && (
         <div className="pt-4 md:pt-10">
-          <h1 className="font-serif text-[32px] font-semibold leading-tight text-ink md:text-[38px]">What do you need to check?</h1>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.015em] text-ink md:text-[32px]">What do you need to check?</h1>
           <p className="mt-3 max-w-[60ch] text-[15px] leading-relaxed text-muted">
             Answers come only from rules your process owners have approved, with the passage each one comes from. Pick a date to see the rules that applied then.
           </p>
         </div>
       )}
-      <form className="rounded-lg border border-hairline bg-surface p-3 focus-within:border-accent" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
+      <form className="rounded-lg bg-surface p-3 shadow-card focus-within:outline focus-within:outline-2 focus-within:outline-accent dark:border dark:border-hairline" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
         <label htmlFor="question" className="sr-only">Your question</label>
         <textarea id="question" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} rows={2}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(question); } }}
