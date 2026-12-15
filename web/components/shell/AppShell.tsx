@@ -1,20 +1,21 @@
 "use client";
 
-import { Bell, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, ShieldCheck, Timer, X, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, BookOpen, ClipboardCheck, FileStack, LogOut, Menu, Search, Settings2, ShieldCheck, Timer, X, type LucideIcon } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { cx } from "@/lib/format";
 
-import { LogoMark, Wordmark } from "./Logo";
+import { Wordmark } from "./Logo";
 import { isPublicPath, useMe } from "./Me";
 import { ThemeChoice } from "./Theme";
 
 interface NavItem {
   href: string;
   label: string;
+  short?: string;  // the rail's visible label when the full one does not fit; the full label stays the link's name
   icon: LucideIcon;
   roles?: ("employee" | "reviewer" | "owner")[];
   admin?: boolean;  // organization administrators only, whatever their workspace role
@@ -22,33 +23,73 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: "/", label: "Ask", icon: Search },
-  { href: "/changes", label: "Changes", icon: Bell },
+  { href: "/changes", label: "Changes", icon: ArrowRightLeft },
   { href: "/review", label: "Review", icon: ClipboardCheck, roles: ["reviewer", "owner"] },
   { href: "/sources", label: "Sources", icon: FileStack, roles: ["owner"] },
   { href: "/capture", label: "Capture", icon: BookOpen },
   { href: "/insights", label: "Insights", icon: Timer, roles: ["owner"] },
   { href: "/setup", label: "Setup", icon: Settings2, roles: ["owner"] },
-  { href: "/admin", label: "Administration", icon: ShieldCheck, admin: true },
+  { href: "/admin", label: "Administration", short: "Admin", icon: ShieldCheck, admin: true },
 ];
 
 const ROLE_LABEL = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
+
+/** The event the app bar's search sends to the Ask page when it is already open. */
+export const ASK_EVENT = "rl:ask";
 
 function active(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-export function Brand() {
-  return <LogoMark className="h-8 w-8" />;
+function initials(name: string) {
+  const parts = name.replace(/[^A-Za-z0-9 ]+/g, " ").trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "")).toUpperCase();
 }
 
-function NavLink({ href, label, icon: Icon, current, onClick }: NavItem & { current: boolean; onClick?: () => void }) {
+/** Teams-style rail item: icon over a short label, a navy bar marks the current page. */
+function RailLink({ href, label, short, icon: Icon, current }: NavItem & { current: boolean }) {
+  return (
+    <Link href={href} aria-current={current ? "page" : undefined} aria-label={short ? label : undefined}
+      className={cx("relative flex w-full flex-col items-center gap-1 rounded-md px-1 py-2.5 text-[11px] leading-none",
+        current ? "font-semibold text-accent" : "text-muted hover:bg-fill hover:text-ink")}>
+      {current && <span aria-hidden className="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r bg-accent" />}
+      <Icon className="h-5 w-5" strokeWidth={current ? 2 : 1.6} aria-hidden />
+      {short ?? label}
+    </Link>
+  );
+}
+
+function MenuLink({ href, label, icon: Icon, current, onClick }: NavItem & { current: boolean; onClick?: () => void }) {
   return (
     <Link href={href} onClick={onClick} aria-current={current ? "page" : undefined}
-      className={cx("flex items-center gap-3 rounded-md px-3 py-2 text-[14px] font-medium",
+      className={cx("flex items-center gap-3 rounded-md px-3 py-2.5 text-[14px] font-medium",
         current ? "bg-accent-tint text-accent" : "text-muted hover:bg-fill hover:text-ink")}>
       <Icon className="h-[18px] w-[18px]" aria-hidden />
       {label}
     </Link>
+  );
+}
+
+/** Ask from anywhere: the app bar's search box sends the question to the Ask page. */
+function AskBox({ pathname }: { pathname: string }) {
+  const router = useRouter();
+  const [text, setText] = useState("");
+  return (
+    <form role="search" className="hidden w-full max-w-[520px] md:block" onSubmit={(e) => {
+      e.preventDefault();
+      const q = text.trim();
+      if (!q) return;
+      setText("");
+      if (pathname === "/") window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: q }));
+      else router.push(`/?q=${encodeURIComponent(q)}`);
+    }}>
+      <label className="flex h-8 items-center gap-2 rounded-md bg-surface px-3 text-muted focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-on">
+        <Search className="h-4 w-4 shrink-0" aria-hidden />
+        <span className="sr-only">Ask a question about your rules</span>
+        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder="Ask a question about your rules"
+          className="w-full bg-transparent text-[13px] text-ink placeholder:text-muted focus:outline-none" />
+      </label>
+    </form>
   );
 }
 
@@ -82,33 +123,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (isPublicPath(pathname)) return <>{children}</>;
   const items = NAV.filter((item) => (item.admin ? admin : !item.roles || (me && item.roles.includes(me.role))));
   const role = me ? ROLE_LABEL[me.role] : "";
+  const name = me?.principal_id ?? "";
 
   return (
-    <div className="flex min-h-screen w-full flex-col md:flex-row">
-      <a href="#content" className="sr-only z-50 rounded-md bg-surface px-3 py-2 text-sm font-medium text-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:shadow-lg">
+    <div className="flex min-h-screen w-full flex-col">
+      <a href="#content" className="sr-only z-50 rounded-md bg-surface px-3 py-2 text-sm font-medium text-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:shadow-float">
         Skip to content
       </a>
-      <nav aria-label="Main" className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-hairline bg-surface px-3 py-5 md:flex">
-        <Link href="/" aria-label="Ruleledger home" className="mb-7 px-2">
-          <Wordmark />
-        </Link>
-        <div className="flex flex-col gap-0.5">
-          {items.map((item) => <NavLink key={item.href} {...item} current={active(pathname, item.href)} />)}
-        </div>
-        <div ref={accountBox} className="relative mt-auto border-t border-hairline pt-3">
-          <button ref={accountButton} type="button" aria-controls="account-panel" aria-label={me ? `Account: ${me.principal_id}, ${role}` : "Account"} aria-expanded={account} onClick={() => setAccount(!account)}
-            className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-fill">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fill text-[12px] font-semibold text-ink">
-              {me?.principal_id.slice(0, 2).toUpperCase() ?? ""}
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[14px] font-medium text-ink">{me?.principal_id ?? "Signing in"}</span>
-              <span className="block truncate text-[12px] text-muted">{role}</span>
-            </span>
+
+      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 bg-brand px-3 text-brand-on md:gap-5 md:px-4">
+        <button type="button" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen(!open)}
+          className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-brand-raised focus-visible:outline-brand-on md:hidden">
+          {open ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
+        </button>
+        <Link href="/" aria-label="Ruleledger home" className="rounded-md focus-visible:outline-brand-on"><Wordmark onBrand /></Link>
+        <div className="flex min-w-0 flex-1 justify-center"><AskBox pathname={pathname} /></div>
+        <div ref={accountBox} className="relative">
+          <button ref={accountButton} type="button" aria-controls="account-panel" aria-label={me ? `Account: ${name}, ${role}` : "Account"} aria-expanded={account} onClick={() => setAccount(!account)}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-surface text-[12px] font-bold text-accent ring-2 ring-signal focus-visible:outline-brand-on">
+            {initials(name) || "·"}
           </button>
           {account && (
-            <div id="account-panel" role="group" aria-label="Account" className="absolute bottom-14 left-0 z-30 w-full rounded-lg border border-hairline bg-surface p-2 shadow-lg shadow-ink/10">
-              <p className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-muted">Appearance</p>
+            <div id="account-panel" role="group" aria-label="Account" className="absolute right-0 top-11 z-40 w-72 rounded-lg bg-surface p-2 text-ink shadow-float">
+              <div className="border-b border-hairline px-2 pb-2.5 pt-1">
+                <p className="truncate text-[14px] font-semibold">{name || "Signing in"}</p>
+                <p className="text-[12px] text-muted">{role}</p>
+              </div>
+              <p className="px-2 pb-1.5 pt-2.5 text-[12px] font-medium text-muted">Appearance</p>
               <div className="px-2 pb-2"><ThemeChoice /></div>
               <button type="button" onClick={() => signOut({ callbackUrl: "/" })}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-ink hover:bg-fill">
@@ -117,20 +158,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </div>
-      </nav>
-
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-hairline bg-surface px-4 md:hidden">
-        <Link href="/" aria-label="Ruleledger home"><Wordmark /></Link>
-        <button type="button" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen(!open)}
-          className="flex h-10 w-10 items-center justify-center rounded-md text-ink hover:bg-fill">
-          {open ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
-        </button>
       </header>
+
       {open && (
         <div id="mobile-menu" className="space-y-0.5 border-b border-hairline bg-surface px-3 pb-3 pt-2 md:hidden">
-          {items.map((item) => <NavLink key={item.href} {...item} current={active(pathname, item.href)} onClick={() => setOpen(false)} />)}
+          {items.map((item) => <MenuLink key={item.href} {...item} current={active(pathname, item.href)} onClick={() => setOpen(false)} />)}
           <div className="mt-2 border-t border-hairline px-3 pt-3">
-            {me && <p className="text-[13px] text-muted">{me.principal_id}, {role}</p>}
+            {me && <p className="text-[13px] text-muted">{name}, {role}</p>}
             <div className="mt-2 max-w-[12rem]"><ThemeChoice /></div>
           </div>
           <button type="button" onClick={() => signOut({ callbackUrl: "/" })}
@@ -139,7 +173,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       )}
-      <div id="content" tabIndex={-1} className="flex min-w-0 flex-1 outline-none">{children}</div>
+
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label="Main" className="sticky top-12 hidden h-[calc(100vh-3rem)] w-[76px] shrink-0 flex-col items-center gap-0.5 border-r border-hairline bg-surface px-1.5 py-2 md:flex">
+          {items.filter((item) => !item.admin).map((item) => <RailLink key={item.href} {...item} current={active(pathname, item.href)} />)}
+          <div className="mt-auto w-full">
+            {items.filter((item) => item.admin).map((item) => <RailLink key={item.href} {...item} current={active(pathname, item.href)} />)}
+          </div>
+        </nav>
+        <div id="content" tabIndex={-1} className="flex min-w-0 flex-1 outline-none">{children}</div>
+      </div>
     </div>
   );
 }

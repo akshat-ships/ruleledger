@@ -1,19 +1,25 @@
-/** The Ruleledger mark: a ruled ledger page with its margin line. Colours come from the theme. */
-export function LogoMark({ className = "h-7 w-7" }: { className?: string }) {
+import { cx } from "@/lib/format";
+
+/**
+ * The Ruleledger mark, "the switch": a rule's track changes course. The faded track is the rule that was replaced and
+ * stops; the point is the rule in force today. Colours come from the theme (currentColor + signal).
+ */
+export function LogoMark({ className = "h-7 w-7", compact = false }: { className?: string; compact?: boolean }) {
   return (
-    <svg viewBox="0 0 28 28" className={className} aria-hidden focusable="false">
-      <rect x="1" y="1" width="26" height="26" rx="5" className="fill-accent" />
-      <path d="M9 4v20" className="stroke-accent-on" strokeWidth="1.6" opacity="0.55" />
-      <path d="M12 9.5h10M12 14h10M12 18.5h6" className="stroke-accent-on" strokeWidth="1.8" strokeLinecap="round" />
+    <svg viewBox="0 0 100 100" className={className} aria-hidden focusable="false">
+      {!compact && <path d="M10 32H68" fill="none" stroke="currentColor" strokeOpacity="0.28" strokeWidth="11" strokeLinecap="round" />}
+      <path d="M10 32H32C52 32 50 68 70 68H84" fill="none" stroke="currentColor" strokeWidth={compact ? 15 : 11} strokeLinecap="round" />
+      <circle cx="85" cy="68" r={compact ? 12 : 9} className="fill-signal" />
     </svg>
   );
 }
 
-export function Wordmark() {
+/** Mark and name. `onBrand` for the navy app bar. */
+export function Wordmark({ onBrand = false, className }: { onBrand?: boolean; className?: string }) {
   return (
-    <span className="flex items-center gap-2.5">
-      <LogoMark />
-      <span className="font-serif text-[19px] font-semibold tracking-[-0.01em] text-ink">Ruleledger</span>
+    <span className={cx("flex items-center gap-2", onBrand ? "text-brand-on" : "text-accent", className)}>
+      <LogoMark className="h-7 w-7" />
+      <span className={cx("text-[17px] font-bold tracking-[-0.02em]", onBrand ? "text-brand-on" : "text-ink")}>Ruleledger</span>
     </span>
   );
 }
