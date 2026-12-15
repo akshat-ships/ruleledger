@@ -213,11 +213,12 @@ def status(cur, organization_id):
         FROM directory_sync_runs WHERE organization_id=%s ORDER BY started_at DESC LIMIT 5''', (organization_id,)).fetchall()
     keys = ('run_id', 'trigger', 'actor', 'started_at', 'finished_at', 'status', 'users_seen', 'users_added', 'users_updated', 'users_retired',
             'groups_synced', 'error')
-    live = "u.organization_id=%s AND u.source='directory' AND u.deleted_at IS NULL"
-    people, active, no_department, no_manager, no_email = cur.execute(f'''SELECT count(*),count(*) FILTER (WHERE u.active),
+    people, active, no_department, no_manager, no_email = cur.execute('''SELECT count(*),count(*) FILTER (WHERE u.active),
         count(*) FILTER (WHERE u.active AND u.department IS NULL),count(*) FILTER (WHERE u.active AND u.manager_user_id IS NULL),
-        count(*) FILTER (WHERE u.active AND u.email IS NULL) FROM scim_users u WHERE {live}''', (organization_id,)).fetchone()
-    departments = cur.execute(f'''SELECT u.department,count(*) FROM scim_users u WHERE {live} AND u.active AND u.department IS NOT NULL
+        count(*) FILTER (WHERE u.active AND u.email IS NULL)
+        FROM scim_users u WHERE u.organization_id=%s AND u.source='directory' AND u.deleted_at IS NULL''', (organization_id,)).fetchone()
+    departments = cur.execute('''SELECT u.department,count(*) FROM scim_users u
+        WHERE u.organization_id=%s AND u.source='directory' AND u.deleted_at IS NULL AND u.active AND u.department IS NOT NULL
         GROUP BY u.department ORDER BY lower(u.department) LIMIT 500''', (organization_id,)).fetchall()
     groups = cur.execute('''SELECT d.entra_group_id,d.display_name,
             (SELECT count(*) FROM scim_groups g JOIN scim_group_members m ON (m.organization_id,m.group_id)=(g.organization_id,g.id)
@@ -232,23 +233,28 @@ def status(cur, organization_id):
             'groups': [{'entra_group_id': g, 'name': n, 'members': c, 'synced_as': s} for g, n, c, s in groups]}
 
 
+# Fixed statements for every filter: a filter that is not given is NULL and matches everyone.
+_PEOPLE_COUNT = '''SELECT count(*) FROM scim_users u WHERE u.organization_id=%(org)s AND u.deleted_at IS NULL
+    AND (%(like)s::text IS NULL OR u.display_name ILIKE %(like)s OR u.email ILIKE %(like)s OR u.user_name ILIKE %(like)s OR u.job_title ILIKE %(like)s)
+    AND (NOT %(no_department)s OR u.department IS NULL)
+    AND (%(department)s::text IS NULL OR lower(u.department)=lower(%(department)s))'''
+_PEOPLE_PAGE = '''SELECT u.principal_id,coalesce(u.display_name,u.user_name),u.email,u.department,u.job_title,u.active,u.source,
+        coalesce(m.display_name,m.user_name)
+    FROM scim_users u LEFT JOIN scim_users m ON (m.organization_id,m.id)=(u.organization_id,u.manager_user_id)
+    WHERE u.organization_id=%(org)s AND u.deleted_at IS NULL
+    AND (%(like)s::text IS NULL OR u.display_name ILIKE %(like)s OR u.email ILIKE %(like)s OR u.user_name ILIKE %(like)s OR u.job_title ILIKE %(like)s)
+    AND (NOT %(no_department)s OR u.department IS NULL)
+    AND (%(department)s::text IS NULL OR lower(u.department)=lower(%(department)s))
+    ORDER BY lower(coalesce(u.display_name,u.user_name)),u.id OFFSET %(offset)s LIMIT %(limit)s'''
+
+
 def list_people(cur, organization_id, *, text=None, department=None, limit=50, offset=0):
-    """Directory people for administrators, filtered by name, email or department; one page at a time."""
-    where, params = ["u.organization_id=%s", 'u.deleted_at IS NULL'], [organization_id]
-    if text:
-        where.append('(u.display_name ILIKE %s OR u.email ILIKE %s OR u.user_name ILIKE %s OR u.job_title ILIKE %s)')
-        like = '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
-        params += [like] * 4
-    if department == '':
-        where.append('u.department IS NULL')
-    elif department:
-        where.append('lower(u.department)=lower(%s)')
-        params.append(department)
-    clause = ' AND '.join(where)
-    total = cur.execute(f'SELECT count(*) FROM scim_users u WHERE {clause}', params).fetchone()[0]
-    rows = cur.execute(f'''SELECT u.principal_id,coalesce(u.display_name,u.user_name),u.email,u.department,u.job_title,u.active,u.source,
-            coalesce(m.display_name,m.user_name)
-        FROM scim_users u LEFT JOIN scim_users m ON (m.organization_id,m.id)=(u.organization_id,u.manager_user_id)
-        WHERE {clause} ORDER BY lower(coalesce(u.display_name,u.user_name)),u.id OFFSET %s LIMIT %s''', (*params, offset, limit)).fetchall()
+    """Directory people for administrators, filtered by name, email or department; one page at a time.
+    `department=''` means people without a department."""
+    like = None if not text else '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+    params = {'org': organization_id, 'like': like, 'no_department': department == '', 'department': department or None,
+              'offset': offset, 'limit': limit}
+    total = cur.execute(_PEOPLE_COUNT, params).fetchone()[0]
+    rows = cur.execute(_PEOPLE_PAGE, params).fetchall()
     keys = ('principal_id', 'name', 'email', 'department', 'job_title', 'active', 'source', 'manager')
     return {'total': total, 'people': [dict(zip(keys, r)) for r in rows]}
