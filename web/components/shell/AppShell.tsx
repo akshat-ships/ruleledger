@@ -95,7 +95,7 @@ function AskBox({ pathname }: { pathname: string }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { me, admin } = useMe();
+  const { me, admin, name: signedInName } = useMe();
   const [open, setOpen] = useState(false);
   const [account, setAccount] = useState(false);
   const accountBox = useRef<HTMLDivElement>(null);
@@ -123,7 +123,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (isPublicPath(pathname)) return <>{children}</>;
   const items = NAV.filter((item) => (item.admin ? admin : !item.roles || (me && item.roles.includes(me.role))));
   const role = me ? ROLE_LABEL[me.role] : "";
-  const name = me?.principal_id ?? "";
+  const name = signedInName ?? me?.principal_id ?? "";
 
   return (
     <div className="flex min-h-screen w-full flex-col">

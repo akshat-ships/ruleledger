@@ -433,3 +433,16 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Live-window test pack: `evaluation/live-pack/` — 10 Halden files (Word, PDF, Excel, email, transcript) whose rules and dates match the suite, plus traps (instruction inside a document, meeting remark, draft, lower-authority FAQ, sensitive numbers), and a 27-case answer key. Tested: every file passes the upload check and the product's parsers find every suite rule.
 - Found while writing the deployment guide: web and API had no route to Microsoft for sign-in (now one NAT per running window, usable only by web, API and screening; workers stay sealed); foundation left the database running and AWS restarts stopped databases after 7 days (foundation, close and the hourly check now stop it); the model budget could not be changed after the first window (now follows the migration secret).
 - Not done: answers marked "not right" are still not exported (labelled by hand); no live run yet; Terraform changes validated only in CI.
+
+## 2026-12-15 — Switch identity (branch `design/switch-identity`)
+
+- New look across the web app (web/DESIGN.md): navy app bar with an "Ask a question about your rules" box that asks from any page, Teams-style icon rail, Figtree (self-hosted), cards with soft shadows, rounded status tags, the switch logo, and the switch line for "How this rule changed" on Ask. The account menu shows the name Microsoft gave at sign-in.
+- Tested: all Playwright tests on desktop and phone; axe finds nothing in light or dark; token check.
+
+## 2026-12-15 — M37 people from Microsoft Entra (branch `m37/directory`)
+
+- Directory sync (ADR-113): the API reads the tenant's people (department, job title, manager, enabled) and chosen groups with an application token and writes them as SCIM would, through the SCIM role; one transaction per sync, every run recorded, refusals carry the missing permission's name; stops instead of retiring most people at once; SCIM-managed people left alone; the first owner keeps their principal. Hourly in staging; "Sync now" for administrators.
+- Administration → Directory: sync status, health (no department, manager or email), departments, paged people search with department filter, and groups brought in from Microsoft for roles. Erasure clears department, job title and manager.
+- Staging: `features.directory` adds the SCIM role and asks for the directory app's secret; the SCIM endpoint stays off.
+- Tested: Graph parsing and refusals offline; sync, roles from groups, leavers, re-joiners, the mass-removal stop and SCIM coexistence against PostgreSQL; the API routes; the secrets helper against the runtime's parser; Playwright for the Directory tab. Full Python suite passes (two date tests need a UTC database clock, as in CI).
+- Not done: never run against a real tenant (needs the test users and the two permissions); pickers and lists elsewhere still show principal IDs (M38 brings names, departments and managers into them); no delta queries.

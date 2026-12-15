@@ -565,3 +565,40 @@ export interface AnswerTrust {
   experts: { replied: number; median_hours: number | null; p90_hours: number | null; waiting: number; oldest_waiting_hours: number | null };
   weeks: AnswerTrustWeek[];
 }
+
+/** People from Microsoft Entra (directory sync, M37). */
+export interface DirectoryRun {
+  run_id: string;
+  trigger: "schedule" | "admin";
+  actor: string;
+  started_at: string;
+  finished_at: string | null;
+  status: "running" | "succeeded" | "failed";
+  users_seen: number;
+  users_added: number;
+  users_updated: number;
+  users_retired: number;
+  groups_synced: number;
+  error: string | null;
+}
+
+export interface DirectoryStatus {
+  configured: boolean;
+  runs: DirectoryRun[];
+  people: number;
+  active: number;
+  health: { no_department: number; no_manager: number; no_email: number };
+  departments: { name: string; people: number }[];
+  groups: { entra_group_id: string; name: string; members: number; synced_as: string | null }[];
+}
+
+export interface DirectoryPerson {
+  principal_id: string;
+  name: string;
+  email: string | null;
+  department: string | null;
+  job_title: string | null;
+  active: boolean;
+  source: "scim" | "directory";
+  manager: string | null;
+}

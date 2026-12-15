@@ -93,8 +93,20 @@ const fresh = () => ({
   approvals: [{ candidate_id: "cand-2", step: "Team lead", acting_for: null, due_at: "2026-12-04T18:30:00+00:00", overdue: true }],
   entities: [{ id: "e1", canonical_name: "Northwind Infrastructure", aliases: ["NW Infra", "Northwind Infrastructure"] },
     { id: "e2", canonical_name: "Northwind Infra Ltd", aliases: ["Northwind Infra Ltd"] }],
+  directory: { synced: false, runs: [], groups: [] },
 });
 let state = fresh();
+
+// People from Microsoft (directory sync): what a synced tenant looks like.
+const DIRECTORY = [
+  { principal_id: "anita", name: "Anita Rao", email: "anita@contoso.example", department: "Finance", job_title: "AP analyst", active: true, source: "directory", manager: "Rahul Mehta" },
+  { principal_id: "rahul", name: "Rahul Mehta", email: "rahul@contoso.example", department: "Finance", job_title: "Finance controller", active: true, source: "directory", manager: null },
+  { principal_id: "neha", name: "Neha Kapoor", email: "neha@contoso.example", department: null, job_title: null, active: true, source: "directory", manager: "Rahul Mehta" },
+];
+const directoryStatus = () => state.directory.synced
+  ? { configured: true, runs: state.directory.runs, people: 3, active: 3, health: { no_department: 1, no_manager: 1, no_email: 0 },
+      departments: [{ name: "Finance", people: 2 }], groups: state.directory.groups }
+  : { configured: true, runs: [], people: 0, active: 0, health: { no_department: 0, no_manager: 0, no_email: 0 }, departments: [], groups: state.directory.groups };
 
 const chain = (lead) => ({ chain_id: "ch-1", status: "in_progress", started_at: "2026-12-03T09:00:00+00:00", people: { "client-1": "Anita Rao (Northwind)" }, steps: [
   { position: 1, name: "Team lead", status: lead ? "approved" : "active", required: 1, approvals: lead ? 1 : 0, members: ["priya"], external: false, delegates: {},
@@ -222,6 +234,24 @@ createServer(async (req, res) => {
           : { ...x, accounts: [...x.accounts, { kind: b.kind, scope: b.slack_team, subject: b.account, active: true }] });
       }
       return send(res, 200, { kind: b.kind, active: b.active !== false });
+    }
+    if (p === "/v1/admin/directory") return send(res, 200, directoryStatus());
+    if (p === "/v1/admin/directory/sync") {
+      state.directory.synced = true;
+      state.directory.runs.unshift({ run_id: "run-1", trigger: "admin", actor: "owner", started_at: "2026-12-15T05:00:00+00:00",
+        finished_at: "2026-12-15T05:00:04+00:00", status: "succeeded", users_seen: 3, users_added: 3, users_updated: 0, users_retired: 0, groups_synced: 0, error: null });
+      return send(res, 200, { run_id: "run-1", seen: 3, added: 3, updated: 0, retired: 0, groups: 0 });
+    }
+    if (p === "/v1/admin/directory/people") {
+      const q = (url.searchParams.get("q") || "").toLowerCase(), d = url.searchParams.get("department");
+      const people = DIRECTORY.filter((x) => (!q || x.name.toLowerCase().includes(q)) && (d === null || (d === "" ? x.department === null : x.department === d)));
+      return send(res, 200, { total: people.length, people });
+    }
+    if (p === "/v1/admin/directory/groups/search") return send(res, 200, { groups: [{ id: "99999999-8888-7777-6666-555555555555", name: "AP reviewers", description: "Accounts payable reviewers" }] });
+    if (p === "/v1/admin/directory/groups") {
+      const b = JSON.parse(body);
+      state.directory.groups = b.active ? [{ entra_group_id: b.entra_group_id, name: b.name, members: 0, synced_as: null }] : [];
+      return send(res, 200, { entra_group_id: b.entra_group_id, name: b.name, active: b.active });
     }
     if (p === "/v1/admin/groups") return send(res, 200, state.groups);
     if (p === "/v1/admin/groups/role") {

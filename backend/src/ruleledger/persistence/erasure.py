@@ -209,7 +209,7 @@ def erase_person(connection, *, organization_id, principal_id, requested_by, app
         counts['contacts'] = _count(cur)
         cur.execute('UPDATE change_subscriptions SET active=false WHERE organization_id=%s AND principal_id=%s', (organization_id, principal_id))
         users = [r[0] for r in cur.execute('''UPDATE scim_users SET user_name='erased-'||id,external_id=NULL,display_name=NULL,given_name=NULL,family_name=NULL,
-            email=NULL,active=false,deleted_at=coalesce(deleted_at,clock_timestamp()),version=version+1,updated_at=clock_timestamp()
+            email=NULL,department=NULL,job_title=NULL,manager_user_id=NULL,active=false,deleted_at=coalesce(deleted_at,clock_timestamp()),version=version+1,updated_at=clock_timestamp()
             WHERE organization_id=%s AND principal_id=%s RETURNING id''', (organization_id, principal_id)).fetchall()]
         cur.execute('DELETE FROM scim_group_members WHERE organization_id=%s AND user_id=ANY(%s)', (organization_id, users))
         cur.execute("UPDATE identity_audit SET details=details-'user_name' WHERE organization_id=%s AND subject_id=ANY(%s)", (organization_id, users))

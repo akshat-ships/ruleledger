@@ -1,7 +1,10 @@
 {
   "account_id": "123456789012",
   "region": "us-east-1",
-  "availability_zones": ["us-east-1a", "us-east-1b"],
+  "availability_zones": [
+    "us-east-1a",
+    "us-east-1b"
+  ],
   "organization_id": "acme",
   "hostname": "staging.example.com",
   "billing_alert_email": "you@example.com",
@@ -22,7 +25,12 @@
     "monthly_budget_usd": 25,
     "calls_per_minute": 30
   },
-  "features": {"release": true, "administration": true, "screening": true},
+  "features": {
+    "release": true,
+    "administration": true,
+    "screening": true,
+    "directory": false
+  },
   "bedrock_policies": {
     "ingestion": "~/private/bedrock-ingestion.json",
     "answer": "~/private/bedrock-answer.json"

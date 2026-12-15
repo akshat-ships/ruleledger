@@ -1,4 +1,4 @@
-# Identity setup: Entra ID sign-in and SCIM provisioning
+# Identity setup: Entra ID sign-in, people from Microsoft, SCIM provisioning
 
 **Status:** built and tested against synthetic Entra tokens and Entra's SCIM request sequence. Not yet run
 against a real tenant.
@@ -32,7 +32,26 @@ Everyone has *Sign out* in the account menu. Disabling a person in Entra stops t
 once SCIM has synced it (Entra's provisioning cycle, typically up to 40 minutes); to cut access at once, also revoke
 their sessions in Entra.
 
-## 2. Provisioning (SCIM 2.0)
+## 2. People from Microsoft (directory sync, recommended)
+
+Ruleledger reads people, departments, job titles and managers from your tenant itself (ADR-113). Nothing is pushed to
+Ruleledger, so it works even when the app is reachable only from your own addresses. Entra stays the only place any of
+it is changed.
+
+1. Entra admin center → *App registrations* → **Ruleledger API** → *API permissions* → *Add a permission* → *Microsoft
+   Graph* → **Application permissions** → tick `User.Read.All` and `GroupMember.Read.All` → *Add permissions* →
+   **Grant admin consent**. Both rows must show a green tick.
+2. Same app → *Certificates & secrets* → *New client secret*. Copy the **Value** (not the Secret ID). It is shown once.
+3. In your staging config, set `"directory": true` under `features` (optionally `"directory_client_id"` under `entra`;
+   it defaults to the API app). Run the secrets helper again; it asks for this secret without showing it.
+4. Open a window. In Ruleledger: *Administration* → *Directory* → **Sync now**. After that it syncs every hour.
+5. Bring in the groups that decide roles (*Groups from Microsoft* → search → *Bring in*), sync, then give each group
+   its role under *Groups*. People in no mapped group can sign in only to workspaces whose memberships are set by hand.
+
+The Directory page shows how many people have no department, manager or email. Fill those in Entra (each user's
+*Properties* → *Job information*); the next sync picks them up.
+
+## 2b. Provisioning (SCIM 2.0, alternative)
 
 1. Generate a long random secret (for example `openssl rand -base64 48`). Give Ruleledger only its SHA-256:
    `RULELEDGER_SCIM_TOKEN_SHA256=$(printf %s "$SECRET" | sha256sum | cut -d' ' -f1)`, plus
