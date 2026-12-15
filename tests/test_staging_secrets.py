@@ -72,6 +72,26 @@ class StagingSecretsTests(unittest.TestCase):
                                                                        'RULELEDGER_RUNTIME_SECRET': json.dumps(lanes[lane])}):
                 self.assertEqual(aws_runtime.configuration(lane)['organization_id'], 'acme')
 
+    def test_people_from_microsoft_add_the_scim_role_and_the_directory_app(self):
+        import os
+        from unittest import mock
+        from ruleledger import aws_runtime
+        self.config['features'] = {**self.config['features'], 'directory': True}
+        with self.assertRaises(self.helper.ConfigRejected):
+            self.build()  # no directory secret
+        secret = uuid4().hex
+        lanes, tfvars = self.build(directory_client_secret=secret)
+        self.assertIn('scim', lanes['api']['passwords'])
+        self.assertIn('rl_scim', lanes['migration']['role_passwords'])
+        self.assertEqual((lanes['api']['directory_client_id'], lanes['api']['directory_sync_minutes']), ('aaaaaaaa-0000-0000-0000-000000000001', 60))
+        self.assertNotIn(secret, json.dumps(tfvars))
+        env = {'RULELEDGER_AWS_RUNTIME': '1', 'RULELEDGER_ORGANIZATION_ID': 'acme', 'AWS_REGION': 'us-east-1', 'RULELEDGER_LANE': 'api',
+               'RULELEDGER_DATABASE_HOST': 'ruleledger-staging.abc.us-east-1.rds.amazonaws.com', 'RULELEDGER_RUNTIME_SECRET': json.dumps(lanes['api'])}
+        with mock.patch.dict(os.environ, env), mock.patch.object(aws_runtime, '_ca_file', return_value='/dev/null'):
+            settings = aws_runtime.api_settings(aws_runtime.configuration('api'))
+        self.assertEqual((settings.directory_client_id, settings.directory_sync_minutes), ('aaaaaaaa-0000-0000-0000-000000000001', 60))
+        self.assertIsNone(settings.scim_token_sha256)  # the SCIM endpoint stays off; only the sync writes people
+
     def test_uploads_without_screening_are_refused(self):
         self.config['features'] = {'release': True, 'administration': False, 'screening': False}
         with self.assertRaises(self.helper.ConfigRejected):

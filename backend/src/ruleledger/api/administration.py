@@ -32,6 +32,7 @@ INSERT = {
     'governance_audit': ('organization_id', 'workspace_id', 'id', 'actor_id', 'action', 'subject_type', 'subject_id', 'details'),
     'group_role_mappings': ('organization_id', 'workspace_id', 'group_id', 'role', 'active', 'set_by'),
     'retention_policies': ('organization_id', 'answer_days', 'notification_days', 'rejected_upload_days', 'set_by'),
+    'directory_groups': ('organization_id', 'entra_group_id', 'display_name', 'active', 'set_by'),
 }
 UPDATE = {
     'principals': ('active',),
@@ -42,10 +43,11 @@ UPDATE = {
     'group_role_mappings': ('role', 'active', 'set_by', 'set_at'),
     'retention_policies': ('answer_days', 'notification_days', 'rejected_upload_days', 'set_by', 'set_at'),
     'scim_users': ('organization_id',),  # row lock only (sync reads FOR UPDATE); RLS keeps it in the organization
+    'directory_groups': ('display_name', 'active', 'set_by', 'set_at'),
 }
 READ = ('principals', 'identity_bindings', 'workspace_memberships', 'principal_contacts', 'principal_suspensions', 'identity_audit',
         'governance_audit', 'group_role_mappings', 'retention_policies', 'organization_admins', 'scim_users', 'scim_groups',
-        'scim_group_members', 'workspaces')
+        'scim_group_members', 'workspaces', 'directory_groups', 'directory_sync_runs')
 TABLES = tuple(sorted(set(READ) | set(SELECT_ONLY)))
 
 

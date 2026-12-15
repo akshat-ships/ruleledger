@@ -42,6 +42,12 @@ class Settings:
     scim_token_sha256: str | None = field(default=None,repr=False)
     scim_database_url: str | None = field(default=None,repr=False)
     administration_database_url: str | None = field(default=None,repr=False)  # last: Settings is also built positionally
+    # Directory sync (M37): an Entra app with User.Read.All and GroupMember.Read.All application permissions reads the
+    # tenant's people; writes go through the SCIM database role. Every `directory_sync_minutes` minutes (0: only when an
+    # administrator asks).
+    directory_client_id: str | None = None
+    directory_client_secret: str | None = field(default=None,repr=False)
+    directory_sync_minutes: int = 0
 
     def __post_init__(self):
         required=(self.organization_id, self.issuer, self.audience, self.database_url)+(() if self.entra_tenant_id else (self.public_key,))
@@ -57,8 +63,20 @@ class Settings:
                 raise ValueError('Issuer must be the tenant v2.0 issuer, '+expected)
             if not isinstance(self.entra_scope,str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,100}',self.entra_scope):
                 raise ValueError('Entra scope must be the delegated scope name, e.g. access_as_user')
-        if (self.scim_token_sha256 is None)!=(self.scim_database_url is None):
+        if self.scim_token_sha256 is not None and self.scim_database_url is None:
             raise ValueError('SCIM needs both its token hash and its database')
+        if self.scim_database_url is not None and self.scim_token_sha256 is None and self.directory_client_id is None:
+            raise ValueError('The SCIM database is used by SCIM provisioning or directory sync; configure one of them')
+        if self.directory_client_id is not None:
+            from uuid import UUID
+            try:
+                UUID(self.directory_client_id)
+            except (ValueError,TypeError,AttributeError):
+                raise ValueError('Directory app ID must be a GUID') from None
+            if not self.directory_client_secret or not self.entra_tenant_id or not self.scim_database_url or not self.administration_database_url:
+                raise ValueError('Directory sync needs its app secret, Entra sign-in, the SCIM database and the administration database')
+        if type(self.directory_sync_minutes) is not int or not (self.directory_sync_minutes==0 or 15<=self.directory_sync_minutes<=1440):
+            raise ValueError('Directory sync interval must be 0 (off) or 15 to 1440 minutes')
         if self.scim_token_sha256 is not None and not re.fullmatch(r'[0-9a-f]{64}',self.scim_token_sha256):
             raise ValueError('SCIM token hash must be 64 lowercase hex characters')
         issuer = urlparse(self.issuer)
@@ -114,7 +132,10 @@ class Settings:
                    teams_service_hosts=tuple(json.loads(os.environ.get('RULELEDGER_TEAMS_SERVICE_HOSTS','[]'))),
                    entra_tenant_id=entra, entra_scope=os.environ.get('RULELEDGER_ENTRA_SCOPE') or None,
                    scim_token_sha256=os.environ.get('RULELEDGER_SCIM_TOKEN_SHA256') or None,
-                   scim_database_url=os.environ.get('RULELEDGER_SCIM_DATABASE_URL') or None)
+                   scim_database_url=os.environ.get('RULELEDGER_SCIM_DATABASE_URL') or None,
+                   directory_client_id=os.environ.get('RULELEDGER_DIRECTORY_CLIENT_ID') or None,
+                   directory_client_secret=os.environ.get('RULELEDGER_DIRECTORY_CLIENT_SECRET') or None,
+                   directory_sync_minutes=int(os.environ.get('RULELEDGER_DIRECTORY_SYNC_MINUTES') or 0))
 
 
 def parse_admin_subjects(value):

@@ -3,6 +3,7 @@
 import { Activity, Archive, Link2, Search, ShieldCheck, ShieldOff, Unlink, UserCheck, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { Directory } from "@/components/admin/Directory";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, Stat, useToast } from "@/components/ui/Primitives";
@@ -10,9 +11,10 @@ import { ApiError, WORKSPACE, adminApi } from "@/lib/client";
 import { cx, fmtDateTime } from "@/lib/format";
 import type { AdminAccount, AdminGroups, AdminPerson, Operations, RetentionPolicy } from "@/lib/types";
 
-type Tab = "people" | "groups" | "retention" | "operations";
+type Tab = "directory" | "people" | "groups" | "retention" | "operations";
 
 const TITLE: Record<Tab, string> = {
+  directory: "People from Microsoft",
   people: "People and access",
   groups: "Roles from Microsoft groups",
   retention: "How long data is kept",
@@ -26,7 +28,7 @@ const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
 /** Organization administrators: people, suspensions, chat accounts, group roles, retention and service health. */
 export function AdminView() {
   const { admin } = useMe();
-  const [tab, setTab] = useState<Tab>("people");
+  const [tab, setTab] = useState<Tab>("directory");
   return (
     <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
       <div className="mx-auto max-w-[1040px]">
@@ -38,9 +40,10 @@ export function AdminView() {
           <>
             <PageHeader eyebrow="Administration" title={TITLE[tab]} />
             <Tabs value={tab} onChange={setTab} tabs={[
-              { value: "people", label: "People" }, { value: "groups", label: "Groups" },
+              { value: "directory", label: "Directory" }, { value: "people", label: "Access" }, { value: "groups", label: "Groups" },
               { value: "retention", label: "Retention" }, { value: "operations", label: "Service health" },
             ]} />
+            {tab === "directory" && <Directory />}
             {tab === "people" && <People />}
             {tab === "groups" && <Groups />}
             {tab === "retention" && <Retention />}

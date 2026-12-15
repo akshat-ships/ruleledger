@@ -5,6 +5,7 @@
 
 Run with your own AWS credentials (never GitHub's). It generates every database password and the web session
 secret, asks for the web app's Entra client secret without echoing it, fetches the region's RDS certificate bundle,
+and, when people are read from Microsoft (features.directory), the directory app's client secret the same way. It
 looks up the database host, validates the tenant and worker policies with the application's own rules, and writes
 one Secrets Manager secret per lane (`ruleledger-staging/<lane>`). It prints and writes no secret value: the output
 file holds secret ARNs, model IDs and settings, which go into the GitHub variable STAGING_TFVARS_JSON.
@@ -37,9 +38,12 @@ def _token():
 
 
 def role_passwords(features):
-    """Core roles always; release and administration with uploads/administration; screening with screening."""
+    """Core roles always; release and administration with uploads/administration; screening with screening; the SCIM role
+    (which writes people) when people are read from Microsoft."""
     wanted = {'rl_api_read', 'rl_api_answer', 'rl_governance', 'rl_ingestion', 'rl_answer'}
     wanted |= {OPTIONAL_ROLES[name] for name in ('release', 'administration', 'screening') if features.get(name)}
+    if features.get('directory'):
+        wanted.add('rl_scim')
     return {role: _token() for role in sorted(wanted)}
 
 
@@ -52,7 +56,7 @@ def worker_policy(path, config, lane):
     return policy
 
 
-def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, passwords=None, session_secret=None):
+def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, passwords=None, session_secret=None, directory_client_secret=None):
     """Every lane's secret payload, and the non-secret Terraform variables that point at them."""
     from ruleledger import role_provisioning, tenant_setup
     from ruleledger.api.entra_auth import entra_issuer
@@ -61,6 +65,8 @@ def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, pas
     features, entra = config['features'], config['entra']
     if features.get('release') and not features.get('screening'):
         raise ConfigRejected('Uploads (release) need screening: without it no upload leaves quarantine')
+    if features.get('directory') and not (features.get('administration') and directory_client_secret):
+        raise ConfigRejected('Reading people from Microsoft (directory) needs administration and the directory app\'s client secret')
     passwords = passwords or role_passwords(features)
     role_provisioning.validate(passwords)
     tenant = tenant_setup.validate({**config['tenant'], 'entra_tenant_id': entra['tenant_id'],
@@ -69,9 +75,13 @@ def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, pas
     origin = f"https://{config['hostname']}"
     api_passwords = {'read': passwords['rl_api_read'], 'answer': passwords['rl_api_answer'], 'governance': passwords['rl_governance']}
     api_passwords.update({name: passwords[role] for name, role in OPTIONAL_ROLES.items() if name != 'screening' and role in passwords})
+    if 'rl_scim' in passwords:
+        api_passwords['scim'] = passwords['rl_scim']
     lanes = {
         'api': {**base, 'passwords': api_passwords, 'issuer': entra_issuer(entra['tenant_id']), 'audience': entra['api_client_id'],
-                'entra_tenant_id': entra['tenant_id'], 'entra_scope': 'access_as_user', 'public_url': origin},
+                'entra_tenant_id': entra['tenant_id'], 'entra_scope': 'access_as_user', 'public_url': origin,
+                **({'directory_client_id': entra.get('directory_client_id', entra['api_client_id']), 'directory_client_secret': directory_client_secret,
+                    'directory_sync_minutes': 60} if features.get('directory') else {})},
         'ingestion': {**base, 'passwords': {'ingestion': passwords['rl_ingestion']}, 'bedrock_policy': policies['ingestion']},
         'answer': {**base, 'passwords': {'answer': passwords['rl_answer']}, 'bedrock_policy': policies['answer']},
         'migration': {**base, 'passwords': {}, 'role_passwords': passwords, 'tenant': tenant},
@@ -124,7 +134,11 @@ def main(argv=None):
         return 1
     policies = {lane: worker_policy(config['bedrock_policies'][lane], config, lane) for lane in ('ingestion', 'answer')}
     client_secret = getpass.getpass("Web app registration's client secret (not shown): ")
-    lanes, tfvars = build(config, database_host=host, rds_ca_pem=ca, web_client_secret=client_secret, policies=policies)
+    directory_secret = None
+    if config['features'].get('directory'):
+        directory_secret = getpass.getpass("Directory app's client secret, for reading people from Microsoft (not shown): ")
+    lanes, tfvars = build(config, database_host=host, rds_ca_pem=ca, web_client_secret=client_secret, policies=policies,
+                          directory_client_secret=directory_secret)
     client = session.client('secretsmanager')
     tfvars['runtime_secret_arns'] = {lane: _put(client, f'ruleledger-staging/{lane}', payload) for lane, payload in lanes.items()}
     args.out.expanduser().write_text(json.dumps(tfvars, indent=2) + '\n')

@@ -21,6 +21,7 @@ test("only administrators see Administration", async ({ page, request }) => {
 
 test("an administrator suspends with a reason, sees it, and lifts it", async ({ page }) => {
   await page.goto("/admin");
+  await page.getByRole("tab", { name: "Access" }).click();
   await page.getByRole("button", { name: "Person ravi" }).click();
   const access = page.getByRole("region", { name: "Access" });
   const suspend = access.getByRole("button", { name: "Suspend now" });
@@ -40,6 +41,7 @@ test("an administrator suspends with a reason, sees it, and lifts it", async ({ 
 
 test("an administrator links and unlinks chat accounts; a taken account needs an explicit move", async ({ page }) => {
   await page.goto("/admin");
+  await page.getByRole("tab", { name: "Access" }).click();
   await page.getByRole("button", { name: "Person meena" }).click();
   const chat = page.getByRole("region", { name: "Linked accounts" });
   await chat.getByLabel("Microsoft object ID").fill("0f0f0f0f-1111-2222-3333-444444444444");
@@ -82,4 +84,28 @@ test("group roles, retention and service health", async ({ page }) => {
   await page.getByRole("tab", { name: "Service health" }).click();
   await expect(page.getByText("Needs a look: documents that failed.")).toBeVisible();
   await expect(page.getByText("42%")).toBeVisible();
+});
+
+test("people come from Microsoft: sync, health, departments, search and groups", async ({ page }) => {
+  await page.goto("/admin");
+  await expect(page.getByText("Not synced yet")).toBeVisible();
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByText("In step with Microsoft")).toBeVisible();
+  const departments = page.getByRole("region", { name: "Departments" });
+  await expect(departments).toContainText("Finance");
+  await expect(page.getByText("Fill these in Microsoft Entra")).toBeVisible();  // one person has no department
+  const people = page.getByRole("region", { name: "People" });
+  await people.getByPlaceholder("Name, email or job title").fill("anita");
+  await expect(people.getByRole("row")).toHaveCount(2);
+  await expect(people).toContainText("Rahul Mehta");  // her manager
+  await people.getByPlaceholder("Name, email or job title").fill("");
+  await people.getByLabel("Department").selectOption("none");
+  await expect(people).toContainText("Neha Kapoor");
+  const groups = page.getByRole("region", { name: "Groups from Microsoft" });
+  await groups.getByLabel("Find a group in Microsoft").fill("AP");
+  await groups.getByRole("button", { name: "Search" }).click();
+  await groups.getByRole("button", { name: "Bring in" }).click();
+  await expect(groups.getByText("AP reviewers")).toHaveCount(2);
+  const put = (await calls(page)).find((c) => c.path === "/v1/admin/directory/groups");
+  expect(put?.body).toEqual({ entra_group_id: "99999999-8888-7777-6666-555555555555", name: "AP reviewers", active: true });
 });

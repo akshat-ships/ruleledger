@@ -178,3 +178,44 @@ def operations(connection, *, organization_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _admin(cur, organization_id, identity)
     return snapshot(connection, organization_id)
+
+
+# --- people from Microsoft Entra (directory sync, M37)
+
+def directory_status(connection, *, organization_id, identity, configured):
+    from ruleledger.persistence.directory_sync import status
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+        return {'configured': configured, **status(cur, organization_id)}
+
+
+def directory_people(connection, *, organization_id, identity, text=None, department=None, offset=0):
+    from ruleledger.persistence.directory_sync import list_people
+    if text is not None and len(text) > 100 or department is not None and len(department) > 128 or not 0 <= offset <= 100000:
+        raise AdminRequestRejected('Search text up to 100 characters, department up to 128')
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+        return list_people(cur, organization_id, text=(text or '').strip() or None, department=department, offset=offset)
+
+
+def track_group(connection, *, organization_id, identity, entra_group_id, display_name, active):
+    """Bring an Entra group in (its members are read on every sync) or stop reading it."""
+    from uuid import UUID
+    try:
+        entra_group_id = str(UUID(entra_group_id))
+    except (ValueError, TypeError, AttributeError):
+        raise AdminRequestRejected('That is not an Entra group ID') from None
+    name = ' '.join(str(display_name or '').split())[:256]
+    if not name:
+        raise AdminRequestRejected('The group needs a name')
+    from ruleledger.persistence.provisioning import audit
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _admin(cur, organization_id, identity)
+        if active and cur.execute('SELECT count(*) FROM directory_groups WHERE organization_id=%s AND active', (organization_id,)).fetchone()[0] >= 200:
+            raise AdminRequestRejected('Up to 200 groups can be brought in')
+        cur.execute('''INSERT INTO directory_groups (organization_id,entra_group_id,display_name,active,set_by) VALUES (%s,%s,%s,%s,%s)
+            ON CONFLICT (organization_id,entra_group_id) DO UPDATE SET display_name=EXCLUDED.display_name,active=EXCLUDED.active,
+            set_by=EXCLUDED.set_by,set_at=clock_timestamp()''', (organization_id, entra_group_id, name, active, actor))
+        audit(cur, organization_id, actor=actor, action='directory_group_added' if active else 'directory_group_removed',
+              subject_type='directory_group', subject_id=entra_group_id)
+    return {'entra_group_id': entra_group_id, 'name': name, 'active': active}

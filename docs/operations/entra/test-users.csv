@@ -1,0 +1,12 @@
+version:v1.0
+Name [displayName] Required,User name [userPrincipalName] Required,Initial password [passwordProfile] Required,Block sign in (Yes/No) [accountEnabled] Required,First name [givenName],Last name [surname],Job title [jobTitle],Department [department]
+Rahul Mehta,rahul.mehta@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Rahul,Mehta,Finance controller,Finance
+Priya Raman,priya.raman@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Priya,Raman,AP team lead,Finance
+Anita Rao,anita.rao@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Anita,Rao,AP analyst,Finance
+Ravi Kumar,ravi.kumar@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Ravi,Kumar,AP analyst,Finance
+Meena Iyer,meena.iyer@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Meena,Iyer,Treasury analyst,Finance
+Kabir Shah,kabir.shah@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Kabir,Shah,Tax manager,Tax
+Anjali Menon,anjali.menon@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Anjali,Menon,Tax analyst,Tax
+Rohan Gupta,rohan.gupta@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Rohan,Gupta,Procurement lead,Procurement
+Neha Kapoor,neha.kapoor@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Neha,Kapoor,Buyer,Procurement
+Vikram Singh,vikram.singh@YOURDOMAIN,CHOOSE-A-PASSWORD,No,Vikram,Singh,Office manager,

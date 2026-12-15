@@ -52,7 +52,7 @@ class AnswerQuery(ClaimQuery):
 def create_app(settings: Settings | None = None, *, connection_factory=read_connection, job_connection_factory=answer_connection,
                governance_connection_factory=governance_connection,release_object_store=None,quarantine_object_store=None,
                microsoft_consent_binding=None,teams_binding=None,entra_keys=None,scim_connection_factory=None,slack_binding=None,
-               inbound_email_binding=None,administration_connection_factory=None):
+               inbound_email_binding=None,administration_connection_factory=None,directory_factory=None,start_directory_schedule=False):
     settings = settings or Settings.from_environment()
     if settings.release_database_url and settings.release_requires_object_storage and release_object_store is None:
         raise ValueError('Approved release object storage required')
@@ -227,6 +227,15 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
     if settings.administration_database_url:
         from ruleledger.api.administration import administration_connection, administration_router
         app.include_router(administration_router(settings,verified_identity,administration_connection_factory or administration_connection))
+        from ruleledger.api.directory import directory_reader, directory_router, start_schedule
+        from ruleledger.api.scim_database import scim_connection
+        people_factory = directory_factory or (lambda: directory_reader(settings))
+        app.include_router(directory_router(settings,verified_identity,administration_connection_factory or administration_connection,
+                                            scim_connection_factory or scim_connection,people_factory))
+        if start_directory_schedule and settings.directory_client_id and settings.directory_sync_minutes:
+            import threading
+            app.state.directory_stop = threading.Event()
+            app.state.directory_thread = start_schedule(settings,scim_connection_factory or scim_connection,people_factory,stop=app.state.directory_stop)
     if inbound_email_binding is not None:
         if not settings.inbound_email_domain:
             raise ValueError('Inbound email needs RULELEDGER_INBOUND_EMAIL_DOMAIN')

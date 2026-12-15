@@ -77,7 +77,10 @@ def api_settings(config):
         connector_admin_subjects=parse_admin_subjects(config.get('connector_admin_subjects', [])),
         public_url=config.get('public_url'), entra_tenant_id=config.get('entra_tenant_id'), entra_scope=config.get('entra_scope'),
         scim_token_sha256=config.get('scim_token_sha256') if optional['scim'] else None, scim_database_url=optional['scim'],
-        administration_database_url=optional['administration'])
+        administration_database_url=optional['administration'],
+        directory_client_id=config.get('directory_client_id') if optional['scim'] else None,
+        directory_client_secret=config.get('directory_client_secret') if optional['scim'] else None,
+        directory_sync_minutes=int(config.get('directory_sync_minutes', 0)) if optional['scim'] else 0)
 
 
 def create_app():
@@ -85,7 +88,7 @@ def create_app():
     from ruleledger.api.main import create_app as create_api
     from ruleledger.observability import configure_logging
     configure_logging()
-    return create_api(api_settings(configuration('api')))
+    return create_api(api_settings(configuration('api')), start_directory_schedule=True)
 
 
 def run_screening():
