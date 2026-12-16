@@ -1,3 +1,4 @@
+import { pick } from "./people";
 import { expect, test, type Page } from "@playwright/test";
 
 const MOCK = "http://127.0.0.1:4010";
@@ -51,7 +52,7 @@ test("upload, second-person check and release each need their own confirmation",
 
   const uploads = page.getByRole("list", { name: "Your uploads" });
   const contract = uploads.getByRole("listitem").filter({ hasText: "Northwind contract.pdf" });
-  await contract.getByLabel("Who should check it?").selectOption("priya");
+  await pick(contract, "Who should check it?", "priya");
   await expect(contract.getByRole("button", { name: "Ask them to check it" })).toBeDisabled();
   await contract.getByLabel("I allow this person to open this document").check();
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/up-1/assignment")), contract.getByRole("button", { name: "Ask them to check it" }).click()]);

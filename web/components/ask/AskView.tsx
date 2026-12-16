@@ -4,12 +4,13 @@ import { ArrowRight, BookUser, CalendarClock, CircleCheck, CircleX, Clock, FileT
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { RetireRule } from "@/components/ask/RetireRule";
+import { PersonPicker } from "@/components/ui/PersonPicker";
 import { ASK_EVENT } from "@/components/shell/AppShell";
 import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
 import { Button, Card, ErrorNote, Pill, SectionLabel } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
-import { cx, fmtDate, locatorLabel, roleName } from "@/lib/format";
+import { cx, fmtDate, locatorLabel } from "@/lib/format";
 import type { AnswerCard, AnswerPoll, Citation, NotCoveredCard, OlderSource } from "@/lib/types";
 
 const POLL_MS = 1000;
@@ -123,27 +124,15 @@ function RuleHistory({ card }: { card: AnswerCard }) {
 }
 
 function Escalate({ jobId, role }: { jobId: string; role: string | null }) {
-  const [reviewers, setReviewers] = useState<{ reviewer_id: string; role: string }[] | null>(null);
   const [reviewer, setReviewer] = useState("");
   const [consent, setConsent] = useState(false);
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    api<{ reviewers: { reviewer_id: string; role: string }[] }>("/governance/reviewers").then((r) => setReviewers(r.reviewers), () => setReviewers([]));
-  }, []);
-
-  if (state === "sent") return <Pill icon={Clock}>Sent to {reviewer} · waiting for a reply</Pill>;
+  if (state === "sent") return <Pill icon={Clock}>Sent to the expert · waiting for a reply</Pill>;
   return (
     <div className="space-y-3">
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-ink">Who should answer?</span>
-        <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}
-          className="h-9 w-full rounded-md border border-hairline bg-surface px-3 text-sm">
-          <option value="">{reviewers === null ? "Loading…" : reviewers.length ? "Choose an expert" : "No reviewers available"}</option>
-          {reviewers?.map((r) => <option key={r.reviewer_id} value={r.reviewer_id}>{r.reviewer_id} · {roleName(r.role)}</option>)}
-        </select>
-      </label>
+      <PersonPicker label="Who should answer?" value={reviewer} onChange={setReviewer} placeholder="Type an expert's name" />
       <label className="flex items-start gap-2 text-sm text-muted">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-accent" />
         <span>Share my question with this expert. If they reply, the process owner will also see the question and the reply before anything becomes part of the knowledge base.</span>

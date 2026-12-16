@@ -948,6 +948,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/governance/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search People */
+        get: operations["search_people_v1_workspaces__workspace_id__governance_people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/governance/people/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People Names */
+        get: operations["people_names_v1_workspaces__workspace_id__governance_people_names_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/governance/proposals": {
         parameters: {
             query?: never;
@@ -1629,6 +1663,12 @@ export interface components {
             external: boolean;
             /** Members */
             members: string[];
+            /**
+             * Members From
+             * @default fixed
+             * @enum {string}
+             */
+            members_from: "fixed" | "manager" | "skip_manager" | "department";
             /** Name */
             name: string;
             /** Position */
@@ -4063,6 +4103,74 @@ export interface operations {
     pending_v1_workspaces__workspace_id__governance_pending_get: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_people_v1_workspaces__workspace_id__governance_people_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                department?: string | null;
+                role?: "approver" | "any";
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    people_names_v1_workspaces__workspace_id__governance_people_names_get: {
+        parameters: {
+            query: {
+                ids: string[];
+            };
             header?: never;
             path: {
                 workspace_id: string;

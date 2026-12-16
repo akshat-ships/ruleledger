@@ -6,10 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/Me";
 import { Connections } from "@/components/sources/Connections";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
+import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey, uploadDocument } from "@/lib/client";
-import { fmtDate, locatorLabel, roleName } from "@/lib/format";
-import type { EditDraft, Revision, Reviewer, TriageLabel, TriageUnit, Upload } from "@/lib/types";
+import { fmtDate, locatorLabel } from "@/lib/format";
+import type { EditDraft, Revision, TriageLabel, TriageUnit, Upload } from "@/lib/types";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -283,7 +284,7 @@ function UploadForm({ binaryEnabled, onDone }: { binaryEnabled: boolean; onDone:
   );
 }
 
-function UploadRow({ upload, releaseEnabled, reviewers, onDone }: { upload: Upload; releaseEnabled: boolean; reviewers: Reviewer[]; onDone: () => void }) {
+function UploadRow({ upload, releaseEnabled, onDone }: { upload: Upload; releaseEnabled: boolean; onDone: () => void }) {
   const [reviewer, setReviewer] = useState("");
   const [share, setShare] = useState(false);
   const [process, setProcess] = useState(false);
@@ -315,8 +316,7 @@ function UploadRow({ upload, releaseEnabled, reviewers, onDone }: { upload: Uplo
       </div>
       {action === "assign" && (
         <div className="space-y-2 border-t border-hairline pt-3">
-          <Select label="Who should check it?" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
-            options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
+          <PersonPicker label="Who should check it?" value={reviewer} onChange={setReviewer} />
           <label className="flex items-center gap-2 text-sm text-ink">
             <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4 accent-accent" />
             I allow this person to open this document
@@ -348,14 +348,12 @@ function UploadRow({ upload, releaseEnabled, reviewers, onDone }: { upload: Uplo
 
 function Uploads() {
   const [data, setData] = useState<{ uploads: Upload[]; release_enabled: boolean; binary_enabled: boolean } | null>(null);
-  const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<{ uploads: Upload[]; release_enabled: boolean; binary_enabled: boolean }>("/governance/uploads").then(setData, (e) => setError(message(e, "Could not load uploads.")));
   }, []);
   useEffect(() => {
     load();
-    api<{ reviewers: Reviewer[] }>("/governance/reviewers").then((r) => setReviewers(r.reviewers), () => setReviewers([]));
   }, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!data) return <SkeletonRows rows={3} height="h-16" />;
@@ -364,7 +362,7 @@ function Uploads() {
       <UploadForm binaryEnabled={data.binary_enabled} onDone={load} />
       {data.uploads.length ? (
         <ul className="space-y-2" aria-label="Your uploads">
-          {data.uploads.map((u) => <UploadRow key={u.upload_id} upload={u} releaseEnabled={data.release_enabled} reviewers={reviewers} onDone={load} />)}
+          {data.uploads.map((u) => <UploadRow key={u.upload_id} upload={u} releaseEnabled={data.release_enabled} onDone={load} />)}
         </ul>
       ) : <p className="text-sm text-muted">Documents you submit appear here with where they are in screening and review.</p>}
     </div>

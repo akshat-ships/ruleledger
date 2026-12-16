@@ -16,6 +16,7 @@ from ruleledger.domain import approval_chain as rules
 from ruleledger.domain import dates
 from ruleledger.domain.review_targets import add_working_days
 from ruleledger.domain.temporal import utc_instant
+from ruleledger.persistence import people
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.publication import PublicationRejected, _review_snapshot
 
@@ -35,13 +36,6 @@ def _active_clients(cur, scope, principals):
     return {r[0] for r in cur.fetchall()}
 
 
-def _client_names(cur, scope, principals):
-    """How client approvers are shown: name and company (no address)."""
-    cur.execute("""SELECT principal_id,display_name,company FROM external_approvers WHERE organization_id=%s AND workspace_id=%s
-        AND principal_id=ANY(%s)""", (*scope, list(principals)))
-    return {p: f'{n} ({c})' for p, n, c in cur.fetchall()}
-
-
 def _active_members(cur, scope, principals):
     cur.execute("""SELECT m.principal_id FROM workspace_memberships m JOIN principals p ON (p.organization_id,p.id)=(m.organization_id,m.principal_id)
         WHERE m.organization_id=%s AND m.workspace_id=%s AND m.principal_id=ANY(%s) AND m.active AND p.active AND m.role IN ('owner','reviewer')""",
@@ -56,12 +50,25 @@ def define_chain(connection, *, organization_id, workspace_id, identity, risk, n
     if risk not in ('normal', 'high') or not isinstance(name, str) or not name.strip() or len(name) > 80 or not isinstance(steps, list):
         raise ChainUnavailable('Risk, name and steps required')
     try:
-        parsed = rules.validate([rules.Step(int(s['position']), str(s['name']).strip(), frozenset(s['members']), int(s.get('required', 1)),
+        sources = {str(s['name']).strip(): s.get('members_from', 'fixed') for s in steps}
+        wanted = {str(s['name']).strip(): int(s.get('required', 1)) for s in steps}
+        # A step that follows the organisation may ask for more approvals than its fallback has people (a department
+        # of five, say); the fallback is checked for what it can give, and a change never needs more than it found.
+        parsed = rules.validate([rules.Step(int(s['position']), str(s['name']).strip(), frozenset(s['members']),
+                                            int(s.get('required', 1)) if s.get('members_from', 'fixed') == 'fixed'
+                                            else min(int(s.get('required', 1)), len(set(s['members']))),
                                             int(s.get('deadline_days', 1)), s.get('escalate_to'), s.get('external', False) is True,
                                             s.get('share_evidence', False) is True)
                                  for s in steps])
+        if any(not 1 <= n <= 20 for n in wanted.values()):
+            raise ChainUnavailable('Approvals needed must be 1 to 20')
     except (KeyError, TypeError, ValueError) as exc:
         raise ChainUnavailable(str(exc) if isinstance(exc, rules.ChainInvalid) else 'Invalid steps') from None
+    for step in parsed:
+        if sources.get(step.name) not in MEMBER_SOURCES:
+            raise ChainUnavailable('Unknown way of choosing approvers')
+        if step.external and sources[step.name] != 'fixed':
+            raise ChainUnavailable('A client step names its approvers')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         owner = _actor(cur, scope, identity, ('owner',))
@@ -81,14 +88,15 @@ def define_chain(connection, *, organization_id, workspace_id, identity, risk, n
                     (*scope, chain_id, risk, name.strip(), owner))
         for s in parsed:
             cur.execute("""INSERT INTO approval_chain_steps (organization_id,workspace_id,chain_id,name,position,required,deadline_days,escalate_to,external,
-                share_evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                        (*scope, chain_id, s.name, s.position, s.required, s.deadline_days, s.escalate_to, s.external, s.share_evidence))
+                share_evidence,members_from) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (*scope, chain_id, s.name, s.position, wanted[s.name], s.deadline_days, s.escalate_to, s.external, s.share_evidence,
+                         sources[s.name]))
             cur.executemany('INSERT INTO approval_chain_members VALUES (%s,%s,%s,%s,%s)',
                             [(*scope, chain_id, s.name, m) for m in sorted(s.members)])
         audit(cur, scope, actor=owner, action='define_approval_chain', subject_type='approval_chain', subject_id=chain_id,
-              risk=risk, steps=[dict(position=s.position, name=s.name, members=sorted(s.members), required=s.required,
+              risk=risk, steps=[dict(position=s.position, name=s.name, members=sorted(s.members), required=wanted[s.name],
                                      deadline_days=s.deadline_days, escalate_to=s.escalate_to, external=s.external,
-                                     share_evidence=s.share_evidence) for s in parsed])
+                                     share_evidence=s.share_evidence, members_from=sources[s.name]) for s in parsed])
         return chain_id
 
 
@@ -107,13 +115,49 @@ def retire_chain(connection, *, organization_id, workspace_id, identity, risk, r
         audit(cur, scope, actor=owner, action='retire_approval_chain', subject_type='approval_chain', subject_id=row[0], rationale=rationale)
 
 
-def _steps(cur, scope, chain_id):
+MEMBER_SOURCES = ('fixed', 'manager', 'skip_manager', 'department')
+
+
+def _definition(cur, scope, chain_id):
     cur.execute("""SELECT s.position,s.name,s.required,s.deadline_days,s.escalate_to,s.external,s.share_evidence,
             (SELECT array_agg(m.principal_id ORDER BY m.principal_id) FROM approval_chain_members m
-             WHERE (m.organization_id,m.workspace_id,m.chain_id,m.step_name)=(s.organization_id,s.workspace_id,s.chain_id,s.name))
+             WHERE (m.organization_id,m.workspace_id,m.chain_id,m.step_name)=(s.organization_id,s.workspace_id,s.chain_id,s.name)),
+            s.members_from
         FROM approval_chain_steps s WHERE s.organization_id=%s AND s.workspace_id=%s AND s.chain_id=%s ORDER BY s.position,s.name""",
                 (*scope, chain_id))
-    return tuple(rules.Step(p, n, frozenset(m or ()), r, d, e, x, sh) for p, n, r, d, e, x, sh, m in cur.fetchall())
+    return cur.fetchall()
+
+
+def _resolved(cur, scope, candidate_id):
+    """{step: ({members}, 'structure'|'fallback')} fixed for this change when its chain started (ADR-114)."""
+    cur.execute("""SELECT step_name,principal_id,resolved_from FROM candidate_step_members WHERE organization_id=%s AND workspace_id=%s
+        AND candidate_id=%s""", (*scope, candidate_id))
+    out = {}
+    for step, principal, source in cur.fetchall():
+        members, _ = out.get(step, (set(), source))
+        members.add(principal)
+        out[step] = (members, source)
+    return out
+
+
+def _steps(cur, scope, chain_id, candidate_id=None):
+    """The chain's steps; for one change, steps that follow the organisation carry the people resolved for it."""
+    resolved = _resolved(cur, scope, candidate_id) if candidate_id else {}
+    out = []
+    for p, n, r, d, e, x, sh, m, source in _definition(cur, scope, chain_id):
+        members = frozenset(m or ())
+        if source != 'fixed':
+            members = frozenset(resolved[n][0]) if n in resolved else members
+            r = min(r, max(1, len(members)))
+        out.append(rules.Step(p, n, members, r, d, e, x, sh))
+    return tuple(out)
+
+
+def _sources(cur, scope, chain_id, candidate_id=None):
+    """{step: how its approvers are chosen, and for one change whether the structure or the fallback named them}."""
+    resolved = _resolved(cur, scope, candidate_id) if candidate_id else {}
+    return {row[1]: dict(members_from=row[8], resolved_from=resolved.get(row[1], (None, None))[1] if row[8] != 'fixed' else None)
+            for row in _definition(cur, scope, chain_id)}
 
 
 def current_chains(connection, *, organization_id, workspace_id, identity):
@@ -125,10 +169,14 @@ def current_chains(connection, *, organization_id, workspace_id, identity):
         out = []
         for chain_id, risk, name, by, at in cur.fetchall():
             steps = _steps(cur, scope, chain_id)
+            sources = _sources(cur, scope, chain_id)
             out.append(dict(chain_id=chain_id, risk=risk, name=name, created_by=by, created_at=at,
-                            people=_client_names(cur, scope, {m for s in steps for m in s.members}), steps=[
+                            people=people.names(cur, organization_id, workspace_id,
+                                                {m for s in steps for m in s.members} | {s.escalate_to for s in steps if s.escalate_to} | {by}),
+                            steps=[
                 dict(position=s.position, name=s.name, members=sorted(s.members), required=s.required, deadline_days=s.deadline_days,
-                     escalate_to=s.escalate_to, external=s.external, share_evidence=s.share_evidence) for s in steps]))
+                     escalate_to=s.escalate_to, external=s.external, share_evidence=s.share_evidence,
+                     members_from=sources[s.name]['members_from']) for s in steps]))
         return out
 
 
@@ -143,7 +191,25 @@ def start_chain(cur, scope, candidate_id, risk):
         return None
     cur.execute("""INSERT INTO candidate_chains (organization_id,workspace_id,candidate_id,chain_id) VALUES (%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING chain_id""", (*scope, candidate_id, row[0]))
-    return (cur.fetchone() or (None,))[0]
+    started = (cur.fetchone() or (None,))[0]
+    if started is not None:
+        _resolve_structure(cur, scope, candidate_id, started)
+    return started
+
+
+def _resolve_structure(cur, scope, candidate_id, chain_id):
+    """Fix, once, who each organisation-following step names for this change: the submitter's manager, their
+    manager's manager, or the reviewers in their department; the step's own people when the structure names nobody
+    who can approve here."""
+    cur.execute('SELECT submitted_by FROM candidates WHERE organization_id=%s AND workspace_id=%s AND id=%s', (*scope, candidate_id))
+    submitter = cur.fetchone()[0]
+    for _p, name, _r, _d, _e, _x, _sh, fallback, source in _definition(cur, scope, chain_id):
+        if source == 'fixed':
+            continue
+        found = people.structure_members(cur, scope, submitter, source)
+        rows = [(p, 'structure') for p in sorted(found)] or [(p, 'fallback') for p in sorted(fallback or ()) if p != submitter]
+        cur.executemany("""INSERT INTO candidate_step_members (organization_id,workspace_id,candidate_id,step_name,principal_id,resolved_from)
+            VALUES (%s,%s,%s,%s,%s,%s)""", [(*scope, candidate_id, name, p, how) for p, how in rows])
 
 
 _LOAD = """SELECT k.chain_id,k.started_at,k.status,c.submitted_by FROM candidate_chains k JOIN candidates c
@@ -158,7 +224,7 @@ def _load(cur, scope, candidate_id, lock=False):
     if row is None:
         return None
     chain_id, started, stored, submitter = row
-    steps = _steps(cur, scope, chain_id)
+    steps = _steps(cur, scope, chain_id, candidate_id)
     cur.execute("""SELECT step_name,principal_id,approve,recorded_at,on_behalf_of,via FROM candidate_approval_votes
         WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s ORDER BY recorded_at""", (*scope, candidate_id))
     rows = cur.fetchall()
@@ -206,7 +272,10 @@ def progress(cur, scope, candidate_id, now: datetime | None = None, timeless: bo
         cur.execute('SELECT clock_timestamp()')
         now = cur.fetchone()[0]
     votes = {v.principal_id: v for v in loaded['votes']}
-    names = _client_names(cur, scope, {m for s in loaded['steps'] for m in s.members})
+    sources = _sources(cur, scope, loaded['chain_id'], candidate_id)
+    named = {m for s in loaded['steps'] for m in s.members} | {v.principal_id for v in loaded['votes']} | {loaded['submitter']}
+    named |= {d for s in loaded['state'].steps for d in s.delegates.values()}
+    names = people.names(cur, scope[0], scope[1], named)
     out = []
     for s in loaded['state'].steps:
         due = _due(s, zone) if s.status == 'active' else None
@@ -215,7 +284,7 @@ def progress(cur, scope, candidate_id, now: datetime | None = None, timeless: bo
                     delegates=dict(sorted(s.delegates.items())),
                     votes=[dict(principal_id=v.principal_id, approve=v.approve, at=v.at, on_behalf_of=v.on_behalf_of,
                                 via=loaded['via'].get(v.principal_id, 'app'))
-                           for v in votes.values() if v.step == s.step.name])
+                           for v in votes.values() if v.step == s.step.name], **sources[s.step.name])
         if not timeless:
             item.update(due_at=due, overdue=bool(due and now > due))
         out.append(item)
@@ -324,9 +393,10 @@ def my_approvals(connection, *, organization_id, workspace_id, identity, now=Non
         now = utc_instant(now) if now is not None else cur.fetchone()[0]
         cur.execute("""SELECT DISTINCT k.candidate_id FROM candidate_chains k
             LEFT JOIN approval_chain_members m ON (m.organization_id,m.workspace_id,m.chain_id)=(k.organization_id,k.workspace_id,k.chain_id)
+            LEFT JOIN candidate_step_members r ON (r.organization_id,r.workspace_id,r.candidate_id)=(k.organization_id,k.workspace_id,k.candidate_id)
             LEFT JOIN candidate_approval_delegations d ON (d.organization_id,d.workspace_id,d.candidate_id)=(k.organization_id,k.workspace_id,k.candidate_id)
-            WHERE k.organization_id=%s AND k.workspace_id=%s AND k.status='in_progress' AND (m.principal_id=%s OR d.delegate_id=%s)
-            ORDER BY k.candidate_id LIMIT 200""", (*scope, actor, actor))
+            WHERE k.organization_id=%s AND k.workspace_id=%s AND k.status='in_progress' AND (m.principal_id=%s OR r.principal_id=%s OR d.delegate_id=%s)
+            ORDER BY k.candidate_id LIMIT 200""", (*scope, actor, actor, actor))
         out = []
         for (candidate_id,) in cur.fetchall():
             loaded = _load(cur, scope, candidate_id)
@@ -368,8 +438,11 @@ def pending_alerts(connection, *, organization_id, workspace_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT a.candidate_id,a.step_name,a.kind,a.due_at,a.recorded_at,s.escalate_to,
+                CASE WHEN s.members_from='fixed' THEN
                 (SELECT array_agg(m.principal_id ORDER BY m.principal_id) FROM approval_chain_members m
                  WHERE (m.organization_id,m.workspace_id,m.chain_id,m.step_name)=(s.organization_id,s.workspace_id,s.chain_id,s.name))
+                ELSE (SELECT array_agg(r.principal_id ORDER BY r.principal_id) FROM candidate_step_members r
+                 WHERE (r.organization_id,r.workspace_id,r.candidate_id,r.step_name)=(a.organization_id,a.workspace_id,a.candidate_id,a.step_name)) END
             FROM candidate_step_alerts a JOIN candidate_chains k ON (k.organization_id,k.workspace_id,k.candidate_id)=(a.organization_id,a.workspace_id,a.candidate_id)
             JOIN approval_chain_steps s ON (s.organization_id,s.workspace_id,s.chain_id,s.name)=(k.organization_id,k.workspace_id,k.chain_id,a.step_name)
             WHERE a.organization_id=%s AND a.workspace_id=%s AND k.status='in_progress' ORDER BY a.recorded_at DESC LIMIT 200""", scope)

@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import answer_trust, approval_chains, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
+from ruleledger.persistence import answer_trust, approval_chains, people, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -130,6 +130,8 @@ class ChainStep(Body):
     escalate_to: Id | None=None
     external: StrictBool=False
     share_evidence: StrictBool=False
+    # Who approves: these people ('fixed'), or from the organisation, with `members` as the fallback (M38).
+    members_from: Literal['fixed','manager','skip_manager','department']='fixed'
 
 
 class ChainRequest(Body):
@@ -262,13 +264,32 @@ def _retire_and_assign(conn,*,organization_id,workspace_id,identity,finding_id,v
 
 
 def _reviewers(conn,*,organization_id,workspace_id,identity):
+    """Reviewers and owners, with their names and departments; people in the caller's department first."""
     with conn.transaction(),conn.cursor() as cur:
         actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
-        cur.execute('''SELECT m.principal_id,m.role FROM workspace_memberships m JOIN principals p
-            ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
-            WHERE m.organization_id=%s AND m.workspace_id=%s AND m.active AND p.active AND m.role IN ('owner','reviewer')
-            AND m.principal_id<>%s ORDER BY m.principal_id LIMIT 100''',(organization_id,workspace_id,actor))
-        return [{'reviewer_id':r[0],'role':r[1]} for r in cur.fetchall()]
+        found=people.search_members(cur,(organization_id,workspace_id),actor,limit=100)
+        return [{'reviewer_id':p['principal_id'],'role':p['role'],'name':p['name'],'department':p['department'],'job_title':p['job_title']}
+                for p in found]
+
+
+def _people(conn,*,organization_id,workspace_id,identity,text,department,roles):
+    """A picker's search: workspace members by name, email or job title, optionally one department."""
+    with conn.transaction(),conn.cursor() as cur:
+        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        scope=(organization_id,workspace_id)
+        return {'people':people.search_members(cur,scope,actor,text=text,department=department,roles=roles),
+                'departments':people.departments(cur,scope)}
+
+
+def _names(conn,*,organization_id,workspace_id,identity,ids):
+    """Names for principal IDs shown on screen (members and client approvers of this workspace only)."""
+    with conn.transaction(),conn.cursor() as cur:
+        _actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        cur.execute('''SELECT principal_id FROM workspace_memberships WHERE organization_id=%s AND workspace_id=%s AND principal_id=ANY(%s)
+            UNION SELECT principal_id FROM external_approvers WHERE organization_id=%s AND workspace_id=%s AND principal_id=ANY(%s)''',
+                    (organization_id,workspace_id,ids,organization_id,workspace_id,ids))
+        known=[r[0] for r in cur.fetchall()]
+        return {'names':people.names(cur,organization_id,workspace_id,known)}
 
 
 def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None,quarantine_object_store=None):
@@ -391,6 +412,18 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.get('/reviewers')
     def reviewers(workspace_id:str,identity=Depends(verified_identity)):
         return {'reviewers':invoke(_reviewers,workspace_id,identity)}
+
+    @router.get('/people')
+    def search_people(workspace_id:str,q:Annotated[str|None,Query(max_length=100)]=None,department:Annotated[str|None,Query(max_length=128)]=None,
+                      role:Annotated[Literal['approver','any'],Query()]='approver',identity=Depends(verified_identity)):
+        roles=('owner','reviewer') if role=='approver' else ('owner','reviewer','employee')
+        return invoke(_people,workspace_id,identity,text=(q or '').strip() or None,department=department,roles=roles)
+
+    @router.get('/people/names')
+    def people_names(workspace_id:str,ids:Annotated[list[str],Query(max_length=100)],identity=Depends(verified_identity)):
+        if len(ids)>100 or any(len(i)>200 for i in ids):
+            raise HTTPException(422,'Up to 100 IDs')
+        return invoke(_names,workspace_id,identity,ids=sorted(set(ids)))
 
     @router.get('/pending')
     def pending(workspace_id:str,identity=Depends(verified_identity)):

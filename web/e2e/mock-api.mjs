@@ -97,6 +97,14 @@ const fresh = () => ({
 });
 let state = fresh();
 
+// Workspace members as pickers see them (M38): names, departments and job titles from the directory.
+const STAFF = [
+  { principal_id: "priya", role: "reviewer", name: "Priya Raman", department: "Finance", job_title: "AP team lead" },
+  { principal_id: "meena", role: "reviewer", name: "Meena Iyer", department: "Finance", job_title: "Treasury analyst" },
+  { principal_id: "ravi", role: "reviewer", name: "Ravi Kumar", department: "Tax", job_title: "Tax analyst" },
+  { principal_id: "clerk", role: "employee", name: "Chitra Clerk", department: "Finance", job_title: "AP clerk" },
+];
+
 // People from Microsoft (directory sync): what a synced tenant looks like.
 const DIRECTORY = [
   { principal_id: "anita", name: "Anita Rao", email: "anita@contoso.example", department: "Finance", job_title: "AP analyst", active: true, source: "directory", manager: "Rahul Mehta" },
@@ -582,7 +590,12 @@ createServer(async (req, res) => {
     }
     return send(res, 200, answered(job.question));
   }
-  if (p === `${W}/governance/reviewers`) return send(res, 200, { reviewers: [{ reviewer_id: "priya", role: "reviewer" }, { reviewer_id: "meena", role: "reviewer" }] });
+  if (p === `${W}/governance/reviewers`) return send(res, 200, { reviewers: STAFF.filter((x) => x.role !== "employee").map((x) => ({ reviewer_id: x.principal_id, role: x.role, name: x.name, department: x.department, job_title: x.job_title })) });
+  if (p === `${W}/governance/people`) {
+    const q = (url.searchParams.get("q") || "").toLowerCase(), d = url.searchParams.get("department"), any = url.searchParams.get("role") === "any";
+    const people = STAFF.filter((x) => (any || x.role !== "employee") && (!q || x.name.toLowerCase().includes(q) || x.principal_id.includes(q)) && (!d || x.department === d));
+    return send(res, 200, { people, departments: ["Finance", "Tax"] });
+  }
   if (/\/governance\/questions\/[^/]+\/escalation$/.test(p)) return send(res, 201, { status: "assigned" });
   if (p === `${W}/changes`) return send(res, 200, { changes });
   if (/^\/v1\/workspaces\/ap\/changes\/[^/]+\/acknowledgement$/.test(p)) return send(res, 200, { status: "acknowledged" });

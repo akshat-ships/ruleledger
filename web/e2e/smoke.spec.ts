@@ -1,3 +1,4 @@
+import { pick } from "./people";
 import { expect, test, type Page } from "@playwright/test";
 
 import { MAX_BODY, apiPath, bodyLimit, isOriginalDownload, query, sameOrigin } from "../lib/proxy";
@@ -75,7 +76,7 @@ test("an owner retires a rule from an answer's sources; it goes to review", asyn
   await rail.getByRole("button", { name: "Retire this rule…" }).click();
   const form = rail.getByRole("group", { name: "Retire a rule" });
   await form.getByLabel("No longer applies from").fill("2026-01-01");
-  await form.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await pick(form, "Reviewer (someone else)", "priya");
   await form.getByLabel("Why it ends (for the reviewer)").fill("Dropped in SOP v4.0");
   await form.getByRole("button", { name: "Send for review" }).click();
   await expect(form).toContainText("The end date must fall while the rule is in force");
@@ -141,12 +142,12 @@ test("an uncovered question can be sent to an expert with consent", async ({ pag
   const card = page.getByRole("article", { name: "Not covered" });
   await expect(card).toContainText("No approved rule covers this yet.");
   await expect(card).toContainText("Tax questions go to the Tax Desk.");
-  await card.getByRole("combobox").selectOption("priya");
+  await pick(card, "Who should answer?", "priya");
   const sendButton = card.getByRole("button", { name: "Send to Tax Desk" });
   await expect(sendButton).toBeDisabled();  // consent first
   await card.getByRole("checkbox").check();
   await sendButton.click();
-  await expect(card).toContainText("Sent to priya");
+  await expect(card).toContainText("Sent to the expert");
   const escalation = (await calls(page)).find((c) => c.path.endsWith("/escalation"));
   expect(escalation?.body).toEqual({ reviewer_id: "priya", consent: true });
 });

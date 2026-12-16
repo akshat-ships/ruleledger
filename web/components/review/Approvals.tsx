@@ -4,11 +4,20 @@ import { CheckCircle2, Circle, Clock, Copy, FileText, Link2, Stamp, Timer, UserR
 import { useCallback, useEffect, useState } from "react";
 
 import { useMe } from "@/components/shell/Me";
-import { Select, TextArea } from "@/components/ui/Fields";
+import { TextArea } from "@/components/ui/Fields";
+import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { cx, fmtDate, fmtDateTime, locatorLabel, roleName } from "@/lib/format";
-import type { ApprovalItem, ApprovalPreview, ChainProgress as Progress, Reviewer } from "@/lib/types";
+import { cx, fmtDate, fmtDateTime, locatorLabel } from "@/lib/format";
+import type { ApprovalItem, ApprovalPreview, ChainProgress as Progress, MembersFrom } from "@/lib/types";
+
+/** How a step chose its approvers, in words (M38). */
+export const MEMBERS_FROM: Record<MembersFrom, string> = {
+  fixed: "These people",
+  manager: "The proposer's manager",
+  skip_manager: "The proposer's manager's manager",
+  department: "Reviewers in the proposer's department",
+};
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -76,6 +85,12 @@ export function ChainProgress({ chain, candidateId }: { chain: Progress; candida
                     <Icon className={cx("h-4 w-4", s.status === "approved" ? "text-accent" : s.status === "waiting" ? "text-muted" : s.status === "rejected" ? "text-correction" : "text-pending")} aria-hidden />
                     {s.name}{s.external && <Pill>Client</Pill>}
                   </p>
+                  {s.members_from && s.members_from !== "fixed" && (
+                    <p className="mt-1 text-xs text-muted">
+                      {MEMBERS_FROM[s.members_from]}: {s.members.map(name).join(", ") || "nobody"}
+                      {s.resolved_from === "fallback" ? " (nobody was found in the organisation, so the step's own people)" : ""}
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-muted">
                     {STEP_TEXT[s.status]} · {s.approvals} of {s.required} needed
                     {s.status === "active" && s.due_at ? ` · due ${fmtDateTime(s.due_at)}` : ""}
@@ -105,7 +120,7 @@ export function ChainProgress({ chain, candidateId }: { chain: Progress; candida
 }
 
 /** One change waiting for my vote: what it says, the evidence, the chain so far, and approve, reject or hand on. */
-function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Reviewer[]; onDone: () => void }) {
+function ApprovalDecision({ id, onDone }: { id: string; onDone: () => void }) {
   const [preview, setPreview] = useState<ApprovalPreview | null>(null);
   const [error, setError] = useState("");
   const [rationale, setRationale] = useState("");
@@ -139,15 +154,15 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
       setBusy("");
     }
   };
-  const others = reviewers.filter((r) => !preview.chain.steps.some((s) => s.members.includes(r.reviewer_id)) && r.reviewer_id !== preview.submitted_by);
+  const name = (id: string | null) => (id ? preview.chain.people?.[id] ?? id : "");
   return (
     <article className="space-y-6" aria-label="Approval">
       <div>
-        <p className="eyebrow">{preview.step}{preview.acting_for ? ` · on behalf of ${preview.acting_for}` : ""}</p>
+        <p className="eyebrow">{preview.step}{preview.acting_for ? `, on behalf of ${name(preview.acting_for)}` : ""}</p>
         <p className="mt-2 font-serif text-xl font-semibold leading-snug">{preview.statement}</p>
         <p className="mt-2 font-mono text-[12px] text-muted">
           effective {fmtDate(preview.valid_from)}{preview.valid_to ? ` – ${fmtDate(preview.valid_to)}` : ""}
-          {Object.entries(preview.applicability).map(([k, v]) => ` · ${k}: ${v}`).join("")} · proposed by {preview.submitted_by}
+          {Object.entries(preview.applicability).map(([k, v]) => ` · ${k}: ${v}`).join("")} · proposed by {name(preview.submitted_by)}
         </p>
       </div>
       <div>
@@ -171,11 +186,11 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
           <Button variant="primary" icon={CheckCircle2} busy={busy === "approve"} disabled={!rationale.trim() || !!busy} onClick={() => act("approve")}>Approve</Button>
           <Button variant="outline" icon={XCircle} busy={busy === "reject"} disabled={!rationale.trim() || !!busy} onClick={() => act("reject")}>Reject</Button>
         </div>
-        {!preview.acting_for && others.length > 0 && (
+        {!preview.acting_for && (
           <div className="flex flex-wrap items-end gap-2 border-t border-hairline pt-3">
             <div className="min-w-[220px] flex-1">
-              <Select label="Away? Hand this decision to" value={delegateTo} onChange={setDelegateTo} placeholder="Choose someone"
-                options={others.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
+              <PersonPicker label="Away? Hand this decision to" value={delegateTo} onChange={setDelegateTo}
+                exclude={[...preview.chain.steps.flatMap((s) => s.members), preview.submitted_by]} />
             </div>
             <Button variant="outline" icon={UserRound} busy={busy === "delegate"} disabled={!delegateTo || !rationale.trim() || !!busy}
               onClick={() => act("delegate")}>Hand it on</Button>
@@ -189,7 +204,6 @@ function ApprovalDecision({ id, reviewers, onDone }: { id: string; reviewers: Re
 /** Changes waiting for my approval, soonest due first. */
 export function Approvals() {
   const [items, setItems] = useState<ApprovalItem[] | null>(null);
-  const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
@@ -197,7 +211,6 @@ export function Approvals() {
       setItems(r.approvals);
       setSelected((s) => (s && r.approvals.some((a) => a.candidate_id === s) ? s : r.approvals[0]?.candidate_id ?? null));
     }, (e) => setError(message(e, "Could not load your approvals.")));
-    api<{ reviewers: Reviewer[] }>("/governance/reviewers").then((r) => setReviewers(r.reviewers), () => setReviewers([]));
   }, []);
   useEffect(load, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
@@ -218,7 +231,7 @@ export function Approvals() {
           </li>
         ))}
       </ul>
-      <div>{selected && <ApprovalDecision key={selected} id={selected} reviewers={reviewers} onDone={() => { setSelected(null); load(); }} />}</div>
+      <div>{selected && <ApprovalDecision key={selected} id={selected} onDone={() => { setSelected(null); load(); }} />}</div>
     </div>
   );
 }

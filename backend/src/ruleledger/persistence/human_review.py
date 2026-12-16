@@ -81,7 +81,10 @@ def _preview(connection,cur,scope,identity,candidate_id):
     preview.update(candidate=candidate,evidence=evidence,applicability=applicability,passages=_passages(cur,scope[0],evidence),
                    policy=evaluate_policy(cur,scope,candidate_id=candidate_id,reviewer_id=actor),
                    chain=chain_progress(cur,scope,candidate_id,timeless=True))
-    digest=sha256(json.dumps(preview,sort_keys=True,default=str).encode()).hexdigest()
+    # People's names come from the directory and may change at any sync; the digest binds what is being decided, so
+    # it covers who the approvers are (their IDs), not how they are currently named.
+    bound={**preview,'chain':{k:v for k,v in preview['chain'].items() if k!='people'} if preview.get('chain') else None}
+    digest=sha256(json.dumps(bound,sort_keys=True,default=str).encode()).hexdigest()
     return actor,preview,digest
 
 
