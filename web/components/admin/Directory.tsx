@@ -33,7 +33,7 @@ export function Directory() {
       toast(`Synced: ${r.added} added, ${r.updated} updated, ${r.retired} removed`);
       setRefresh((n) => n + 1);
     } catch (e) {
-      setSyncError(message(e, "The sync did not finish."));
+      setSyncError(e instanceof ApiError && e.detail ? e.detail : message(e, "The sync did not finish."));
     } finally {
       setSyncing(false);
       load();
@@ -59,13 +59,13 @@ export function Directory() {
             {!status.configured
               ? "People, departments and managers come from Microsoft Entra. Your operator connects it once; see the setup guide."
               : last
-                ? `${last.status === "running" ? "Started" : "Last synced"} ${fmtDateTime(last.finished_at ?? last.started_at)}${last.trigger === "schedule" ? ", automatically" : ""}. ${last.error ?? `${last.users_seen} people read.`}`
+                ? `${last.status === "running" ? "Started" : last.status === "failed" ? "Last tried" : "Last synced"} ${fmtDateTime(last.finished_at ?? last.started_at)}${last.trigger === "schedule" ? ", automatically" : ""}. ${last.error ?? `${last.users_seen} people read.`}`
                 : "Run the first sync to bring people in."}
           </p>
         </div>
         {status.configured && <Button variant="primary" icon={RefreshCw} busy={syncing} onClick={sync}>Sync now</Button>}
       </Card>
-      {syncError && <ErrorNote message={syncError} />}
+      {syncError && syncError !== last?.error && <ErrorNote message={syncError} />}
 
       {status.people > 0 && (
         <>

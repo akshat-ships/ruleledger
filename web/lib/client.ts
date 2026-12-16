@@ -3,6 +3,8 @@ export const WORKSPACE = process.env.NEXT_PUBLIC_WORKSPACE_ID ?? "ap";
 
 export class ApiError extends Error {
   /** `detail`: the API's own explanation, used for conflicts (409), which the API words for people (an approval step, an edited change). */
+  /** `detail`: the API's own wording, kept for screens that show a fixed, people-worded reason (e.g. a failed sync). */
+  public detail?: string;
   constructor(public status: number, detail?: string) {
     super(
       status === 409 && detail
@@ -23,6 +25,7 @@ export class ApiError extends Error {
                 ? "Too many requests in progress. Try again shortly."
                 : "Ruleledger is unavailable right now.",
     );
+    this.detail = detail;
   }
 }
 
@@ -63,12 +66,13 @@ export async function adminApi<T>(path: string, init?: { method?: "GET" | "POST"
     cache: "no-store",
   });
   if (response.status === 401) signInAgain();
-  if (!response.ok) throw new ApiError(response.status, await conflictDetail(response));
+  if (!response.ok) throw new ApiError(response.status, await conflictDetail(response, response.status === 502));
   return (await response.json()) as T;
 }
 
-export async function conflictDetail(response: Response): Promise<string | undefined> {
-  if (response.status !== 409) return undefined;
+/** The API's explanation of a conflict (409). Admin screens also take a 502's: the directory sync words Microsoft's refusals for people. */
+export async function conflictDetail(response: Response, upstreamRefusal = false): Promise<string | undefined> {
+  if (response.status !== 409 && !upstreamRefusal) return undefined;
   try {
     const body = (await response.json()) as { detail?: unknown };
     return typeof body.detail === "string" && body.detail.length <= 300 ? body.detail : undefined;
