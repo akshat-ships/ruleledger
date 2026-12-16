@@ -25,7 +25,7 @@ def _config():
 
 
 def _policy(config, lane):
-    policy = json.loads((ROOT / 'infrastructure/aws-staging/bedrock-policy.us-east-1.example.json').read_text())
+    policy = json.loads((ROOT / 'infrastructure/aws-staging/bedrock-policy.ap-south-1.example.json').read_text())
     policy.update(organization_id=config['organization_id'], account_id=config['account_id'], region=config['region'],
                   task_role_name=f'ruleledger-staging-{lane}-task', price_valid_until='2999-12-31')
     return policy
@@ -38,7 +38,7 @@ class StagingSecretsTests(unittest.TestCase):
         self.policies = {lane: _policy(self.config, lane) for lane in ('ingestion', 'answer')}
 
     def build(self, config=None, **kwargs):
-        return self.helper.build(config or self.config, database_host='ruleledger-staging.abc.us-east-1.rds.amazonaws.com',
+        return self.helper.build(config or self.config, database_host='ruleledger-staging.abc.ap-south-1.rds.amazonaws.com',
                                  rds_ca_pem='-----BEGIN CERTIFICATE-----\nx\n', web_client_secret=self.client_secret,
                                  policies=self.policies, **kwargs)
 
@@ -50,7 +50,7 @@ class StagingSecretsTests(unittest.TestCase):
         self.assertEqual(set(lanes['screening']['passwords']), {'screening'})
         self.assertEqual(lanes['api']['issuer'], 'https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0')
         self.assertEqual(lanes['web']['RULELEDGER_API_SCOPE'], 'api://aaaaaaaa-0000-0000-0000-000000000001/access_as_user')
-        self.assertEqual(lanes['migration']['tenant']['extraction_model_id'], 'us.anthropic.claude-sonnet-5-5')
+        self.assertEqual(lanes['migration']['tenant']['extraction_model_id'], 'in.anthropic.claude-sonnet-5')
         # The web lane's secret holds exactly the keys its task definition reads.
         runtime = (ROOT / 'infrastructure/aws-staging/runtime.tf').read_text()
         keys = json.loads(runtime.split('web_secret_keys = ')[1].split('\n')[0])
@@ -65,8 +65,8 @@ class StagingSecretsTests(unittest.TestCase):
         from unittest import mock
         from ruleledger import aws_runtime
         lanes, _ = self.build()
-        env = {'RULELEDGER_AWS_RUNTIME': '1', 'RULELEDGER_ORGANIZATION_ID': 'acme', 'AWS_REGION': 'us-east-1',
-               'RULELEDGER_DATABASE_HOST': 'ruleledger-staging.abc.us-east-1.rds.amazonaws.com'}
+        env = {'RULELEDGER_AWS_RUNTIME': '1', 'RULELEDGER_ORGANIZATION_ID': 'acme', 'AWS_REGION': 'ap-south-1',
+               'RULELEDGER_DATABASE_HOST': 'ruleledger-staging.abc.ap-south-1.rds.amazonaws.com'}
         for lane in ('api', 'migration', 'ingestion'):
             with self.subTest(lane=lane), mock.patch.dict(os.environ, {**env, 'RULELEDGER_LANE': lane,
                                                                        'RULELEDGER_RUNTIME_SECRET': json.dumps(lanes[lane])}):
@@ -85,8 +85,8 @@ class StagingSecretsTests(unittest.TestCase):
         self.assertIn('rl_scim', lanes['migration']['role_passwords'])
         self.assertEqual((lanes['api']['directory_client_id'], lanes['api']['directory_sync_minutes']), ('aaaaaaaa-0000-0000-0000-000000000001', 60))
         self.assertNotIn(secret, json.dumps(tfvars))
-        env = {'RULELEDGER_AWS_RUNTIME': '1', 'RULELEDGER_ORGANIZATION_ID': 'acme', 'AWS_REGION': 'us-east-1', 'RULELEDGER_LANE': 'api',
-               'RULELEDGER_DATABASE_HOST': 'ruleledger-staging.abc.us-east-1.rds.amazonaws.com', 'RULELEDGER_RUNTIME_SECRET': json.dumps(lanes['api'])}
+        env = {'RULELEDGER_AWS_RUNTIME': '1', 'RULELEDGER_ORGANIZATION_ID': 'acme', 'AWS_REGION': 'ap-south-1', 'RULELEDGER_LANE': 'api',
+               'RULELEDGER_DATABASE_HOST': 'ruleledger-staging.abc.ap-south-1.rds.amazonaws.com', 'RULELEDGER_RUNTIME_SECRET': json.dumps(lanes['api'])}
         with mock.patch.dict(os.environ, env), mock.patch.object(aws_runtime, '_ca_file', return_value='/dev/null'):
             settings = aws_runtime.api_settings(aws_runtime.configuration('api'))
         self.assertEqual((settings.directory_client_id, settings.directory_sync_minutes), ('aaaaaaaa-0000-0000-0000-000000000001', 60))

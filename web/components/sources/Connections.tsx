@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Clock, Pause, Play, Plug, PlugZap, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Mail, Pause, Play, Plug, PlugZap, ShieldCheck, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ForwardingAddresses } from "@/components/sources/ForwardingAddresses";
@@ -28,6 +28,7 @@ interface Connection {
   blocked_until: string | null;
   paused_at: string | null;
   readers: string | null;  // who can read what it brings in: channel members, an Entra group's members, or consenting people
+  sender_domains: string[] | null;  // mailboxes only: read mail from these domains; empty = every sender
 }
 
 interface Impact { request_id: string; sources: number; rules: number; examples: string[] }
@@ -59,23 +60,40 @@ const STATUS: Record<string, { text: string; icon: typeof Clock }> = {
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
+const MAIL: Provider[] = ["microsoft-mailbox", "gmail-label"];
+const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/** "Client-A.com, @b.example" → ["b.example", "client-a.com"]; `bad` lists what is not a domain. */
+export function parseDomains(text: string): { domains: string[]; bad: string[] } {
+  const items = text.split(/[\s,;]+/).map((d) => d.trim().toLowerCase().replace(/^@/, "").replace(/\.$/, "")).filter(Boolean);
+  const unique = Array.from(new Set(items)).sort();
+  return { domains: unique.filter((d) => DOMAIN.test(d)), bad: unique.filter((d) => !DOMAIN.test(d)) };
+}
+
+const DOMAIN_HINT = "Separate with commas, like client-a.com, client-b.com. Subdomains are included.";
+
 function RequestForm({ onDone }: { onDone: () => void }) {
   const [provider, setProvider] = useState<Provider>("microsoft-teams-channel");
   const [label, setLabel] = useState("");
   const [target, setTarget] = useState("");
+  const [senders, setSenders] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const toast = useToast();
   const kind = KINDS.find((k) => k.value === provider)!;
+  const mail = MAIL.includes(provider);
+  const parsed = parseDomains(senders);
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
       await api("/governance/connections", { method: "POST", body: {
-        provider, label: label.trim(), authorized: true, ...(kind.byLink ? { link: target.trim() } : { collection_id: target.trim() }) } });
+        provider, label: label.trim(), authorized: true, ...(kind.byLink ? { link: target.trim() } : { collection_id: target.trim() }),
+        ...(mail && parsed.domains.length ? { sender_domains: parsed.domains } : {}) } });
       toast("Requested; an administrator will review it");
       setLabel("");
       setTarget("");
+      setSenders("");
       onDone();
     } catch (e) {
       setError(e instanceof ApiError && e.status === 422 ? "Check the link or identifier: it does not name a channel or folder." : message(e, "Could not send the request."));
@@ -92,9 +110,20 @@ function RequestForm({ onDone }: { onDone: () => void }) {
       </div>
       <TextInput label={kind.byLink ? "Link" : "Identifier"} value={target} onChange={setTarget} maxLength={2000} required />
       <p className="text-xs text-muted">{kind.how}</p>
+      {mail && (
+        <div className="space-y-1">
+          <TextInput label="Only read mail from these domains (optional)" value={senders} onChange={setSenders} maxLength={2000} />
+          <p className="text-xs text-muted">
+            {DOMAIN_HINT} Mail from anyone else in the folder is never downloaded. Leave empty to read all of it.
+          </p>
+          {parsed.bad.length > 0 && <p role="alert" className="text-xs text-correction">Not a domain: {parsed.bad.join(", ")}. Use the part after @.</p>}
+        </div>
+      )}
       <p className="text-xs text-muted">Nothing is read until a different administrator approves the request. Afterwards, people see a message only if they can see it there.</p>
       {error && <ErrorNote message={error} />}
-      <Button variant="primary" icon={Plug} busy={busy} disabled={!label.trim() || !target.trim()} onClick={submit}>Request this connection</Button>
+      <Button variant="primary" icon={Plug} busy={busy} disabled={!label.trim() || !target.trim() || (mail && parsed.bad.length > 0)} onClick={submit}>
+        Request this connection
+      </Button>
     </Card>
   );
 }
@@ -154,6 +183,60 @@ function AdminQueue() {
       </ul>
       {error && <ErrorNote message={error} />}
     </section>
+  );
+}
+
+/** Mailboxes: whose mail is read. Owners narrow it to client domains; mail from anyone else is never downloaded. */
+function SenderFilter({ c, live, onDone }: { c: Connection; live: boolean; onDone: () => void }) {
+  const current = c.sender_domains ?? [];
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const toast = useToast();
+  const parsed = parseDomains(text);
+  // Narrowing retires mail already read; widening (or reading everyone again) takes nothing away.
+  const narrowed = !parsed.domains.length ? "" : !current.length ? "senders outside these domains"
+    : current.filter((d) => !parsed.domains.includes(d)).join(", ");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/governance/connections/${encodeURIComponent(c.request_id)}/sender-domains`, { method: "PUT", body: { domains: parsed.domains } });
+      toast(parsed.domains.length ? "Saved: only mail from these domains is read" : "Saved: all mail in the folder is read");
+      setEditing(false);
+      onDone();
+    } catch (e) {
+      setError(message(e, "Could not save the domains."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!editing)
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+        <Mail className="h-3 w-3" aria-hidden />
+        <span>Mail read from: <span className="text-ink">{current.length ? current.join(", ") : "all senders"}</span></span>
+        <Button variant="ghost" onClick={() => { setText(current.join(", ")); setEditing(true); }}>Change</Button>
+      </div>
+    );
+  return (
+    <div className="space-y-2 rounded-lg border border-hairline p-3" role="group" aria-label="Whose mail is read">
+      <TextInput label="Only read mail from these domains" value={text} onChange={setText} maxLength={2000} />
+      <p className="text-xs text-muted">{DOMAIN_HINT} Leave empty to read all mail in the folder.</p>
+      {parsed.bad.length > 0 && <p role="alert" className="text-xs text-correction">Not a domain: {parsed.bad.join(", ")}. Use the part after @.</p>}
+      {live && narrowed && (
+        <p className="flex items-start gap-1 text-xs text-correction">
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+          Mail already read from {narrowed} stops being used, and rules that quote it stop being answered.
+        </p>
+      )}
+      {error && <ErrorNote message={error} />}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" busy={busy} disabled={parsed.bad.length > 0} onClick={save}>Save</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
+      </div>
+    </div>
   );
 }
 
@@ -281,6 +364,7 @@ export function Connections() {
                       : `Asked by ${c.requested_by} on ${fmtDate(c.requested_at)}`}
                   </p>
                   {live && c.readers && <p className="text-xs text-muted">Readable by: <span className="text-ink">{c.readers}</span></p>}
+                  {MAIL.includes(c.provider) && c.status !== "disconnected" && c.status !== "rejected" && <SenderFilter c={c} live={live} onDone={load} />}
                   {live && c.paused_at && (
                     <p className="text-xs text-muted">Paused since {fmtDateTime(c.paused_at)}. Nothing new is read; what was read stays citable.</p>
                   )}

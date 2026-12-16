@@ -27,6 +27,7 @@ from time import monotonic, time
 from urllib.parse import quote, urlencode, urlsplit
 
 from ruleledger.ingestion.blocks import MAX_PAYLOAD
+from ruleledger.domain.sender_domains import allowed as senders_allowed, domain_of as sender_domain_of, normalize as normalize_senders
 from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ConnectorThrottled, ResourceSnapshot
 from ruleledger.ingestion.microsoft_transport import HttpResult, https_request
 
@@ -349,6 +350,15 @@ class SharedDriveAdapter:
             return ResourceSnapshot(file_id, 'deleted')
         return ResourceSnapshot(file_id, 'active', f'v{version}', media, payload, subjects)
 
+    def _sender_listed(self, message_id) -> bool:
+        """The From header only (Gmail's metadata format), read before the raw message."""
+        data = self._reader.get_json(f'{GMAIL}/messages/{message_id}?' + urlencode({'format': 'metadata', 'metadataHeaders': 'From'}))
+        if not isinstance(data, dict) or data.get('id') != message_id:
+            raise ConnectorRejected('Gmail message identity mismatch')
+        headers = (data.get('payload') or {}).get('headers') or []
+        values = [h.get('value') for h in headers if isinstance(h, dict) and str(h.get('name', '')).lower() == 'from']
+        return len(values) == 1 and senders_allowed(sender_domain_of(values[0]), self._senders)
+
     def refresh_resource(self, resource_id) -> ResourceSnapshot:
         return self._snapshot(resource_id)
 
@@ -391,9 +401,10 @@ class GmailLabelAdapter:
     provider = GMAIL_PROVIDER
     identity_issuer = GOOGLE_ISSUER
 
-    def __init__(self, *, mailbox, label, reader: GoogleReader | None, members: GoogleGroupMembers | None):
+    def __init__(self, *, mailbox, label, reader: GoogleReader | None, members: GoogleGroupMembers | None, sender_domains=()):
         self.collection_id = gmail_collection(mailbox, label)
         self.mailbox, self.label = email(mailbox), label
+        self._senders = normalize_senders(sender_domains)  # empty: every sender (ADR-115)
         self.prefixes = (GMAIL,)
         self._reader, self._members = reader, members
 
@@ -407,6 +418,8 @@ class GmailLabelAdapter:
         if not _MESSAGE.fullmatch(message_id):
             raise ConnectorRejected('Invalid Gmail message ID')
         try:
+            if self._senders and not self._sender_listed(message_id):
+                return ResourceSnapshot(message_id, 'deleted')  # outside the owner's sender filter: never downloaded
             data = self._reader.get_json(f'{GMAIL}/messages/{message_id}?format=raw')
         except GoogleError as exc:
             _throttled_or(exc)
@@ -429,6 +442,15 @@ class GmailLabelAdapter:
         if subjects is None:
             return ResourceSnapshot(message_id, 'access_revoked')
         return ResourceSnapshot(message_id, 'active', message_id, 'message/rfc822', payload, subjects)
+
+    def _sender_listed(self, message_id) -> bool:
+        """The From header only (Gmail's metadata format), read before the raw message."""
+        data = self._reader.get_json(f'{GMAIL}/messages/{message_id}?' + urlencode({'format': 'metadata', 'metadataHeaders': 'From'}))
+        if not isinstance(data, dict) or data.get('id') != message_id:
+            raise ConnectorRejected('Gmail message identity mismatch')
+        headers = (data.get('payload') or {}).get('headers') or []
+        values = [h.get('value') for h in headers if isinstance(h, dict) and str(h.get('name', '')).lower() == 'from']
+        return len(values) == 1 and senders_allowed(sender_domain_of(values[0]), self._senders)
 
     def refresh_resource(self, resource_id) -> ResourceSnapshot:
         return self._snapshot(resource_id)
@@ -483,7 +505,7 @@ def _history(value) -> str:
 
 # --- Assembly ------------------------------------------------------------------------------------------------------
 
-def google_adapter(provider, collection_id, *, key_info, admin_subject, group, request=https_request, clock=monotonic):
+def google_adapter(provider, collection_id, *, key_info, admin_subject, group, request=https_request, clock=monotonic, sender_domains=()):
     """The adapter for one collection; a separate least-scope token for content and for membership."""
     args = parse_collection(provider, collection_id)
     members = GoogleGroupMembers(group=group, token_source=ServiceAccountToken(key_info=key_info, scope=SCOPE_MEMBERS, subject=admin_subject,
@@ -492,7 +514,7 @@ def google_adapter(provider, collection_id, *, key_info, admin_subject, group, r
         adapter = SharedDriveAdapter(drive=args['drive'], reader=None, members=members)
         token = ServiceAccountToken(key_info=key_info, scope=SCOPE_DRIVE, enabled=True, request=request)  # the drive lists the account
     else:
-        adapter = GmailLabelAdapter(**args, reader=None, members=members)
+        adapter = GmailLabelAdapter(**args, reader=None, members=members, sender_domains=sender_domains)
         token = ServiceAccountToken(key_info=key_info, scope=SCOPE_GMAIL, subject=args['mailbox'], enabled=True, request=request)
     adapter._reader = GoogleReader(token_source=token, prefixes=adapter.prefixes, request=request)
     adapter.group_members = members

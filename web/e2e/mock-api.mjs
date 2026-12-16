@@ -79,13 +79,13 @@ const fresh = () => ({
       other_valid_from: "2026-02-01T00:00:00Z", other_valid_to: null, other_current: true }],
   connections: [{ request_id: "req-1", provider: "microsoft-teams-channel", kind: "Teams channel", label: "AP floor", status: "degraded", requested_by: "owner",
     requested_at: "2026-11-01T09:00:00Z", reviewed_at: "2026-11-02T09:00:00Z", sources: 42, last_sync_at: "2026-12-05T08:55:00Z", failures: 3,
-    last_error: "throttled", blocked_until: "2026-12-05T09:10:00Z", paused_at: null, readers: "Channel members" },
+    last_error: "throttled", blocked_until: "2026-12-05T09:10:00Z", paused_at: null, readers: "Channel members", sender_domains: null },
     { request_id: "req-2", provider: "slack-channel", kind: "Slack channel", label: "Northwind floor", status: "active", requested_by: "owner",
     requested_at: "2026-11-03T09:00:00Z", reviewed_at: "2026-11-03T10:00:00Z", sources: 7, last_sync_at: "2026-12-05T08:50:00Z", failures: 0,
-    last_error: null, blocked_until: null, paused_at: null, readers: "Channel members" },
+    last_error: null, blocked_until: null, paused_at: null, readers: "Channel members", sender_domains: null },
     { request_id: "req-3", provider: "microsoft-mailbox", kind: "Shared mailbox folder", label: "ap-changes inbox", status: "active", requested_by: "owner",
     requested_at: "2026-12-01T09:00:00Z", reviewed_at: "2026-12-01T10:00:00Z", sources: 12, last_sync_at: "2026-12-05T08:52:00Z", failures: 0,
-    last_error: null, blocked_until: null, paused_at: null, readers: "Members of AP Team" }],
+    last_error: null, blocked_until: null, paused_at: null, readers: "Members of AP Team", sender_domains: [] }],
   impactRules: 2,
   adminQueue: [{ request_id: "req-9", collection_id: "T0RULES1!!C0APFLOOR", requested_by: "priya", requested_at: "2026-12-04T09:00:00Z", provider: "slack-channel", label: "Kestrel channel" }],
   clients: [{ principal_id: "client-1", display_name: "Anita Rao", company: "Northwind", email: "a***@northwind.example", added_at: "2026-11-01T09:00:00+00:00" }],
@@ -391,9 +391,11 @@ createServer(async (req, res) => {
     const b = JSON.parse(body);
     if (b.link && !b.link.startsWith("https://app.slack.com/client/") && !b.link.startsWith("https://teams.microsoft.com/l/channel/"))
       return send(res, 422, { detail: "That is not a Teams channel link." });
-    state.connections.unshift({ request_id: `req-${calls.length}`, provider: b.provider, kind: b.provider === "slack-channel" ? "Slack channel" : "Teams channel",
+    const kinds = { "slack-channel": "Slack channel", "microsoft-mailbox": "Shared mailbox folder", "gmail-label": "Gmail label of a shared account" };
+    const mail = b.provider === "microsoft-mailbox" || b.provider === "gmail-label";
+    state.connections.unshift({ request_id: `req-${calls.length}`, provider: b.provider, kind: kinds[b.provider] ?? "Teams channel",
       label: b.label, status: "awaiting_admin_validation", requested_by: "owner", requested_at: "2026-12-05T09:00:00Z", reviewed_at: null, sources: 0,
-      last_sync_at: null, failures: 0, last_error: null, blocked_until: null });
+      last_sync_at: null, failures: 0, last_error: null, blocked_until: null, sender_domains: mail ? (b.sender_domains ?? []) : null });
     return send(res, 202, { request_id: `req-${calls.length}`, status: "awaiting_admin_validation" });
   }
   if (p === `${W}/governance/findings` && req.method === "GET") return send(res, 200, { findings: state.findings });
@@ -408,6 +410,13 @@ createServer(async (req, res) => {
     if (finding[2] === "retirement" && b.retire_on < "2026-04-02") return send(res, 409, { detail: "The end date must fall while the rule is in force" });
     state.findings = state.findings.filter((f) => f.id !== finding[1]);
     return send(res, finding[2] === "retirement" ? 201 : 200, finding[2] === "retirement" ? { candidate_id: "cand-retire" } : { status: "dismissed" });
+  }
+  const senders = /\/governance\/connections\/([^/]+)\/sender-domains$/.exec(p);
+  if (senders && req.method === "PUT") {
+    const c = state.connections.find((x) => x.request_id === senders[1]);
+    if (!c || c.sender_domains === null) return send(res, 404, { detail: "Connection unavailable" });
+    c.sender_domains = JSON.parse(body).domains;
+    return send(res, 200, { request_id: c.request_id, sender_domains: c.sender_domains, changed: true });
   }
   const control = /\/governance\/connections\/([^/]+)\/(pause|disconnect-impact|disconnect)$/.exec(p);
   if (control) {

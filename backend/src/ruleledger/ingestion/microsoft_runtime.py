@@ -25,9 +25,10 @@ class MicrosoftAdapterFactory:
             raise ConnectorRejected('Microsoft runtime scope unavailable')
         with self._connect() as connection, connection.transaction(), connection.cursor() as cur:
             cur.execute('''SELECT b.organization_id,b.workspace_id,b.request_id,b.registration_id::text,
-                b.collection_id,b.tenant_id::text,b.identity_issuer,c.provider
+                b.collection_id,b.tenant_id::text,b.identity_issuer,c.provider,f.domains
                 FROM connector_activations a JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
                 JOIN microsoft_broker_registrations b ON (b.organization_id,b.workspace_id,b.request_id)=(a.organization_id,a.workspace_id,a.request_id)
+                LEFT JOIN connection_sender_filters f ON (f.organization_id,f.workspace_id,f.request_id)=(a.organization_id,a.workspace_id,a.request_id)
                 WHERE a.organization_id=%s AND a.connection_id=%s AND c.status IN ('active','degraded')
                 AND a.broker_registration_id=b.registration_id AND a.tenant_id=b.tenant_id
                 AND a.collection_id=b.collection_id AND c.identity_issuer=b.identity_issuer''',
@@ -35,7 +36,7 @@ class MicrosoftAdapterFactory:
             row = cur.fetchone()
             if not row:
                 raise ConnectorRejected('Activated Microsoft registration unavailable')
-            reg,provider=Registration(*row[:7]),row[7]
+            reg,provider,senders=Registration(*row[:7]),row[7],tuple(row[8] or ())
             if reg.identity_issuer != f'https://login.microsoftonline.com/{reg.tenant_id}/v2.0':
                 raise ConnectorRejected('Microsoft issuer mismatch')
             employees=current_cohort(cur,reg)
@@ -44,7 +45,8 @@ class MicrosoftAdapterFactory:
             raise ConnectorRejected('Application tenant mismatch')
         broker=ConsentBroker(registration=reg,connection_factory=self._connect,read_credential=self._read,enabled=True)
         if provider!='microsoft-drive':
-            return conversation_adapter(provider,reg,token_source=token_source,employees=employees,broker=broker,request=self._request)
+            return conversation_adapter(provider,reg,token_source=token_source,employees=employees,broker=broker,request=self._request,
+                                        sender_domains=senders)
         reader=MicrosoftGraphReader(drive_id=reg.collection_id,token_source=token_source,
                                     download_hosts=self._hosts,enabled=True,request=self._request)
         access=MicrosoftEffectiveAccess(tenant_id=reg.tenant_id,drive_id=reg.collection_id,employees=employees,
@@ -52,7 +54,7 @@ class MicrosoftAdapterFactory:
         return MicrosoftDriveAdapter(drive_id=reg.collection_id,reader=reader,access=access)
 
 
-def conversation_adapter(provider, reg, *, token_source, employees, broker, request=https_request):
+def conversation_adapter(provider, reg, *, token_source, employees, broker, request=https_request, sender_domains=()):
     """Teams channel, transcript or mailbox adapter with its path-scoped reader and access proof."""
     from ruleledger.ingestion.microsoft_access import DelegatedConversationAccess, OrganizerAccess
     from ruleledger.ingestion.microsoft_conversations import ADAPTERS, MeetingTranscriptAdapter, parse_collection
@@ -67,6 +69,8 @@ def conversation_adapter(provider, reg, *, token_source, employees, broker, requ
         access = OrganizerAccess(organizer_id=args['organizer_id'], **pilot)
     else:
         access = DelegatedConversationAccess(prefixes=prefixes, **pilot)
+    if provider == 'microsoft-mailbox':
+        args = dict(args, sender_domains=sender_domains)  # owner's sender filter (ADR-115)
     adapter = ADAPTERS[provider](**args, reader=reader, access=access)
     if adapter.collection_id != reg.collection_id:
         raise ConnectorRejected('Non-canonical collection identifier')

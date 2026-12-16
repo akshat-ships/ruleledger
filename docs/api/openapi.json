@@ -517,10 +517,23 @@
        "microsoft-teams-channel",
        "microsoft-teams-transcripts",
        "microsoft-mailbox",
-       "slack-channel"
+       "slack-channel",
+       "google-drive",
+       "gmail-label"
       ],
       "title": "Provider",
       "type": "string"
+     },
+     "sender_domains": {
+      "default": [],
+      "items": {
+       "maxLength": 253,
+       "minLength": 3,
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Sender Domains",
+      "type": "array"
      }
     },
     "required": [
@@ -529,6 +542,26 @@
      "authorized"
     ],
     "title": "ConnectionRequest",
+    "type": "object"
+   },
+   "ConnectionSenders": {
+    "additionalProperties": false,
+    "properties": {
+     "domains": {
+      "items": {
+       "maxLength": 253,
+       "minLength": 3,
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Domains",
+      "type": "array"
+     }
+    },
+    "required": [
+     "domains"
+    ],
+    "title": "ConnectionSenders",
     "type": "object"
    },
    "Contact": {
@@ -3530,6 +3563,69 @@
      }
     ],
     "summary": "Pause Connection"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/connections/{request_id}/sender-domains": {
+   "put": {
+    "description": "Owner: read a mailbox connection's mail only from these sender domains; an empty list reads every sender.",
+    "operationId": "connection_senders_v1_workspaces__workspace_id__governance_connections__request_id__sender_domains_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "request_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9-]{1,64}$",
+       "title": "Request Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConnectionSenders"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Connection Senders"
    }
   },
   "/v1/workspaces/{workspace_id}/governance/connector-health": {

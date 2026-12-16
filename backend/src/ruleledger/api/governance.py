@@ -58,12 +58,22 @@ class MicrosoftConnectionRequest(Body):
     provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox','slack-channel']='microsoft-drive'
 
 
+SenderDomain=Annotated[str,Field(min_length=3,max_length=253)]
+
+
 class ConnectionRequest(Body):
-    provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox','slack-channel']
+    provider: Literal['microsoft-drive','microsoft-teams-channel','microsoft-teams-transcripts','microsoft-mailbox','slack-channel',
+                      'google-drive','gmail-label']
     label: Annotated[str,Field(min_length=1,max_length=80)]
     link: Annotated[str|None,Field(max_length=2000)]=None
     collection_id: Annotated[str|None,Field(pattern=r'^[A-Za-z0-9_!.-]{1,512}$')]=None
     authorized: StrictBool
+    # Mailbox kinds only: read mail from these domains (subdomains included) and nothing else. Empty: every sender.
+    sender_domains: Annotated[list[SenderDomain],Field(max_length=50)]=[]
+
+
+class ConnectionSenders(Body):
+    domains: Annotated[list[SenderDomain],Field(max_length=50)]
 
 
 class InboundAddressRequest(Body):
@@ -500,6 +510,11 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.post('/connections/{request_id}/pause')
     def pause_connection(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:ConnectionPause,identity=Depends(verified_identity)):
         return invoke(connection_requests.set_paused,workspace_id,identity,request_id=request_id,paused=body.paused)
+
+    @router.put('/connections/{request_id}/sender-domains')
+    def connection_senders(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],body:ConnectionSenders,identity=Depends(verified_identity)):
+        """Owner: read a mailbox connection's mail only from these sender domains; an empty list reads every sender."""
+        return invoke(connection_requests.set_sender_domains,workspace_id,identity,request_id=request_id,domains=body.domains)
 
     @router.get('/connections/{request_id}/disconnect-impact')
     def connection_impact(workspace_id:str,request_id:Annotated[str,Path(pattern=r'^[A-Za-z0-9-]{1,64}$')],identity=Depends(verified_identity)):

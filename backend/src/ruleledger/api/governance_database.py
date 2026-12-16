@@ -39,6 +39,8 @@ INSERT={
     'governance_audit':('organization_id','workspace_id','id','actor_id','action','subject_type','subject_id','details'),
     'source_audiences':('organization_id','workspace_id','source_id','audience','set_by','reason'),
     'inbound_addresses':('organization_id','workspace_id','id','local_part','label','allowed_domains','audience','created_by'),
+    # Owners narrow a mailbox connection to named sender domains (M41); updated in place, never deleted.
+    'connection_sender_filters':('organization_id','workspace_id','request_id','domains','set_by'),
     'review_targets':('organization_id','workspace_id','high_risk_days','normal_days','set_by'),
     'message_triage':('organization_id','workspace_id','source_id','revision_id','unit','locators','label','reason','method','decided_by','prompt_version'),
     'change_subscriptions':('organization_id','workspace_id','principal_id','topic_id','active'),
@@ -63,6 +65,7 @@ INSERT={
 UPDATE={name:('organization_id',) for name in ('identity_bindings','principals','workspace_memberships',
     'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}
 UPDATE.update(inbound_addresses=('disabled_at','disabled_by'),
+              connection_sender_filters=('domains','set_by','set_at'),
               source_audiences=('audience','set_by','set_at','reason'),
               revision_access_grants=('organization_id','revoked_at'),  # disconnecting withdraws access to that connection's evidence (M16)
               connector_connections=('status','generation','paused_at','paused_by'),

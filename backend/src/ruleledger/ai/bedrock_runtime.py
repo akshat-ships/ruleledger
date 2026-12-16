@@ -16,17 +16,21 @@ from ruleledger.ingestion.ocr import ocr_from_env
 STAGES=('embedding','rerank','generate','verify','extract')
 # Direct foundation IDs, or an Anthropic geographic inference profile (newer Claude models are served only through
 # one). A profile's geography must contain the deployment region, so processing stays in that geography; `global.`
-# profiles route anywhere and are refused (ADR-111).
+# profiles route anywhere and are refused (ADR-111). A deployment in India (Mumbai or Hyderabad) takes only `in.`
+# profiles, which route between those two regions; `apac.` would let prompts be processed outside India (ADR-116).
 DIRECT_ID=re.compile(r'(?:amazon|anthropic|cohere|meta|mistral|ai21|deepseek|openai|qwen)\.[a-z0-9][a-z0-9.-]*:[0-9]+')
-PROFILE_ID=re.compile(r'(us|eu|apac|jp)\.anthropic\.[a-z0-9][a-z0-9.-]*(?::[0-9]+)?')
-_GEOGRAPHY={'us':('us-',),'eu':('eu-',),'apac':('ap-',),'jp':('ap-northeast-1','ap-northeast-3')}
+PROFILE_ID=re.compile(r'(us|eu|apac|jp|in)\.anthropic\.[a-z0-9][a-z0-9.-]*(?::[0-9]+)?')
+_GEOGRAPHY={'us':('us-',),'eu':('eu-',),'apac':('ap-',),'jp':('ap-northeast-1','ap-northeast-3'),'in':('ap-south-1','ap-south-2')}
+INDIA=('ap-south-1','ap-south-2')
 
 
 def model_allowed(model_id,region):
     if DIRECT_ID.fullmatch(model_id):
         return True
     profile=PROFILE_ID.fullmatch(model_id)
-    return bool(profile) and region.startswith(_GEOGRAPHY[profile.group(1)])
+    if not profile or not region.startswith(_GEOGRAPHY[profile.group(1)]):
+        return False
+    return profile.group(1)=='in' or region not in INDIA  # in India, only profiles that stay in India
 
 
 class BedrockPolicy:

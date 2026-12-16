@@ -27,6 +27,7 @@ from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 from ruleledger.ingestion.blocks import MAX_PAYLOAD
+from ruleledger.domain.sender_domains import allowed as senders_allowed, domain_of as sender_domain_of, normalize as normalize_senders
 from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ConnectorThrottled, ResourceSnapshot, identifier
 from ruleledger.ingestion.microsoft_drive import CursorExpired, GraphError
 
@@ -305,9 +306,10 @@ class MeetingTranscriptAdapter(_DeltaAdapter):
 class SharedMailboxAdapter(_DeltaAdapter):
     provider = 'microsoft-mailbox'
 
-    def __init__(self, *, mailbox_id, folder_id, reader, access=None):
+    def __init__(self, *, mailbox_id, folder_id, reader, access=None, sender_domains=()):
         super().__init__(reader, access)
         self._mailbox, self._folder = guid(mailbox_id), opaque_id(folder_id)
+        self._senders = normalize_senders(sender_domains)  # empty: every sender (ADR-115)
         self.collection_id = f'{self._mailbox}!!{encode_part(self._folder)}'
         self._base = f'{GRAPH}/v1.0/users/{self._mailbox}'
         self._delta_prefix = urlsplit(f'{self._base}/mailFolders/{self._folder}/messages/delta').path
@@ -333,10 +335,20 @@ class SharedMailboxAdapter(_DeltaAdapter):
             raise ConnectorRejected('Mail message version unavailable')
         return change
 
+    def _sender_domain(self, message):
+        """Only the From address, read before the message itself, so mail from other senders is never downloaded."""
+        data = self._reader.get_json(f'{self._base}/messages/{message}?$select=id,from')
+        if not isinstance(data, dict) or data.get('id') != message:
+            raise ConnectorRejected('Mail message identity mismatch')
+        address = ((data.get('from') or {}).get('emailAddress') or {}).get('address')
+        return sender_domain_of(address) if isinstance(address, str) else None
+
     def _snapshot(self, message, hint):
         change = self._state(message)
         if change is None:
             return ResourceSnapshot(message, 'deleted')  # moved out of the selected folder
+        if self._senders and not senders_allowed(self._sender_domain(message), self._senders):
+            return ResourceSnapshot(message, 'deleted')  # outside the owner's sender filter: never downloaded
         payload = self._reader.download(f'{self._base}/messages/{message}/$value', max_bytes=MAX_PAYLOAD, accept='message/rfc822')
         if not isinstance(payload, bytes) or not payload or self._state(message) != change:
             raise ConnectorRejected('Mail message changed during fetch')

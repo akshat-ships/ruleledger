@@ -96,14 +96,16 @@ class GoogleAccessFactory:
         if organization_id != self._org:
             raise ConnectorRejected('Google runtime scope unavailable')
         with self._connect() as connection, connection.transaction(), connection.cursor() as cur:
-            cur.execute('''SELECT a.provider,a.collection_id,a.google_domain,a.readers_group_email,c.identity_issuer FROM connector_activations a
+            cur.execute('''SELECT a.provider,a.collection_id,a.google_domain,a.readers_group_email,c.identity_issuer,f.domains FROM connector_activations a
                 JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
+                LEFT JOIN connection_sender_filters f ON (f.organization_id,f.workspace_id,f.request_id)=(a.organization_id,a.workspace_id,a.request_id)
                 WHERE a.organization_id=%s AND a.connection_id=%s AND a.provider = ANY(%s) AND c.status IN ('active','degraded')
                   AND c.collection_id=a.collection_id''', (organization_id, connection_id, list(PROVIDERS)))
             row = cur.fetchone()
         if not row:
             raise ConnectorRejected('Activated Google connection unavailable')
-        provider, collection, domain, group, issuer = row
+        provider, collection, domain, group, issuer, senders = row
         if issuer != GOOGLE_ISSUER or domain != self._domain:
             raise ConnectorRejected('Google domain mismatch')
-        return google_adapter(provider, collection, key_info=self._key(), admin_subject=self._admin, group=group, request=self._request)
+        return google_adapter(provider, collection, key_info=self._key(), admin_subject=self._admin, group=group, request=self._request,
+                              sender_domains=tuple(senders or ()) if provider == GMAIL_PROVIDER else ())
