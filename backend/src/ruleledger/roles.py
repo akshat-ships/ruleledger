@@ -17,13 +17,13 @@ WORKER_TABLES = ('source_resources', 'source_revisions', 'workspace_sources', 'r
                  'connector_changes', 'connector_schedules', 'revision_access_grants', 'inference_budgets', 'inference_usage', 'answer_jobs',
                  'claim_embeddings', 'revision_metadata', 'source_version_proposals', 'knowledge_findings', 'capability_calculations',
                  'message_triage', 'notifications', 'change_fanout', 'document_edit_drafts', 'edit_draft_scans', 'candidate_step_alerts',
-                 'approval_links', 'extraction_drops')
+                 'approval_links', 'extraction_drops', 'teams_meetings')
 WORKER_READ = ('extraction_policies', 'source_authority', 'claim_catalog', 'workspace_capabilities', 'capability_bindings', 'entities',
                'entity_aliases', 'change_subscriptions', 'topic_policies', 'knowledge_topics', 'publications', 'claim_versions',
                'version_evidence', 'principal_contacts', 'notification_preferences', 'workspaces', 'candidates', 'approval_chains',
                'approval_chain_steps', 'approval_chain_members', 'candidate_chains', 'candidate_approval_votes',
                'candidate_approval_delegations', 'external_approvers', 'source_audiences', 'candidate_step_members',
-               'connection_sender_filters')
+               'connection_sender_filters', 'knowledge_submissions')
 
 
 @dataclass(frozen=True)
@@ -77,6 +77,8 @@ def plan(kind):
                 Grant('SELECT', ('quarantined_uploads',), ('organization_id', 'workspace_id', 'id', 'title')),
                 Grant('UPDATE', ('candidate_step_alerts',), ('delivered_at', 'delivered_to')),
                 Grant('UPDATE', ('approval_links',), ('revoked_at',)),
+                # A meeting's transcript becomes a submission the owner decides (M45); the worker can add one, never decide it.
+                Grant('INSERT', ('knowledge_submissions',), ('organization_id', 'workspace_id', 'id', 'kind', 'author_id', 'title', 'payload')),
                 Grant('UPDATE', ('notification_preferences',), ('last_digest_at',)),
                 Grant('SELECT', ('teams_replies', 'teams_conversations')),
                 Grant('UPDATE', ('teams_replies',), api.TEAMS_WORKER_COLUMNS),

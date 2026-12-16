@@ -25,17 +25,19 @@ import re
 from uuid import UUID
 
 from fastapi import APIRouter, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from ruleledger.domain import teams_cards
 from ruleledger.ingestion.teams_bot import BotAuthDenied
 from ruleledger.persistence import teams as teams_store
 from ruleledger.persistence import teams_channels
+from ruleledger.persistence import teams_meetings
 from ruleledger.persistence.teams_channels import teams_issuer
 from ruleledger.persistence import approval_delivery
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.answer_jobs import JobUnavailable, QueueLimit, RequestConflict, record_feedback, submit
 from ruleledger.persistence.authorization import IdentityReference
+from ruleledger.persistence.capture import forward_message
 from ruleledger.persistence.human_review import escalate_question
 from ruleledger.persistence.publication import PublicationRejected
 
@@ -51,11 +53,29 @@ class TeamsBinding:
     client: object     # BotConnectorClient
 
 
-def _text(activity) -> str:
-    raw = activity.get('text') if isinstance(activity.get('text'), str) else ''
+def _plain(raw) -> str:
+    raw = raw if isinstance(raw, str) else ''
     raw = re.sub(r'<at>.*?</at>', ' ', raw)          # mentions
     raw = html.unescape(re.sub(r'<[^>]+>', ' ', raw))  # Teams may send light HTML
     return re.sub(r'\s+', ' ', raw).strip()
+
+
+def _text(activity) -> str:
+    return _plain(activity.get('text'))
+
+
+MEETING_ADDED = ("Ruleledger was added to this meeting. After the meeting ends, its transcript goes to the process owner, who decides "
+                 "whether anything in it changes a rule. Nothing more is posted here. To stop it, remove Ruleledger from the meeting.")
+MEETING_REFUSED = ("Ruleledger won't read this meeting: the person who added it isn't linked to a Ruleledger workspace. "
+                   "Nothing from this meeting is read.")
+MEETING_END = 'application/vnd.microsoft.meetingEnd'
+SEND_COMMAND = 'sendToRuleledger'  # the message action in the app package (integrations/teams)
+SENT = 'Sent to Ruleledger. The process owner reviews it before anything becomes a rule.'
+
+
+def _task_message(text):
+    """The reply Teams shows after a message action: a small dialog with this text."""
+    return JSONResponse({'task': {'type': 'message', 'value': text}})
 
 
 def _asked_at(activity) -> datetime:
@@ -157,6 +177,65 @@ def teams_router(settings, binding: TeamsBinding, *, answer_connection_factory, 
         return reply(activity, teams_cards.text_activity(
             f"Sent to {reviewer}. Their answer goes to the process owner for review before it becomes a rule; you can follow it under Capture in Ruleledger."))
 
+    def handle_send(activity, identity):
+        """"Send to Ruleledger" on a message: it becomes a submission the process owner accepts or rejects (ADR-117)."""
+        value = activity.get('value') if isinstance(activity.get('value'), dict) else {}
+        if value.get('commandId') != SEND_COMMAND or value.get('commandContext') != 'message':
+            return _task_message("That action isn't available.")
+        message = value.get('messagePayload') if isinstance(value.get('messagePayload'), dict) else {}
+        body = message.get('body') if isinstance(message.get('body'), dict) else {}
+        text = _plain(body.get('content'))
+        if not text:
+            return _task_message("There's no text in that message to send. Attachments and images can't be sent yet.")
+        if len(text) > 4000:
+            return _task_message('That message is too long to send (over 4,000 characters). Upload it as a document instead.')
+        sender = message.get('from') if isinstance(message.get('from'), dict) else {}
+        author = ((sender.get('user') or {}).get('displayName') if isinstance(sender.get('user'), dict) else None) \
+            or ((sender.get('application') or {}).get('displayName') if isinstance(sender.get('application'), dict) else None) or 'Someone'
+        data = value.get('data') if isinstance(value.get('data'), dict) else {}
+        note = data.get('note') if isinstance(data.get('note'), str) else ''
+        sent_at = message.get('createdDateTime') if isinstance(message.get('createdDateTime'), str) else ''
+        try:
+            with governance_connection_factory(settings) as conn:
+                forward_message(conn, organization_id=org, workspace_id=workspace, identity=identity, request_key='teams:' + activity['id'],
+                                author_name=str(author)[:200], sent_at=sent_at[:40], text=text, note=note.strip()[:1000])
+        except PublicationRejected as exc:
+            # Not a member (or not linked), or text the store refuses (control characters): say which, never echo it.
+            return _task_message(teams_cards.NOT_LINKED if str(exc) == 'Review unavailable' else "That message can't be sent as it is.")
+        except Exception:
+            log.warning('Teams message could not be sent to Ruleledger')  # never log content
+            return _task_message("I couldn't send that just now. Please try again in a few minutes.")
+        return _task_message(SENT)
+
+    def handle_meeting(activity, conversation, identity):
+        """A meeting chat (ADR-118): the app was added or removed, or the meeting ended. Ordinary chat is ignored."""
+        data = activity.get('channelData') if isinstance(activity.get('channelData'), dict) else {}
+        meeting = data.get('meeting') if isinstance(data.get('meeting'), dict) else {}
+        recipient = (activity.get('recipient') or {}).get('id')
+        chat = conversation['id']
+        try:
+            if activity.get('type') == 'conversationUpdate':
+                added = any(isinstance(m, dict) and m.get('id') == recipient for m in activity.get('membersAdded') or [])
+                removed = any(isinstance(m, dict) and m.get('id') == recipient for m in activity.get('membersRemoved') or [])
+                if added and isinstance(meeting.get('id'), str) and identity is not None:
+                    try:
+                        with governance_connection_factory(settings) as conn:
+                            teams_meetings.record_install(conn, organization_id=org, workspace_id=workspace, identity=identity, chat_id=chat,
+                                                          meeting_id=meeting['id'], service_url=activity['serviceUrl'])
+                    except PublicationRejected:
+                        return reply(activity, teams_cards.text_activity(MEETING_REFUSED))
+                    return reply(activity, teams_cards.text_activity(MEETING_ADDED))
+                if removed:
+                    with governance_connection_factory(settings) as conn:
+                        teams_meetings.record_removed(conn, organization_id=org, chat_id=chat)
+            elif activity.get('type') == 'event' and activity.get('name') == MEETING_END:
+                value = activity.get('value') if isinstance(activity.get('value'), dict) else {}
+                with governance_connection_factory(settings) as conn:
+                    teams_meetings.record_end(conn, organization_id=org, chat_id=chat, title=value.get('Title'))
+        except Exception:
+            log.warning('Teams meeting event could not be recorded')  # never log content or identifiers
+        return None
+
     def remember(activity, identity, conversation):
         """Where this person's chat with the bot is, so approval cards can reach them (their own row only)."""
         try:
@@ -186,13 +265,29 @@ def teams_router(settings, binding: TeamsBinding, *, answer_connection_factory, 
         channel_tenant = ((activity.get('channelData') or {}).get('tenant') or {}).get('id') if isinstance(activity.get('channelData'), dict) else None
         try:
             teams_store.check_service_url(activity.get('serviceUrl'), settings.teams_service_hosts)
-            object_id = str(UUID(sender.get('aadObjectId')))
         except (teams_store.TeamsRejected, ValueError, TypeError, AttributeError):
             return Response(status_code=403)
+        try:
+            object_id = str(UUID(sender.get('aadObjectId')))
+        except (ValueError, TypeError, AttributeError):
+            object_id = None
+        meeting_end = activity.get('type') == 'event' and activity.get('name') == MEETING_END
+        if object_id is None and not meeting_end:  # only a meeting's end may come without a person
+            return Response(status_code=403)
+        send = activity.get('type') == 'invoke' and activity.get('name') == 'composeExtension/submitAction'
+        # A message action works wherever the person is (chats, group chats, channels); everything else only in
+        # one-to-one chats and channels of teams the app is in. Always our tenant only.
         if conversation.get('tenantId', channel_tenant) != tenant or channel_tenant not in (None, tenant) \
-                or conversation.get('conversationType') not in ('personal', 'channel') or not isinstance(conversation.get('id'), str) \
+                or conversation.get('conversationType') not in ('personal', 'channel', 'groupChat') or not isinstance(conversation.get('id'), str) \
                 or not isinstance(activity.get('id'), str) or not 0 < len(activity['id']) <= 200:
-            return Response(status_code=403)  # one-to-one chats and channels from our tenant only
+            return Response(status_code=403)
+        if send:
+            return handle_send(activity, IdentityReference(issuer, object_id))
+        if conversation['conversationType'] == 'groupChat':  # meeting chats: install, removal and end only; never answers there
+            handle_meeting(activity, conversation, IdentityReference(issuer, object_id) if object_id else None)
+            return Response(status_code=200)
+        if object_id is None:
+            return Response(status_code=403)
         if conversation['conversationType'] == 'channel':
             handle_channel(activity, conversation)
             return Response(status_code=200)

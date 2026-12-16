@@ -630,17 +630,20 @@ function Submissions() {
   useEffect(load, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!items) return <SkeletonRows rows={2} />;
-  if (!items.length) return <Empty icon={MessageSquare} title="Nothing submitted">Expert answers and know-how notes wait here for you.</Empty>;
+  if (!items.length) return <Empty icon={MessageSquare} title="Nothing submitted">Expert answers, know-how notes and messages sent from Teams wait here for you.</Empty>;
   return (
     <ul className="space-y-3">
       {items.map((s) => (
         <Card as="li" key={s.submission_id} className="space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold">{s.title}</p>
-            <Pill>{s.kind === "expert_reply" ? "Expert answer" : "Know-how"}</Pill>
+            <Pill>{s.kind === "expert_reply" ? "Expert answer" : s.kind === "forwarded_message" ? "From Teams" : s.kind === "meeting_transcript" ? "Meeting transcript" : "Know-how"}</Pill>
           </div>
           {s.messages.map((m, i) => (
-            <p key={i} className={cx("whitespace-pre-line text-sm", i === 0 && s.kind === "expert_reply" ? "text-muted" : "text-ink")}>{m}</p>
+            <p key={i} className={cx("whitespace-pre-line text-sm", i === 0 && s.kind === "expert_reply" ? "text-muted" : "text-ink")}>
+              {s.kind === "forwarded_message" && i === 1 && <span className="font-semibold">Their note: </span>}
+              {m}
+            </p>
           ))}
           <p className="font-mono text-[12px] text-muted">from {s.author_id} · {fmtDate(s.submitted_at)}</p>
           <TextArea label="Why" value={notes[s.submission_id] ?? ""} onChange={(v) => setNotes({ ...notes, [s.submission_id]: v })} rows={2} required

@@ -21,6 +21,7 @@ NAMESPACE='Ruleledger'
 LANES={'connector':('connector',),'ingestion':('parse','discover','extract','draft'),
        'answer':('index','answer','teams'),'governance':('scan','audience','approvals','distribute','deliver'),
        'all':('connector','parse','discover','extract','draft','index','answer','teams','scan','audience','approvals','distribute','deliver')}
+MEETING_INTERVAL_SECONDS=60.0
 SCAN_INTERVAL_SECONDS=900
 AUDIENCE_INTERVAL_SECONDS=300  # who may read uploaded documents follows membership within minutes
 ALERT_INTERVAL_SECONDS=300  # approval reminders and escalations  # outdated/disagreement scan per worker; idempotent, so overlap is harmless
@@ -41,6 +42,7 @@ class WorkerConfig:
     teams_client: object = field(default=None,repr=False)  # BotConnectorClient; Teams answers are not sent without it
     teams_answer_detail: str | None = None  # 'full' or 'link' (see domain.teams_cards)
     teams_tenant_id: str | None = None  # with teams_client: approval cards go to approvers' bot chats
+    meeting_reader: object = field(default=None,repr=False)  # ingestion.teams_meetings.MeetingTranscriptReader; None leaves meetings unread
     ocr: object = field(default=None,repr=False)  # ingestion.ocr.TesseractOcr: scans and photos are read; None sends them to review
 
     def validate(self,lane):
@@ -100,6 +102,7 @@ class Worker:
         self._last_scan=None
         self._last_alerts=None
         self._last_audience=None
+        self._last_meetings=None
 
     def _step(self,stage,connection):
         c=self.config
@@ -124,7 +127,12 @@ class Worker:
         if stage=='teams':
             if c.teams_client is None:
                 return False  # no bot configured
-            return teams.send_replies(connection,org,client=c.teams_client,app_url=c.app_url,detail=c.teams_answer_detail,limit=10)>0
+            sent=teams.send_replies(connection,org,client=c.teams_client,app_url=c.app_url,detail=c.teams_answer_detail,limit=10)>0
+            if c.meeting_reader is not None and (self._last_meetings is None or self.clock()-self._last_meetings>=MEETING_INTERVAL_SECONDS):
+                self._last_meetings=self.clock()
+                from ruleledger.persistence.teams_meetings import capture_due
+                capture_due(connection,c.meeting_reader,organization_id=org,limit=5)  # ended meetings' transcripts, for owner review (ADR-118)
+            return sent
         if stage=='scan':
             if self._last_scan is not None and self.clock()-self._last_scan<SCAN_INTERVAL_SECONDS:
                 return False
@@ -152,11 +160,11 @@ class Worker:
                 return False  # no channel configured: notifications stay in the app
             done=delivery.deliver_notifications(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
             digests=delivery.send_digests(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
-            teams=None
+            teams_route=None  # not `teams`: that name is the module the 'teams' stage uses
             if c.teams_client is not None and c.teams_tenant_id:
                 from ruleledger.persistence.teams_channels import teams_issuer
-                teams=dict(client=c.teams_client,issuer=teams_issuer(c.teams_tenant_id),detail=c.teams_answer_detail)
-            alerts=approval_delivery.deliver_alerts(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20,teams=teams)
+                teams_route=dict(client=c.teams_client,issuer=teams_issuer(c.teams_tenant_id),detail=c.teams_answer_detail)
+            alerts=approval_delivery.deliver_alerts(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20,teams=teams_route)
             return bool(done['sent'] or done['suppressed'] or digests or alerts)
         raise ValueError('Unknown worker stage')
 

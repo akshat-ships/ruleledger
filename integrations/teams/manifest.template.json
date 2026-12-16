@@ -12,18 +12,36 @@
   "name": { "short": "Ruleledger", "full": "Ruleledger approved rules" },
   "description": {
     "short": "Ask about your team's approved finance rules.",
-    "full": "Ask Ruleledger about your team's approved rules in a private chat. Answers come only from approved rules you are allowed to see, with their sources and the date they apply from. If nothing approved covers a question, you can send it to an expert. You are notified when a rule you follow changes, and approvers can approve changes from the chat. Added to a team, it notices rule changes agreed in channels your organization has connected, so they reach review quickly; it never answers or repeats rules in a channel."
+    "full": "Ask Ruleledger about your team's approved rules in a private chat. Answers come only from approved rules you are allowed to see, with their sources and the date they apply from. If nothing approved covers a question, you can send it to an expert. You are notified when a rule you follow changes, and approvers can approve changes from the chat. Use Send to Ruleledger on any message that changes how work is done: it goes to your process owner, who decides whether it becomes a rule. Added to a team, it notices rule changes agreed in channels your organization has connected, so they reach review quickly; it never answers or repeats rules in a channel. Added to a meeting, it tells everyone in the meeting chat, and after the meeting its transcript goes to the process owner for review."
   },
   "icons": { "color": "color.png", "outline": "outline.png" },
-  "accentColor": "#1E5B4F",
+  "accentColor": "#0E2A47",
   "bots": [
     {
       "botId": "{{APP_ID}}",
-      "scopes": ["personal", "team"],
+      "scopes": ["personal", "team", "groupChat"],
       "supportsFiles": false,
       "isNotificationOnly": false,
       "commandLists": [
         { "scopes": ["personal"], "commands": [{ "title": "help", "description": "What you can ask Ruleledger" }] }
+      ]
+    }
+  ],
+  "composeExtensions": [
+    {
+      "botId": "{{APP_ID}}",
+      "commands": [
+        {
+          "id": "sendToRuleledger",
+          "type": "action",
+          "title": "Send to Ruleledger",
+          "description": "Send this message to your process owner as a possible rule change",
+          "context": ["message"],
+          "fetchTask": false,
+          "parameters": [
+            { "name": "note", "title": "What does it change?", "description": "Optional: the rule or step this message changes", "inputType": "textarea" }
+          ]
+        }
       ]
     }
   ],
@@ -33,7 +51,9 @@
     "permissions": {
       "resourceSpecific": [
         { "name": "ChannelMessage.Read.Group", "type": "Application" },
-        { "name": "ChannelMember.Read.Group", "type": "Application" }
+        { "name": "ChannelMember.Read.Group", "type": "Application" },
+        { "name": "OnlineMeeting.ReadBasic.Chat", "type": "Application" },
+        { "name": "OnlineMeetingTranscript.Read.Chat", "type": "Application" }
       ]
     }
   },
