@@ -3,6 +3,8 @@
 import json
 import os
 import unittest
+
+from ruleledger.persistence.authorization import IdentityReference
 from uuid import uuid4
 
 from ruleledger.persistence.document_edits import check, diff
@@ -107,6 +109,28 @@ class CaptureDatabaseTests(ChangeFixture, unittest.TestCase):
         self.assertEqual(decide_submission(self.db, **self.scope, identity=self.who['owner'], submission_id=sid, accept=False,
                                            rationale='Already covered')['status'], 'rejected')
         self.assertEqual(self.db.execute("SELECT count(*) FROM quarantined_uploads").fetchone()[0], 0)
+
+    def test_a_message_sent_from_teams_waits_for_the_owner(self):
+        from ruleledger.persistence.capture import decide_submission, forward_message, list_submissions
+        from ruleledger.persistence.publication import PublicationRejected
+        args = dict(request_key='teams:act-9', author_name='Rohan Mehta', sent_at='2026-12-16T10:15:00Z',
+                    text='Northwind: tolerance 3% from Monday', note='Price tolerance for Northwind')
+        sid = forward_message(self.db, **self.scope, identity=self.who['ravi'], **args)
+        self.assertEqual(forward_message(self.db, **self.scope, identity=self.who['ravi'], **args), sid)  # a resent action: same submission
+        self.assertEqual(self.db.execute("SELECT count(*) FROM knowledge_submissions WHERE kind='forwarded_message'").fetchone()[0], 1)
+        (item,) = [i for i in list_submissions(self.db, **self.scope, identity=self.who['owner']) if i['submission_id'] == sid]
+        self.assertEqual((item['kind'], item['author_id'], item['title']), ('forwarded_message', 'ravi', 'From Teams: Northwind: tolerance 3% from Monday'))
+        self.assertEqual(item['messages'], ['Northwind: tolerance 3% from Monday', 'Price tolerance for Northwind'])
+        payload = self.db.execute('SELECT payload FROM knowledge_submissions WHERE id=%s', (sid,)).fetchone()[0]
+        self.assertEqual((payload['value'][0]['from']['user']['displayName'], payload['value'][1]['replyToId']), ('Rohan Mehta', '1'))
+        without_note = forward_message(self.db, **self.scope, identity=self.who['ravi'], **dict(args, request_key='teams:act-10', note=''))
+        self.assertEqual(len(self.db.execute('SELECT payload FROM knowledge_submissions WHERE id=%s', (without_note,)).fetchone()[0]['value']), 1)
+        with self.assertRaises(PublicationRejected):
+            forward_message(self.db, **self.scope, identity=IdentityReference('https://id.example', 'stranger'), **dict(args, request_key='teams:x'))
+        with self.assertRaises(PublicationRejected):
+            forward_message(self.db, **self.scope, identity=self.who['ravi'], **dict(args, request_key='teams:y', text=''))
+        self.assertEqual(decide_submission(self.db, **self.scope, identity=self.who['owner'], submission_id=sid, accept=False,
+                                           rationale='Not a rule')['status'], 'rejected')
 
     def source(self, source_id, text):
         from ruleledger.ingestion.intake import process_one, register_revision

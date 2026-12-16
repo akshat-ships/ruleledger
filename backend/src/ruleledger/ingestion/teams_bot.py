@@ -156,6 +156,22 @@ class BotConnectorClient:
             raise BotSendFailed('Bot Connector refused the activity')
 
 
+    def get_json(self, service_url: str, path: str) -> dict:
+        """A read from the Bot Connector service (meeting details), same hosts and token as sending."""
+        from ruleledger.persistence.teams import check_service_url
+        base = check_service_url(service_url, self._hosts)
+        if not isinstance(path, str) or not path.startswith('v1/meetings/') or '..' in path or len(path) > 1000:
+            raise BotSendFailed('Bot Connector path refused')
+        try:
+            result = self._request('GET', base + path, headers={'Authorization': 'Bearer ' + self._token_source.token(), 'Accept': 'application/json'},
+                                   body=None, max_bytes=65536)
+        except Exception:
+            raise BotSendFailed('Bot Connector unavailable') from None
+        if not isinstance(result, HttpResult) or result.status != 200:
+            raise BotSendFailed('Bot Connector refused the request')
+        return _json(result)
+
+
 def bot_client(*, app_id: str, tenant_id: str, secret_provider, allowed_hosts: tuple[str, ...], request=https_request) -> BotConnectorClient:
     """The bot's outbound client: single-tenant Entra app credentials, Bot Framework scope. No network until first send."""
     from ruleledger.ingestion.microsoft_transport import EntraApplicationToken

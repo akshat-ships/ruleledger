@@ -62,6 +62,34 @@ def capture_know_how(connection, *, organization_id, workspace_id, identity, ans
         return submission
 
 
+def forward_message(connection, *, organization_id, workspace_id, identity, request_key, author_name, sent_at, text, note, origin='Teams'):
+    """A member sends a message they saw (in Teams) to Ruleledger, with a note on what it changes; returns the submission ID.
+
+    The message keeps its author's display name and time, and the note follows as a reply, so triage reads it in context.
+    `request_key` (the Teams activity ID) makes a resend of the same action return the same submission.
+    """
+    from hashlib import sha256
+    from ruleledger.persistence.human_review import _actor
+    text = _text(text, 4000)
+    note = _text(note, 1000, required=False)
+    author_name = _text(author_name, 200, required=False) or 'Someone'
+    if not isinstance(request_key, str) or not 0 < len(request_key) <= 300 or not isinstance(sent_at, str) or len(sent_at) > 40:
+        raise PublicationRejected('Invalid message reference')
+    scope = (organization_id, workspace_id)
+    submission = 'fwd-' + sha256(f'{organization_id}\0{workspace_id}\0{request_key}'.encode()).hexdigest()[:32]
+    with connection.transaction(), connection.cursor() as cur:
+        sender = _actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
+        first = _message('1', author_name, text)
+        if sent_at:
+            first['createdDateTime'] = sent_at
+        payload = {'value': [first] + ([_message('2', sender, note, reply_to='1')] if note else [])}
+        summary = ' '.join(text.split())[:120]
+        cur.execute('''INSERT INTO knowledge_submissions (organization_id,workspace_id,id,kind,author_id,title,payload)
+            VALUES (%s,%s,%s,'forwarded_message',%s,%s,%s::jsonb) ON CONFLICT DO NOTHING''',
+                    (*scope, submission, sender, f'From {origin}: {summary}'[:200], json.dumps(payload)))
+        return submission
+
+
 def reply_to_question(connection, *, organization_id, workspace_id, identity, job_id, reply):
     """The assigned expert answers an escalated question; the review closes and the reply waits for an owner."""
     from ruleledger.persistence.human_review import _question
@@ -92,8 +120,28 @@ def list_submissions(connection, *, organization_id, workspace_id, identity, sta
         _actor(cur, scope, identity, ('owner',))
         cur.execute('''SELECT id,kind,job_id,author_id,title,payload,submitted_at,upload_id FROM knowledge_submissions
             WHERE organization_id=%s AND workspace_id=%s AND status=%s ORDER BY submitted_at,id LIMIT 200''', (*scope, status))
-        return [dict(submission_id=i, kind=k, job_id=j, author_id=a, title=t, messages=[m['body']['content'] for m in p['value']],
+        return [dict(submission_id=i, kind=k, job_id=j, author_id=a, title=t, messages=_preview(k, p),
                      submitted_at=s, upload_id=u) for i, k, j, a, t, p, s, u in cur.fetchall()]
+
+
+def _preview(kind, payload):
+    """What the owner reads before deciding. A transcript shows its first turns, not all of it."""
+    if kind != 'meeting_transcript' or 'vtt' not in payload:  # erased transcripts carry the erasure notice as a message
+        return [m['body']['content'] for m in payload.get('value', [])]
+    from ruleledger.ingestion.communications import parse_cues
+
+    class Turns:
+        def __init__(self):
+            self.items = []
+
+        def add(self, _kind, _locator, content):
+            self.items.append(content)
+    turns = Turns()
+    parse_cues(payload.get('vtt', '').encode('utf-8'), turns)
+    head = turns.items[:8]
+    more = len(turns.items) - len(head)
+    note = f'{len(turns.items)} turns' + (' (cut to the first 1.5 million characters)' if payload.get('truncated') else '')
+    return [f'Transcript, {note}.'] + head + ([f'and {more} more turns'] if more > 0 else [])
 
 
 def decide_submission(connection, *, organization_id, workspace_id, identity, submission_id, accept, rationale, object_store=None):
@@ -106,12 +154,12 @@ def decide_submission(connection, *, organization_id, workspace_id, identity, su
     scope = (organization_id, workspace_id)
     with connection.cursor() as cur:
         owner = _actor(cur, scope, identity, ('owner',))
-        cur.execute('''SELECT title,payload,status,upload_id FROM knowledge_submissions WHERE organization_id=%s AND workspace_id=%s AND id=%s''',
+        cur.execute('''SELECT title,payload,status,upload_id,kind FROM knowledge_submissions WHERE organization_id=%s AND workspace_id=%s AND id=%s''',
                     (*scope, submission_id))
         row = cur.fetchone()
     if row is None:
         raise PublicationRejected('Submission unavailable')
-    title, payload, status, upload_id = row
+    title, payload, status, upload_id, kind = row
     if status != 'pending':
         if (status == 'accepted') == accept:
             return dict(status=status, upload_id=upload_id)  # idempotent repeat
@@ -120,7 +168,7 @@ def decide_submission(connection, *, organization_id, workspace_id, identity, su
     if accept:
         # The upload's own request key makes a retry after a failure here idempotent.
         upload = submit_binary_upload(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity,
-                                      title=title, media_type='application/json', payload=json.dumps(payload, ensure_ascii=False).encode(),
+                                      title=title, **_as_upload(kind, payload),
                                       request_key='submission-' + submission_id.replace('-', '')[:100], authorized=True,
                                       object_store=object_store)['upload_id']
     with connection.transaction(), connection.cursor() as cur:
@@ -132,6 +180,15 @@ def decide_submission(connection, *, organization_id, workspace_id, identity, su
         audit(cur, scope, actor=owner, action='accept_submission' if accept else 'reject_submission', subject_type='knowledge_submission',
               subject_id=submission_id, upload_id=upload, rationale=rationale)
     return dict(status='accepted' if accept else 'rejected', upload_id=upload)
+
+
+def _as_upload(kind, payload):
+    """A transcript goes in as WebVTT, so the transcript parser reads its cues; everything else as a chat export."""
+    if kind == 'meeting_transcript':
+        if not isinstance(payload.get('vtt'), str) or not payload['vtt'].strip():
+            raise PublicationRejected('Submission unavailable')  # erased
+        return dict(media_type='text/vtt', payload=payload['vtt'].encode('utf-8'))
+    return dict(media_type='application/json', payload=json.dumps(payload, ensure_ascii=False).encode())
 
 
 def my_escalations(connection, *, organization_id, workspace_id, identity):

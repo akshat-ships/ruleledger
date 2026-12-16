@@ -242,6 +242,23 @@ class WorkerConfigTests(unittest.TestCase):
         WorkerConfig('a', factory, teams_client=object(), teams_answer_detail='link', app_url='https://app.example').validate('governance')
         WorkerConfig('a', factory).validate('governance')  # no bot: the stage does nothing
 
+    def test_ended_meetings_are_read_at_most_once_a_minute(self):
+        from ruleledger.worker import Worker, WorkerConfig
+        now = [100.0]
+        reader = object()
+        with patch.object(WorkerConfig, 'validate'):  # the answer lane's models are beside the point here
+            worker = Worker(WorkerConfig('a', lambda: None, teams_client=object(), teams_answer_detail='link', app_url='https://app.example',
+                                         meeting_reader=reader), lane='answer', clock=lambda: now[0])
+        with patch('ruleledger.persistence.teams.send_replies', return_value=0), \
+                patch('ruleledger.persistence.teams_meetings.capture_due') as capture:
+            worker._step('teams', 'conn')
+            now[0] += 30
+            worker._step('teams', 'conn')
+            now[0] += 31
+            worker._step('teams', 'conn')
+        self.assertEqual(capture.call_count, 2)
+        self.assertIs(capture.call_args.args[1], reader)
+
 
 @unittest.skipUnless(importlib.util.find_spec('fastapi') and importlib.util.find_spec('jwt'), 'API dependencies not installed')
 class EndpointTests(unittest.TestCase):
@@ -277,7 +294,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.post(activity(), auth='Bearer bad').status_code, 401)
         other = activity(conversation={'id': 'c', 'conversationType': 'personal', 'tenantId': 'ffffffff-ffff-ffff-ffff-ffffffffffff'},
                          channelData={'tenant': {'id': 'ffffffff-ffff-ffff-ffff-ffffffffffff'}})
-        for act in (activity(conversation={'id': 'c', 'conversationType': 'groupChat', 'tenantId': TENANT}), other,
+        for act in (activity(conversation={'id': 'c', 'conversationType': 'meeting', 'tenantId': TENANT}), other,
                     activity(serviceUrl='https://evil.example/'), activity(**{'from': {'id': '29:x'}})):
             with self.subTest(act=act):
                 self.assertEqual(self.post(act).status_code, 403)
@@ -369,6 +386,77 @@ class EndpointTests(unittest.TestCase):
         with patch('ruleledger.persistence.approval_delivery.card_vote', side_effect=ChainUnavailable('This change was edited or is no longer waiting at this step. Open it in Ruleledger.')):
             self.post(activity(text=None, value={**value, 'rationale': 'ok'}))
         self.assertIn('was edited', self.replies()[-1]['text'])
+
+    def meeting(self, **overrides):
+        base = dict(conversation={'id': '19:meeting_abc@thread.v2', 'conversationType': 'groupChat', 'tenantId': TENANT},
+                    channelData={'tenant': {'id': TENANT}, 'meeting': {'id': 'MCMxOTptZWV0aW5n'}})
+        base.update(overrides)
+        return activity(**base)
+
+    def test_added_to_a_meeting_it_tells_everyone_and_records_it(self):
+        with patch('ruleledger.persistence.teams_meetings.record_install', return_value=True) as install:
+            self.assertEqual(self.post(self.meeting(type='conversationUpdate', text=None, membersAdded=[{'id': f'28:{APP_ID}'}])).status_code, 200)
+        kwargs = install.call_args.kwargs
+        self.assertEqual((kwargs['chat_id'], kwargs['meeting_id'], kwargs['identity'].subject), ('19:meeting_abc@thread.v2', 'MCMxOTptZWV0aW5n', OBJECT_ID))
+        self.assertIn('transcript goes to the process owner', self.replies()[-1]['text'])
+        from ruleledger.persistence.publication import PublicationRejected
+        with patch('ruleledger.persistence.teams_meetings.record_install', side_effect=PublicationRejected('Review unavailable')):
+            self.post(self.meeting(type='conversationUpdate', text=None, membersAdded=[{'id': f'28:{APP_ID}'}]))
+        self.assertIn("won't read this meeting", self.replies()[-1]['text'])
+
+    def test_a_meeting_end_queues_its_transcript_and_removal_stops_it(self):
+        with patch('ruleledger.persistence.teams_meetings.record_end', return_value=True) as end:
+            response = self.post(self.meeting(type='event', name='application/vnd.microsoft.meetingEnd', text=None,
+                                              value={'Title': 'Northwind weekly'}, **{'from': {'id': '29:system'}}))  # no person on the event
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((end.call_args.kwargs['chat_id'], end.call_args.kwargs['title']), ('19:meeting_abc@thread.v2', 'Northwind weekly'))
+        with patch('ruleledger.persistence.teams_meetings.record_removed') as removed:
+            self.post(self.meeting(type='conversationUpdate', text=None, membersRemoved=[{'id': f'28:{APP_ID}'}]))
+        self.assertTrue(removed.called)
+
+    def test_meeting_chat_messages_are_never_answered(self):
+        with patch('ruleledger.api.teams.submit') as submit:
+            self.assertEqual(self.post(self.meeting(text='@Ruleledger what is the tolerance?')).status_code, 200)
+        self.assertFalse(submit.called)
+        self.assertEqual(self.replies(), [])
+        self.assertEqual(self.post(self.meeting(type='event', name='somethingElse', **{'from': {'id': '29:x'}})).status_code, 403)
+
+    def send(self, conversation_type='groupChat', **value):
+        payload = {'commandId': 'sendToRuleledger', 'commandContext': 'message',
+                   'messagePayload': {'id': '1733400000009', 'createdDateTime': '2026-12-16T10:15:00Z',
+                                      'from': {'user': {'id': 'x', 'displayName': 'Rohan Mehta'}},
+                                      'body': {'contentType': 'html', 'content': '<p>Northwind: tolerance <b>3%</b> from Monday</p>'}},
+                   'data': {'note': 'Price tolerance for Northwind'}}
+        payload.update(value)
+        return self.post(activity(type='invoke', name='composeExtension/submitAction', id='act-9', text=None, value=payload,
+                                  conversation={'id': '19:chat@thread.v2', 'conversationType': conversation_type, 'tenantId': TENANT}))
+
+    def test_send_to_ruleledger_makes_a_submission_from_any_chat(self):
+        with patch('ruleledger.api.teams.forward_message', return_value='fwd-1') as forward:
+            for kind in ('groupChat', 'personal', 'channel'):
+                response = self.send(kind)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('process owner reviews it', response.json()['task']['value'])
+        kwargs = forward.call_args.kwargs
+        self.assertEqual((kwargs['text'], kwargs['note'], kwargs['author_name'], kwargs['request_key'], kwargs['sent_at']),
+                         ('Northwind: tolerance 3% from Monday', 'Price tolerance for Northwind', 'Rohan Mehta', 'teams:act-9', '2026-12-16T10:15:00Z'))
+        self.assertEqual((kwargs['identity'].issuer, kwargs['identity'].subject), (f'urn:ruleledger:teams:{TENANT}', OBJECT_ID))
+        self.assertEqual(self.client_.send.call_count, 0)  # the answer is the HTTP reply; nothing is posted in the chat
+
+    def test_send_refuses_empty_unknown_and_unlinked(self):
+        from ruleledger.persistence.publication import PublicationRejected
+        with patch('ruleledger.api.teams.forward_message') as forward:
+            self.assertIn("no text", self.send(messagePayload={'body': {'content': '<img src="x">'}}).json()['task']['value'])
+            self.assertIn("isn't available", self.send(commandId='somethingElse').json()['task']['value'])
+            self.assertFalse(forward.called)
+        with patch('ruleledger.api.teams.forward_message', side_effect=PublicationRejected('Review unavailable')):
+            self.assertIn("isn't linked", self.send().json()['task']['value'])
+        with patch('ruleledger.api.teams.forward_message', side_effect=RuntimeError('db down')):
+            self.assertIn("couldn't send", self.send().json()['task']['value'])
+        other = activity(type='invoke', name='composeExtension/submitAction', text=None, value={},
+                         conversation={'id': 'c', 'conversationType': 'groupChat', 'tenantId': 'ffffffff-ffff-ffff-ffff-ffffffffffff'},
+                         channelData={'tenant': {'id': 'ffffffff-ffff-ffff-ffff-ffffffffffff'}})
+        self.assertEqual(self.post(other).status_code, 403)
 
     def test_a_personal_chat_is_remembered_for_approval_cards(self):
         with patch('ruleledger.persistence.teams_channels.remember_conversation') as remember, patch('ruleledger.api.teams.submit', return_value='j'), \

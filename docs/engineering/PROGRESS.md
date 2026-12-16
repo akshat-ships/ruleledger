@@ -474,3 +474,18 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - The example worker policy is now `bedrock-policy.ap-south-1.example.json` (Titan Embeddings V2, Claude Sonnet 5 and Haiku 4.5 through `in.` profiles); staging examples and the setup guide use `ap-south-1`. `docs/operations/MOVE_TO_MUMBAI.md` is the step-by-step move, with a plan check before each irreversible step.
 - Tested: profile rules by region (India profiles only in India; no `apac.` in India; `apac.` still fine elsewhere), the Mumbai example passes the worker's checks once filled in, the live evaluation and the secrets helper on the Mumbai example, gateway token counting.
 - Not done: the move itself (founder runs the runbook); Terraform validated only in CI; Bedrock access is still blocked on the account.
+
+## 2026-12-16 — M44 Send to Ruleledger from any Teams message (branch `m44/teams-capture`)
+
+- Teams messages now have a **Send to Ruleledger** action (ADR-117). It works in one-to-one chats, group chats and channels, and takes an optional note on what the message changes. It arrives under Review as **From Teams** with the author, the time and the note; the process owner takes it in through quarantine or marks it not needed. Resending creates nothing new, and nothing is posted in the chat.
+- The Teams app package now uses the Switch identity: navy accent, the switch mark as the colour and outline icons.
+- Tested: submission from any chat type, refusal when empty, unknown, unlinked or too long, the package's message action matches the endpoint, the owner sees it with the note (PostgreSQL), Playwright for the Review card.
+- Not done: attachments and images are not sent; not run against a real tenant.
+
+## 2026-12-16 — M45 meeting transcripts with that meeting's consent (branch `m44/teams-capture`)
+
+- Ruleledger can be added to a Teams meeting (ADR-118). It is granted consent for that meeting only (no tenant-wide transcript permission), posts one notice in the meeting chat, and only accepts an install by someone linked to a workspace member. After the meeting ends, the worker reads the newest transcript, retrying every 10 minutes for up to 6 hours. The transcript becomes a **Meeting transcript** submission for the process owner and is parsed as WebVTT once taken in. Removing the app stops it; it never answers in meetings.
+- Found and fixed while testing: the worker's delivery step assigned a local variable named `teams`, which shadowed the `teams` module for the whole step function. The Teams stage raised `UnboundLocalError` every time, so the worker had never sent a Teams answer. No test exercised that stage; one does now.
+- Found, not fixed: no deployment entry point builds the Teams bot. `create_app(teams_binding=...)` and `WorkerConfig(teams_client=..., meeting_reader=...)` are never set by the AWS factories, so the Teams app works only in tests until that wiring is added.
+- Tested: the reader stays within that meeting's transcript paths and refuses bad organiser or meeting IDs; install, linked-only, end, ten-minute retry, six-hour stop, failure retry, removal, one submission per meeting, owner preview with speakers, acceptance as `text/vtt` (PostgreSQL); endpoint install, refusal, end without a person, removal, silence in meeting chat; the worker reads meetings at most once a minute; Playwright for the Review card.
+- Not done: not run against a real tenant; recordings, meeting chat and files are not read.

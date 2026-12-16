@@ -117,8 +117,38 @@ requests, reminders and escalations as a card in that chat. Set `WorkerConfig.te
 `'link'` the card shows no rule text and no buttons, only a link, because nobody should approve what they were
 not shown. Everyone else gets the activity-feed notification.
 
+## 7. Send to Ruleledger (any message)
+
+Once the app is installed for a person, every message in Teams (one-to-one chats, group chats, channels) has
+**⋯ → More actions → Send to Ruleledger**. They can add a note on what it changes. It arrives under
+Review → Answers and know-how as **From Teams**, with the author, the time and the note; the process owner takes it
+in (screening, triage, extraction, review) or marks it not needed. Nothing sent this way changes a rule by itself,
+and nothing is posted in the chat. Only people linked to a workspace member (step 3) can send; text only, up to
+4,000 characters (attachments and images are not sent yet).
+
+## 8. Add it to a meeting (transcripts for review)
+
+Anyone linked to a workspace member (step 3) can add Ruleledger to a scheduled Teams meeting (**Apps → Add an app**
+in the meeting, or from the meeting chat). Teams then grants the app resource-specific consent for **that meeting
+only**: `OnlineMeeting.ReadBasic.Chat` and `OnlineMeetingTranscript.Read.Chat`. Nothing tenant-wide is granted.
+
+- When it's added, it posts one notice in the meeting chat saying that the transcript will go to the process owner
+  for review. If the person who added it isn't linked, it says it won't read the meeting, and doesn't.
+- When the meeting ends, the worker asks Teams which online meeting it was, then reads the newest transcript from
+  Graph. It tries every 10 minutes and stops after 6 hours if there is still no transcript (for example,
+  transcription was never turned on).
+- The transcript arrives under Review → Answers and know-how as **Meeting transcript**, with the first turns shown.
+  The process owner takes it in (it is parsed as a transcript, with speakers and times) or marks it not needed.
+- Removing the app from the meeting before it ends stops the reading. It never answers or posts anything else in a
+  meeting chat.
+
+Deployment: pass `meeting_reader=ruleledger.ingestion.teams_meetings.meeting_reader(...)` to the worker's
+`WorkerConfig`, together with the bot client. Transcription must be on for the meeting. Not yet run against a real
+tenant.
+
 ## What the bot will not do
 
 It answers only in one-to-one chats, only from approved rules the person can see (re-checked when the answer is
 sent), never from general knowledge, and shares a question with an expert only when the person switches on the
-consent toggle on the card. In channels it only notices that a connected thread changed.
+consent toggle on the card. In channels it only notices that a connected thread changed. In meetings it posts one notice when added and
+otherwise stays silent.
