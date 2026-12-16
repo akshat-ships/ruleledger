@@ -622,6 +622,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/governance/connections/{request_id}/sender-domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Connection Senders
+         * @description Owner: read a mailbox connection's mail only from these sender domains; an empty list reads every sender.
+         */
+        put: operations["connection_senders_v1_workspaces__workspace_id__governance_connections__request_id__sender_domains_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/governance/connector-health": {
         parameters: {
             query?: never;
@@ -1736,7 +1756,17 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "microsoft-drive" | "microsoft-teams-channel" | "microsoft-teams-transcripts" | "microsoft-mailbox" | "slack-channel";
+            provider: "microsoft-drive" | "microsoft-teams-channel" | "microsoft-teams-transcripts" | "microsoft-mailbox" | "slack-channel" | "google-drive" | "gmail-label";
+            /**
+             * Sender Domains
+             * @default []
+             */
+            sender_domains: string[];
+        };
+        /** ConnectionSenders */
+        ConnectionSenders: {
+            /** Domains */
+            domains: string[];
         };
         /** Contact */
         Contact: {
@@ -3364,6 +3394,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ConnectionPause"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connection_senders_v1_workspaces__workspace_id__governance_connections__request_id__sender_domains_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionSenders"];
             };
         };
         responses: {

@@ -175,6 +175,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_lead_time.py' -v
           python -m unittest discover -s tests -p 'test_slack.py' -v
           python -m unittest discover -s tests -p 'test_connections.py' -v
+          python -m unittest discover -s tests -p 'test_sender_filters.py' -v
           python -m unittest discover -s tests -p 'test_teams_membership.py' -v
           python -m unittest discover -s tests -p 'test_tenant_fence.py' -v
           python -m unittest discover -s tests -p 'test_source_audience.py' -v
@@ -218,6 +219,10 @@ jobs:
         env:
           PYTHONPATH: evaluation:backend/src
         run: python -m ruleledger_eval capture --out evaluation-report
+      - name: Noise filter scoring (oracle; checks the report, measures no model)
+        env:
+          PYTHONPATH: evaluation:backend/src
+        run: python -m ruleledger_eval noise --oracle --out evaluation-report
       - uses: actions/upload-artifact@v4
         if: always()
         with:

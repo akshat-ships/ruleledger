@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'evaluation'))
 
 
 class Client:
-    meta = SimpleNamespace(region_name='us-east-1')
+    meta = SimpleNamespace(region_name='ap-south-1')
 
     def __init__(self):
         self.calls = []
@@ -26,7 +26,7 @@ class Client:
 
 
 def policy_file(tmp, **change):
-    data = json.loads((ROOT / 'infrastructure/aws-staging/bedrock-policy.us-east-1.example.json').read_text())
+    data = json.loads((ROOT / 'infrastructure/aws-staging/bedrock-policy.ap-south-1.example.json').read_text())
     for route in data['routes'].values():
         route.update(input_rate=3000, output_rate=15000 if route['max_output_tokens'] else 0)
     data.update({'price_valid_until': '2999-12-31', **change})
@@ -48,10 +48,10 @@ class LiveEvaluationTests(unittest.TestCase):
         self.assertEqual(set(answer), {'embedding', 'reranker', 'generator', 'verifier'})
         self.assertTrue(all(isinstance(m, GovernedModel) for m in (*answer.values(), extract)))
         extract.complete('system', 'document')
-        self.assertEqual(client.calls, ['us.anthropic.claude-sonnet-5-5'])
+        self.assertEqual(client.calls, ['in.anthropic.claude-sonnet-5'])
         self.assertEqual(ledger.summary()['by_stage']['extract']['calls'], 1)
         self.assertEqual(ledger.spent, 100 * 3000 + 10 * 15000)
-        self.assertIn('extract=us.anthropic.claude-sonnet-5-5', label)
+        self.assertIn('extract=in.anthropic.claude-sonnet-5', label)
 
     def test_the_cap_stops_calls_before_they_are_sent(self):
         from ruleledger.ai.governance import BudgetDenied
@@ -65,7 +65,7 @@ class LiveEvaluationTests(unittest.TestCase):
     def test_the_workers_own_rules_apply(self):
         from ruleledger.ai.governance import BudgetDenied
         from ruleledger_eval.live import live
-        for change in ({'price_valid_until': '2000-01-01'}, {'region': 'ap-south-1'}):  # expired prices; us. profile outside the US
+        for change in ({'price_valid_until': '2000-01-01'}, {'region': 'us-east-1'}):  # expired prices; in. profile outside India
             with self.subTest(change=change), self.assertRaises(BudgetDenied):
                 live(policy_file(self.tmp.name, **change), max_usd=5, client=Client())
         with self.assertRaises(ValueError):
@@ -108,7 +108,7 @@ class LiveSuiteWiringTests(unittest.TestCase):
         self.assertEqual(len(report['cases']), 2)
         stages = ledger.summary()['by_stage']
         self.assertGreater(stages['embedding']['calls'], 8)  # the corpus and both questions were embedded through the ledger
-        self.assertIn('us.anthropic.claude-haiku-5-5', client.calls)  # the reranker was asked
+        self.assertIn('in.anthropic.claude-haiku-4-5-20251001-v1:0', client.calls)  # the reranker was asked
         self.assertGreater(ledger.spent, 0)
         # A model that returns nothing useful must not produce a confident wrong answer.
         self.assertEqual(report['metrics']['wrong_answers'], 0)

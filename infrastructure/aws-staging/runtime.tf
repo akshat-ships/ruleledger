@@ -289,7 +289,7 @@ resource "aws_iam_role" "task" {
 # Direct foundation models in this region; a geographic inference profile (newer Claude models are served only
 # through one) may invoke its models in the profile's regions, and only through that profile (ADR-111).
 locals {
-  profile_pattern = "^(us|eu|apac|jp)\\."
+  profile_pattern = "^(us|eu|apac|jp|in)\\."
   bedrock_statements = { for lane in local.worker_lanes : lane => concat(
     [for id in lookup(var.worker_model_ids, lane, toset([])) : {
       Effect = "Allow", Action = ["bedrock:InvokeModel", "bedrock:CountTokens"], Resource = "arn:aws:bedrock:${var.region}::foundation-model/${id}"

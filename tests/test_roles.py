@@ -43,7 +43,7 @@ def _core_passwords():
 
 TENANT = {'organization_name': 'Acme', 'workspace_id': 'ap', 'workspace_name': 'Accounts payable',
           'entra_tenant_id': '11111111-2222-3333-4444-555555555555', 'owner_object_id': '66666666-7777-8888-9999-000000000000',
-          'monthly_budget_usd': 25, 'calls_per_minute': 30, 'extraction_model_id': 'us.anthropic.claude-sonnet-5-5'}
+          'monthly_budget_usd': 25, 'calls_per_minute': 30, 'extraction_model_id': 'in.anthropic.claude-sonnet-5'}
 
 
 class MigrationSecretTests(unittest.TestCase):

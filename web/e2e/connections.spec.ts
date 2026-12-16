@@ -109,3 +109,34 @@ test("an owner creates a forwarding address for a client, then stops it", async 
   await item.getByRole("button", { name: "Stop accepting mail" }).click();
   await expect(item).toContainText("Stopped");
 });
+
+test("an owner limits a mailbox to client domains when asking for it, and narrows a live one with a warning", async ({ page }) => {
+  await page.goto("/sources");
+  await page.getByRole("tab", { name: "Connections" }).click();
+  const form = page.getByLabel("Connect a source");
+  await form.getByLabel("What to connect").selectOption("microsoft-mailbox");
+  await form.getByLabel("Name it").fill("Client mail");
+  await form.getByLabel("Identifier").fill("33333333-3333-4333-8333-333333333333!!INBOX1");
+  const senders = form.getByLabel("Only read mail from these domains (optional)");
+  await senders.fill("northwind.example, not a domain");
+  await expect(form.getByRole("alert")).toContainText("Not a domain: a, domain, not");
+  await expect(form.getByRole("button", { name: "Request this connection" })).toBeDisabled();
+  await senders.fill("@Northwind.example, kestrel.example");
+  await form.getByRole("button", { name: "Request this connection" }).click();
+  const list = page.getByRole("list", { name: "Connections" });
+  await expect(list.getByRole("listitem").filter({ hasText: "Client mail" })).toContainText("Mail read from: kestrel.example, northwind.example");
+  const sent = (await calls(page)).filter((c) => c.path.endsWith("/governance/connections") && c.method === "POST").pop();
+  expect(sent?.body).toMatchObject({ provider: "microsoft-mailbox", sender_domains: ["kestrel.example", "northwind.example"] });
+
+  const live = list.getByRole("listitem").filter({ hasText: "ap-changes inbox" });
+  await expect(live).toContainText("Mail read from: all senders");
+  await live.getByRole("button", { name: "Change" }).click();
+  const editor = live.getByRole("group", { name: "Whose mail is read" });
+  await editor.getByLabel("Only read mail from these domains").fill("northwind.example");
+  await expect(editor).toContainText("Mail already read from senders outside these domains stops being used");
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(live).toContainText("Mail read from: northwind.example");
+  const put = (await calls(page)).filter((c) => c.path.endsWith("/connections/req-3/sender-domains")).pop();
+  expect(put?.body).toEqual({ domains: ["northwind.example"] });
+  await expect(list.getByRole("listitem").filter({ hasText: "Northwind floor" })).not.toContainText("Mail read from");  // Slack: no filter
+});

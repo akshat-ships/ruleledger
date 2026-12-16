@@ -106,6 +106,27 @@ flatters the code. Batches 2-4 were written afterwards and run untouched first; 
 All of it was written by us, so it shares our blind spots: the honest next step is a held-out set from a real team
 (anonymised), run once, before anyone tunes anything.
 
+## Noise filter: what triage drops, keeps and costs
+
+`capture` scores extraction on every message. Production does not: triage (ADR-068) reads each message first and
+only decisions, proposals and practices reach extraction. `noise` runs the capture suite through that same path
+(thread context, the fixed rules, batched model labelling with production's prompt and validation), then extraction on
+what passed:
+
+```
+PYTHONPATH=evaluation:backend/src python -m ruleledger_eval noise --bedrock-policy <worker policy file> --max-usd 5
+```
+
+It reports the share dropped before extraction, the share of real changes kept, **every real change the filter
+dropped** (listed, with the label and reason the model gave), the share of real changes in what passed, attacks that
+reached extraction, the label-by-label table, end-to-end recall over all real changes, and the cost of triage and of
+triage plus extraction per 1,000 messages. `--triage-only` skips extraction (cheaper). `--oracle` answers from the
+labels: CI runs it to check the report, and it measures no model. Real calls, your AWS credentials, capped by
+`--max-usd`; never in CI with a live model. It has not been run live yet: Bedrock access is still blocked on the account.
+
+The same caution as capture applies: the suite is ours. Run it once on a real team's labelled messages (a sealed
+held-out set, below) before anyone tunes the triage prompt.
+
 ## Owner corrections and sealed held-out sets (ADR-106)
 
 The suites above were written by us. Two private sets, kept **outside this repository** with the customer, measure the

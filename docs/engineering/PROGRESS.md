@@ -453,3 +453,24 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Pickers search by name, email or job title, own department first, with a department filter, instead of listing IDs (asking an expert, choosing a reviewer, handing on an approval, chain steps, escalation). Chain summaries and progress show names and say when a fallback was used. A rename does not invalidate a decision already read.
 - Tested: resolution, fallback, a directory change during an approval, names vs the decision digest, client steps, picker order (PostgreSQL); Playwright for every changed picker and an organisation-following chain. Full Python suite and all browser tests pass; OpenAPI and web types regenerated.
 - Not done: Teams cards and emails still show IDs in places; pickers are single-choice (a step adds people one at a time).
+
+## 2026-12-16 — M41 sender filters for mailbox connections (branch `m41/sender-filters`)
+
+- Shared mailbox folders and Gmail labels can be limited to named sender domains (ADR-115), set when the connection is requested and changed later by owners. The connector reads only the sender before the message, so other mail is never downloaded; narrowing retires mail already read from removed domains (the screen warns first). Every change is audited.
+- The connection request API now accepts Google shared drives and Gmail labels, which the screen offered but the API refused.
+- Tested: domain rules; both adapters prove other senders' mail is never fetched; request, change, audit, the immediate recheck and the least-privilege governance role against PostgreSQL; the Google factory's query reads the filter; Playwright for asking with domains and narrowing a live mailbox. OpenAPI and web types regenerated.
+- Not done: not run against a real tenant or Workspace domain; the administrator's approval screen does not yet show the filter.
+
+## 2026-12-16 — M42 noise filter measurement (branch `m41/sender-filters`)
+
+- `ruleledger_eval noise` puts the capture suite through triage as production runs it (thread context, fixed rules, batched model labelling with the same prompt and validation), then extraction on what passed. It reports the drop rate, real changes kept, every real change dropped (listed), precision of what passed, attacks passed, a label-by-label table, end-to-end recall over all real changes, and cost per 1,000 messages for triage and for triage plus extraction. Live with `--bedrock-policy` and a spending cap; `--oracle` checks the report and runs in CI.
+- Found while building it: `capture` skipped triage entirely, so the filter's drop rate, the changes it loses and its cost had never been measured.
+- Tested: the oracle keeps every change; a filter that drops everything is caught change by change; one that passes everything shows poor precision and lets the 14 attacks through; a broken reply leaves messages untriaged, never passed; thread context; cost per 1,000 messages through production's governed path and capped ledger.
+- Not done: not run live (Bedrock access is blocked on the account); the suite is ours, so the real number needs a held-out set from a real team.
+
+## 2026-12-16 — M43 everything in Mumbai, AI kept in India (branch `m41/sender-filters`)
+
+- Bedrock's India profile (`in.`, Mumbai and Hyderabad) is now recognised by the worker's policy check, the gateway's token counting and Terraform's IAM statements; before, all three would have broken an `in.` model. A deployment in India accepts only `in.` profiles and in-region models: `apac.` and `global.` are refused there (ADR-116).
+- The example worker policy is now `bedrock-policy.ap-south-1.example.json` (Titan Embeddings V2, Claude Sonnet 5 and Haiku 4.5 through `in.` profiles); staging examples and the setup guide use `ap-south-1`. `docs/operations/MOVE_TO_MUMBAI.md` is the step-by-step move, with a plan check before each irreversible step.
+- Tested: profile rules by region (India profiles only in India; no `apac.` in India; `apac.` still fine elsewhere), the Mumbai example passes the worker's checks once filled in, the live evaluation and the secrets helper on the Mumbai example, gateway token counting.
+- Not done: the move itself (founder runs the runbook); Terraform validated only in CI; Bedrock access is still blocked on the account.

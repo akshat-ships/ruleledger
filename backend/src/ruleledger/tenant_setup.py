@@ -7,7 +7,7 @@ no screen to change it, so the secret is its source and each run applies it.
 
     "tenant": {"organization_name": "Acme", "workspace_id": "ap", "workspace_name": "Accounts payable",
                "entra_tenant_id": "<uuid>", "owner_object_id": "<the owner's Entra object ID>",
-               "monthly_budget_usd": 25, "calls_per_minute": 30, "extraction_model_id": "us.anthropic.claude-sonnet-5-5"}
+               "monthly_budget_usd": 25, "calls_per_minute": 30, "extraction_model_id": "in.anthropic.claude-sonnet-5"}
 """
 
 import re

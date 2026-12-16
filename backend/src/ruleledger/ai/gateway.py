@@ -25,7 +25,7 @@ class InferenceRejected(ValueError):
 
 # Bedrock's CountTokens is not offered for models served only through an inference profile (ADR-111). For those the
 # ceiling check uses the UTF-8 length: a byte-level token never covers less than one byte, so it cannot undercount.
-_PROFILE=re.compile(r'(?:us|eu|apac|jp|global)\.')
+_PROFILE=re.compile(r'(?:us|eu|apac|jp|in|global)\.')
 FRAMING_TOKENS=256
 
 

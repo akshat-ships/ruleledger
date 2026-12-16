@@ -1,4 +1,4 @@
-"""python -m ruleledger_eval run|capture|provenance  (run from the repository with evaluation/ and backend/src on the path)."""
+"""python -m ruleledger_eval run|capture|noise|provenance  (run from the repository with evaluation/ and backend/src on the path)."""
 
 import argparse
 from hashlib import sha256
@@ -108,6 +108,37 @@ def capture(args):
     return 0 if report['passed'] else 1
 
 
+def noise(args):
+    """The noise filter as production runs it (triage, then extraction on what passes). Live only with
+    --bedrock-policy (real calls, your AWS credentials, capped by --max-usd); --oracle checks the scoring. Never in CI
+    with a live model (AGENTS.md)."""
+    from ruleledger_eval.capture import load_capture
+    from ruleledger_eval.noise import OracleTriage, markdown as noise_markdown, score_noise
+    suite = load_capture(args.suite)
+    if bool(args.bedrock_policy) == bool(args.oracle):
+        raise SystemExit('Choose --bedrock-policy (live) or --oracle (checks the scoring only)')
+    ledger = None
+    if args.bedrock_policy:
+        from ruleledger_eval.live import live
+        _, model, ledger, label = live(args.bedrock_policy, max_usd=args.max_usd)
+    else:
+        model, label = OracleTriage(suite), 'oracle (labels; measures no model)'
+    report = score_noise(suite, model, ledger=ledger, end_to_end=not args.triage_only)
+    report['models'] = label
+    if ledger is not None:
+        report['spend'] = ledger.summary()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    text = noise_markdown(report, label)
+    if report.get('spend'):
+        text += f"\n**Model spend:** ${report['spend']['spent_usd']} of a ${report['spend']['cap_usd']} cap\n"
+    stem = 'noise-live' if args.bedrock_policy else 'noise'
+    (out / f'{stem}.json').write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + '\n')
+    (out / f'{stem}.md').write_text(text)
+    print(text)
+    return 0
+
+
 def seal(args):
     """Seal a private held-out set (ADR-106); the file and ledger stay outside this repository."""
     from ruleledger_eval.sealing import SealError, seal as seal_set
@@ -151,6 +182,13 @@ def main(argv=None):
     c.add_argument('--max-usd', type=float, default=5.0)
     c.add_argument('--oracle', action='store_true', help='Run extraction with an oracle built from the labels (checks the file; measures no model)')
     c.add_argument('--ledger', help='Sealing ledger: records this run and labels it first run or repeat (keep it beside the private set)')
+    n = commands.add_parser('noise', help='The noise filter as production runs it: drop rate, real changes kept and lost, cost per 1,000 messages')
+    n.add_argument('--suite', default=str(Path(__file__).resolve().parents[1] / 'suites/capture.json'))
+    n.add_argument('--out', default='evaluation-report')
+    n.add_argument('--bedrock-policy', help="Triage and extraction on the policy's extract route, governed and capped (real calls, your AWS credentials)")
+    n.add_argument('--max-usd', type=float, default=5.0)
+    n.add_argument('--oracle', action='store_true', help='Answer from the labels (checks the scoring; measures no model)')
+    n.add_argument('--triage-only', action='store_true', help='Skip extraction of what passes (cheaper; no end-to-end numbers)')
     s = commands.add_parser('seal', help='Seal a held-out set: record its fingerprint so every later run is labelled first or repeat')
     s.add_argument('path')
     s.add_argument('--ledger', required=True)
@@ -159,7 +197,7 @@ def main(argv=None):
     p.add_argument('path')
     p.add_argument('--out', help='Write the record to this file (outside the repository for private data)')
     args = parser.parse_args(argv)
-    return {'run': run, 'capture': capture, 'provenance': provenance, 'seal': seal}[args.command](args)
+    return {'run': run, 'capture': capture, 'noise': noise, 'provenance': provenance, 'seal': seal}[args.command](args)
 
 
 if __name__ == '__main__':

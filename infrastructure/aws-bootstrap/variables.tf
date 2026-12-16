@@ -9,7 +9,7 @@ variable "region" {
   type = string
   validation {
     condition     = can(regex("^[a-z]{2}-[a-z]+-[0-9]+$", var.region))
-    error_message = "Supply the staging region, e.g. us-east-1."
+    error_message = "Supply the staging region, e.g. ap-south-1."
   }
 }
 variable "github_repository" {

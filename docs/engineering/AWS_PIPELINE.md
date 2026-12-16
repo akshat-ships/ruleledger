@@ -1,5 +1,8 @@
 # AWS staging pipeline: test windows
 
+Everything runs in Asia Pacific (Mumbai), `ap-south-1` (decided 16 Dec 2026). To move an existing us-east-1 setup, follow
+`docs/operations/MOVE_TO_MUMBAI.md`.
+
 A staging window is the whole product running on AWS for a few hours, reachable only from the IP addresses you
 list, then torn down. Two GitHub workflows run it (ADR-111):
 
@@ -15,7 +18,7 @@ exported, `ops/aws/window.sh close` closes a window if GitHub is unavailable.
 
 ## What it costs
 
-Approximate us-east-1 rates; verify in the AWS pricing calculator, and check that your credits cover each service,
+Approximate us-east-1 rates; Mumbai prices differ slightly, so verify in the AWS pricing calculator, and check that your credits cover each service,
 Bedrock models included (credits sometimes exclude Marketplace products).
 
 | While a window is open (per hour) | |
@@ -47,9 +50,11 @@ API permission for that scope and admin consent, plus a client secret. Note the 
 
 ### 2. Bedrock model access *(you)*
 
-In the AWS console, us-east-1 → Bedrock → Model access: enable Amazon Titan Text Embeddings V2 and the Claude
-models in your worker policies (the example uses Claude Haiku 5.5 and Sonnet 5.5 through the `us.` inference
-profiles). Copy `infrastructure/aws-staging/bedrock-policy.us-east-1.example.json` twice (ingestion and answer),
+In the AWS console, Asia Pacific (Mumbai) → Bedrock → Model access: enable Amazon Titan Text Embeddings V2 and the
+Claude models in your worker policies (the example uses Claude Haiku 4.5 and Sonnet 5 through the `in.` inference
+profiles, which keep processing in Mumbai and Hyderabad; in India the workers refuse `apac.` and `global.` profiles,
+ADR-116). Check the exact profile IDs in the console (Bedrock → Cross-region inference) before you copy them.
+Copy `infrastructure/aws-staging/bedrock-policy.ap-south-1.example.json` twice (ingestion and answer),
 outside the repository, and fill in **current** prices in nanodollars per token ($3 per million tokens = 3000)
 and a `price_valid_until` date; the workers refuse to run once that date passes. The helper fills in the account,
 region, organization and role name.
@@ -59,7 +64,7 @@ region, organization and role name.
 ```
 cd infrastructure/aws-bootstrap
 terraform init
-terraform apply -var account_id=<12 digits> -var region=us-east-1 -var staging_hostname=staging.<your domain>
+terraform apply -var account_id=<12 digits> -var region=ap-south-1 -var staging_hostname=staging.<your domain>
 ```
 
 While it waits on the certificate, add the four `name_servers` it prints as **NS records for
@@ -76,12 +81,12 @@ Settings → Secrets and variables → Actions → **Variables** (none of these 
 
 | Variable | Value |
 |---|---|
-| `AWS_REGION` | `us-east-1` |
+| `AWS_REGION` | `ap-south-1` |
 | `TF_STATE_BUCKET` | bootstrap output `state_bucket` |
 | `AWS_DEPLOY_ROLE_ARN` | bootstrap output `deployer_role_arn` |
 | `AWS_CLOSE_ROLE_ARN` | bootstrap output `closer_role_arn` |
 | `STAGING_WORKSPACE_ID` | your workspace ID, e.g. `ap` |
-| `STAGING_TFVARS_JSON` | for now: `{"account_id":"…","region":"us-east-1","availability_zones":["us-east-1a","us-east-1b"],"billing_alert_email":"…","gross_monthly_budget_usd":60,"net_monthly_budget_usd":20,"deployment_approved":true,"enable_database":true}` |
+| `STAGING_TFVARS_JSON` | for now: `{"account_id":"…","region":"ap-south-1","availability_zones":["ap-south-1a","ap-south-1b"],"billing_alert_email":"…","gross_monthly_budget_usd":60,"net_monthly_budget_usd":20,"deployment_approved":true,"enable_database":true}` |
 
 ### 5. Foundation
 

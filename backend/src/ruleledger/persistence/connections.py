@@ -24,6 +24,10 @@ class TargetInvalid(ValueError):
     pass
 
 
+# Mailbox kinds can be narrowed to named sender domains (M41, ADR-115).
+MAIL_PROVIDERS = ('microsoft-mailbox', 'gmail-label')
+
+
 def _url(link):
     if not isinstance(link, str) or len(link) > 2000:
         raise TargetInvalid('Paste the link as copied')
@@ -89,12 +93,69 @@ def collection_for(provider: str, *, link: str | None = None, collection_id: str
     return collection_id
 
 
-def request_connection(connection, *, organization_id, workspace_id, identity, provider, label, authorized, link=None, collection_id=None):
+def request_connection(connection, *, organization_id, workspace_id, identity, provider, label, authorized, link=None, collection_id=None,
+                       sender_domains=None):
+    """File the request. For a mailbox, the sender filter is stored with it, so the very first sync is already filtered."""
+    from ruleledger.domain.sender_domains import SenderDomainsInvalid, normalize
     if not isinstance(label, str) or not 1 <= len(label.strip()) <= 80:
         raise TargetInvalid('Give the connection a short name')
+    try:
+        domains = normalize(sender_domains)
+    except SenderDomainsInvalid as exc:
+        raise TargetInvalid(str(exc)) from None
+    if domains and provider not in MAIL_PROVIDERS:
+        raise TargetInvalid('Sender domains apply only to mailbox connections')
     collection = collection_for(provider, link=link, collection_id=collection_id)
-    return request_microsoft_collection(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity,
-                                        provider=provider, collection_id=collection, authorized=authorized, label=label.strip())
+    with connection.transaction():
+        result = request_microsoft_collection(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity,
+                                              provider=provider, collection_id=collection, authorized=authorized, label=label.strip())
+        if domains:
+            with connection.cursor() as cur:
+                owner = _actor(cur, (organization_id, workspace_id), identity, ('owner',))
+                # A repeated request keeps the filter already set; changing it is its own audited action.
+                cur.execute('''INSERT INTO connection_sender_filters (organization_id,workspace_id,request_id,domains,set_by)
+                    VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING''', (organization_id, workspace_id, result['request_id'], list(domains), owner))
+    return result
+
+
+def set_sender_domains(connection, *, organization_id, workspace_id, identity, request_id, domains):
+    """Owner: narrow (or widen back) a mailbox connection to named sender domains; an empty list reads every sender.
+
+    The folder or label stays what the administrator approved, so this can never widen access beyond it. Mail already
+    read from a domain taken off the list is retired at the next refresh, exactly like mail moved out of the folder,
+    so rules quoting it stop being answered; the screen says so before saving.
+    """
+    from ruleledger.domain.sender_domains import SenderDomainsInvalid, normalize
+    from ruleledger.persistence.audit import record
+    try:
+        clean = normalize(domains)
+    except SenderDomainsInvalid as exc:
+        raise TargetInvalid(str(exc)) from None
+    scope = (organization_id, workspace_id)
+    with connection.transaction(), connection.cursor() as cur:
+        owner = _actor(cur, scope, identity, ('owner',))
+        cur.execute('''SELECT r.provider,f.domains FROM connector_onboarding_requests r
+            LEFT JOIN connection_sender_filters f ON (f.organization_id,f.workspace_id,f.request_id)=(r.organization_id,r.workspace_id,r.id)
+            WHERE (r.organization_id,r.workspace_id,r.id)=(%s,%s,%s)''', (*scope, request_id))
+        row = cur.fetchone()
+        if row is None:
+            raise ConnectionUnavailable('Connection unavailable')
+        provider, before = row[0], tuple(row[1] or ())
+        if provider not in MAIL_PROVIDERS:
+            raise TargetInvalid('Sender domains apply only to mailbox connections')
+        if before == clean:
+            return dict(request_id=request_id, sender_domains=list(clean), changed=False)
+        cur.execute('''INSERT INTO connection_sender_filters (organization_id,workspace_id,request_id,domains,set_by) VALUES (%s,%s,%s,%s,%s)
+            ON CONFLICT (organization_id,workspace_id,request_id) DO UPDATE SET domains=EXCLUDED.domains,set_by=EXCLUDED.set_by,set_at=clock_timestamp()''',
+                    (*scope, request_id, list(clean), owner))
+        # A live connection rechecks what it already read, so a narrowed filter takes effect now rather than on the next change.
+        cur.execute('''UPDATE connector_schedules s SET next_sync_at=LEAST(s.next_sync_at,clock_timestamp()),
+                next_refresh_at=LEAST(s.next_refresh_at,clock_timestamp())
+            FROM connector_activations a WHERE a.organization_id=%s AND a.workspace_id=%s AND a.request_id=%s
+              AND (s.organization_id,s.connection_id)=(a.organization_id,a.connection_id)''', (*scope, request_id))
+        record(cur, scope, actor=owner, action='connection_senders_set', subject_type='connection', subject_id=request_id,
+               before=list(before), after=list(clean))
+    return dict(request_id=request_id, sender_domains=list(clean), changed=True)
 
 
 def list_connections(connection, *, organization_id, workspace_id, identity):
@@ -110,22 +171,24 @@ def list_connections(connection, *, organization_id, workspace_id, identity):
                 CASE WHEN a.readers_group_name IS NOT NULL THEN 'Members of ' || a.readers_group_name
                      WHEN a.provider IN ('microsoft-teams-channel','slack-channel') AND a.broker_registration_id IS NULL THEN 'Channel members'
                      WHEN a.readers_group_email IS NOT NULL THEN 'Members of ' || a.readers_group_email
-                     WHEN a.broker_registration_id IS NOT NULL THEN 'People who consented individually' END
+                     WHEN a.broker_registration_id IS NOT NULL THEN 'People who consented individually' END,
+                f.domains
             FROM connector_onboarding_requests r
+            LEFT JOIN connection_sender_filters f ON (f.organization_id,f.workspace_id,f.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_activations a ON (a.organization_id,a.workspace_id,a.request_id)=(r.organization_id,r.workspace_id,r.id)
             LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s""", (organization_id, workspace_id))
-        extra = {rid: (label, sources, paused_at, readers) for rid, label, sources, paused_at, readers in cur.fetchall()}
+        extra = {rid: (label, sources, paused_at, readers, domains) for rid, label, sources, paused_at, readers, domains in cur.fetchall()}
     out = []
     for r in requests:
-        label, sources, paused_at, readers = extra.get(r['request_id'], (None, 0, None, None))
+        label, sources, paused_at, readers, domains = extra.get(r['request_id'], (None, 0, None, None, None))
         h = live.get(r['connection_id']) or {}
         out.append(dict(request_id=r['request_id'], provider=r['provider'], kind=KINDS.get(r['provider'], r['provider']),
                         label=label or KINDS.get(r['provider'], r['provider']), status=r['status'], requested_by=r['requested_by'],
                         requested_at=r['requested_at'], reviewed_at=r['reviewed_at'], sources=sources,
                         last_sync_at=h.get('last_sync_at'), failures=(h.get('sync_failures') or 0) + (h.get('refresh_failures') or 0),
                         last_error=h.get('last_error'), blocked_until=h.get('blocked_until'), paused_at=paused_at,
-                        readers=readers))
+                        readers=readers, sender_domains=list(domains or []) if r['provider'] in MAIL_PROVIDERS else None))
     return out
 
 
