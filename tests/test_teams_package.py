@@ -52,6 +52,7 @@ class PackageTests(unittest.TestCase):
         self.assertLessEqual(len(command['title']), 32)
         self.assertLessEqual(len(command['description']), 128)
 
+    @unittest.skipUnless(importlib.util.find_spec('fastapi'), 'API dependencies not installed')
     def test_the_message_action_id_matches_the_endpoint(self):
         from ruleledger.api.teams import SEND_COMMAND
         command = package.manifest(**VALUES)['composeExtensions'][0]['commands'][0]
