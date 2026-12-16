@@ -20,7 +20,7 @@ test("an owner sees how long changes take and where they waited", async ({ page 
 test("an owner sees whether answers are trusted, and which week to look into", async ({ page }) => {
   await page.goto("/insights");
   await page.getByRole("tab", { name: "Answers" }).click();
-  await expect(page.getByRole("heading", { name: "Can people trust the answers" })).toBeVisible();
+  await expect(page.getByText("Whether people can trust the answers.")).toBeVisible();
   await expect(page.getByText("Not covered by a rule")).toBeVisible();
   await expect(page.getByText("13%").first()).toBeVisible();  // not covered and "not right" both round to 13%
   await expect(page.getByText("2 waiting, oldest 30 h")).toBeVisible();

@@ -728,9 +728,9 @@ export function ReviewView() {
   const owner = me?.role === "owner";
   if (me && me.role === "employee") return <div className="w-full px-4 py-6 md:px-10"><Empty icon={ClipboardCheck} title="Reviews are for reviewers and process owners" /></div>;
   return (
-    <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
-      <div className="mx-auto max-w-[960px]">
-        <PageHeader eyebrow="Review" title="Decide what becomes a rule" />
+    <main className="w-full min-w-0 px-4 py-6 md:px-8 md:py-7">
+      <div className="max-w-[1240px]">
+        <PageHeader title="Review">Decide what becomes a rule. Every decision is kept with who made it and why.</PageHeader>
         <Tabs value={tab} onChange={setTab} tabs={[
           { value: "assigned", label: "Assigned to you" },
           { value: "approvals", label: "Approvals" },

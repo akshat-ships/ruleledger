@@ -311,9 +311,9 @@ export function SetupView() {
   if (me && me.role !== "owner") return <div className="w-full px-4 py-6 md:px-10"><Empty icon={Shield} title="Setup is for process owners" /></div>;
   const needsSetup = tab === "topics" || tab === "chains" || tab === "deadlines" || tab === "people";
   return (
-    <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
-      <div className="mx-auto max-w-[960px]">
-        <PageHeader eyebrow="Setup" title="How changes are reviewed" />
+    <main className="w-full min-w-0 px-4 py-6 md:px-8 md:py-7">
+      <div className="max-w-[1240px]">
+        <PageHeader title="Setup">How changes are reviewed: who owns each topic, who approves, and how fast.</PageHeader>
         <Tabs value={tab} onChange={setTab} tabs={[
           { value: "topics", label: "Topics and owners" }, { value: "chains", label: "Approval chains" }, { value: "clients", label: "Client approvers" }, { value: "deadlines", label: "Review deadlines" },
           { value: "people", label: "People" },

@@ -441,9 +441,9 @@ export function SourcesView() {
   const [tab, setTab] = useState<Tab>("documents");
   if (me && me.role !== "owner") return <div className="w-full px-4 py-6 md:px-10"><Empty icon={FileStack} title="Sources are managed by process owners" /></div>;
   return (
-    <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
-      <div className="mx-auto max-w-[960px]">
-        <PageHeader eyebrow="Sources" title="Where the rules come from" />
+    <main className="w-full min-w-0 px-4 py-6 md:px-8 md:py-7">
+      <div className="max-w-[1240px]">
+        <PageHeader title="Sources">Where the rules come from: documents, uploads and connected apps. Nothing becomes a rule without review.</PageHeader>
         <Tabs value={tab} onChange={setTab} tabs={[
           { value: "documents", label: "Documents" }, { value: "uploads", label: "Add and release" }, { value: "connections", label: "Connections" }, { value: "edits", label: "Documents to update" },
         ]} />
