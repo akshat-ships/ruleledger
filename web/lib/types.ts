@@ -181,7 +181,22 @@ export interface Hint {
 export interface Reviewer {
   reviewer_id: string;
   role: string;
+  name?: string | null;
+  department?: string | null;
+  job_title?: string | null;
 }
+
+/** A person offered by a picker (M38): names, departments and job titles come from Microsoft Entra. */
+export interface PersonOption {
+  principal_id: string;
+  role: string;
+  name: string | null;
+  department: string | null;
+  job_title: string | null;
+}
+
+/** How a step chooses its approvers: named people, or from the organisation with the named people as fallback. */
+export type MembersFrom = "fixed" | "manager" | "skip_manager" | "department";
 
 export interface Submission {
   submission_id: string;
@@ -336,6 +351,9 @@ export interface ChainStepProgress {
   members: string[];
   external: boolean;
   delegates: Record<string, string>;
+  /** M38: how this step chose its approvers, and for this change whether the organisation or the fallback named them. */
+  members_from?: MembersFrom;
+  resolved_from?: "structure" | "fallback" | null;
   due_at?: string | null;
   overdue?: boolean;
   votes: { principal_id: string; approve: boolean; at: string; on_behalf_of: string | null; via?: "app" | "link" | "shared_link" }[];
@@ -345,7 +363,7 @@ export interface ChainProgress {
   chain_id: string;
   status: "in_progress" | "approved" | "rejected";
   started_at: string;
-  /** Client approvers by id, as "Name (Company)". */
+  /** Names by principal ID: people from the directory, client approvers as "Name (Company)". */
   people?: Record<string, string>;
   steps: ChainStepProgress[];
 }
@@ -381,6 +399,7 @@ export interface ChainStepDefinition {
   escalate_to: string | null;
   external: boolean;
   share_evidence: boolean;
+  members_from?: MembersFrom;
 }
 
 export interface ChainDefinition {

@@ -446,3 +446,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Staging: `features.directory` adds the SCIM role and asks for the directory app's secret; the SCIM endpoint stays off.
 - Tested: Graph parsing and refusals offline; sync, roles from groups, leavers, re-joiners, the mass-removal stop and SCIM coexistence against PostgreSQL; the API routes; the secrets helper against the runtime's parser; Playwright for the Directory tab. Full Python suite passes (two date tests need a UTC database clock, as in CI).
 - Not done: never run against a real tenant (needs the test users and the two permissions); pickers and lists elsewhere still show principal IDs (M38 brings names, departments and managers into them); no delta queries.
+
+## 2026-12-15 — M38 approval chains that follow the organisation; people by name (branch `m38/structure`)
+
+- Chain steps choose approvers from Entra (ADR-114): the proposer's manager, their manager's manager, or reviewers in the proposer's department, with named people as the fallback. Resolved once per change and kept; only active reviewers and owners; never the proposer; client steps stay named.
+- Pickers search by name, email or job title, own department first, with a department filter, instead of listing IDs (asking an expert, choosing a reviewer, handing on an approval, chain steps, escalation). Chain summaries and progress show names and say when a fallback was used. A rename does not invalidate a decision already read.
+- Tested: resolution, fallback, a directory change during an approval, names vs the decision digest, client steps, picker order (PostgreSQL); Playwright for every changed picker and an organisation-following chain. Full Python suite and all browser tests pass; OpenAPI and web types regenerated.
+- Not done: Teams cards and emails still show IDs in places; pickers are single-choice (a step adds people one at a time).

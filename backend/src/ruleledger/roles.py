@@ -22,7 +22,7 @@ WORKER_READ = ('extraction_policies', 'source_authority', 'claim_catalog', 'work
                'entity_aliases', 'change_subscriptions', 'topic_policies', 'knowledge_topics', 'publications', 'claim_versions',
                'version_evidence', 'principal_contacts', 'notification_preferences', 'workspaces', 'candidates', 'approval_chains',
                'approval_chain_steps', 'approval_chain_members', 'candidate_chains', 'candidate_approval_votes',
-               'candidate_approval_delegations', 'external_approvers', 'source_audiences')
+               'candidate_approval_delegations', 'external_approvers', 'source_audiences', 'candidate_step_members')
 
 
 @dataclass(frozen=True)

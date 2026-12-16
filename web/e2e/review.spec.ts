@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { pick } from "./people";
+
 const MOCK = "http://127.0.0.1:4010";
 
 async function calls(page: Page): Promise<{ method: string; path: string; body: Record<string, unknown> | null }[]> {
@@ -79,7 +81,7 @@ test("an owner stages a proposal for someone else's review and takes in an exper
   await page.getByRole("listitem").filter({ hasText: "Friday run" }).getByRole("button", { name: "Make it a rule" }).click();
   await page.getByLabel("Which rule does this set?").selectOption("claim-pay");
   await expect(page.getByLabel("Effective from")).toHaveValue("2026-06-01");
-  await page.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await pick(page, "Reviewer (someone else)", "priya");
   await page.getByLabel(/Note for the reviewer/).fill("From the June SOP update.");
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/proposals/prop-1/candidate")),
     page.getByRole("button", { name: "Send for review" }).click()]);
@@ -145,7 +147,7 @@ test("a date with two readings must be checked before it is sent for review", as
   await expect(card.getByText(/Two readings are possible/)).toBeVisible();
   await expect(card.getByText(/said .From next Monday./)).toBeVisible();
   await card.getByLabel("Which rule does this set?").selectOption("claim-tol");
-  await card.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await pick(card, "Reviewer (someone else)", "priya");
   await card.getByLabel(/Note for the reviewer/).fill("Client confirmed in the channel.");
   await expect(card.getByRole("button", { name: "Send for review" })).toBeDisabled();
   await card.getByLabel("I have checked the effective date").check();
@@ -179,8 +181,9 @@ test("an approver who is away hands their step to someone else", async ({ page }
   await page.goto("/review");
   await page.getByRole("tab", { name: "Approvals" }).click();
   const approval = page.getByRole("article", { name: "Approval" });
-  await expect(approval.getByLabel("Away? Hand this decision to").locator("option", { hasText: "priya" })).toHaveCount(0);  // already in the chain
-  await approval.getByLabel("Away? Hand this decision to").selectOption("meena");
+  await approval.getByLabel("Away? Hand this decision to", { exact: true }).fill("pri");
+  await expect(approval.getByText("Nobody matches")).toBeVisible();  // Priya is already in the chain
+  await pick(approval, "Away? Hand this decision to", "meena");
   await approval.getByLabel(/Why/).fill("On leave until Monday.");
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/approvals/cand-2/delegation")), approval.getByRole("button", { name: "Hand it on" }).click()]);
   const handed = (await calls(page)).find((c) => c.path.endsWith("/approvals/cand-2/delegation"));
@@ -238,7 +241,7 @@ test("an owner retires an outdated rule from Rule health; it goes to review, not
   const send = form.getByRole("button", { name: "Send for review" });
   await expect(send).toBeDisabled();
   await form.getByLabel("No longer applies from").fill("2026-01-15");
-  await form.getByLabel("Reviewer (someone else)").selectOption("priya");
+  await pick(form, "Reviewer (someone else)", "priya");
   await form.getByLabel("Why it ends (for the reviewer)").fill("Dropped in SOP v4.0");
   await send.click();
   await expect(form.getByRole("alert")).toContainText("The end date must fall while the rule is in force");

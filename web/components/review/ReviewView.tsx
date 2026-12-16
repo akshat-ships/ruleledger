@@ -8,11 +8,12 @@ import { Approvals, ChainProgress } from "@/components/review/Approvals";
 import { Unchecked } from "@/components/review/Unchecked";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
+import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
-import { cx, fmtDate, fmtDateTime, locatorLabel, roleName } from "@/lib/format";
-import type { Action, ApprovalAlert, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Reviewer, Submission, UploadPreview } from "@/lib/types";
+import { cx, fmtDate, fmtDateTime, locatorLabel } from "@/lib/format";
+import type { Action, ApprovalAlert, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Submission, UploadPreview } from "@/lib/types";
 
 const KIND_LABEL: Record<string, string> = {
   rule: "Rule", procedure: "Procedure", definition: "Definition", practice: "Practice", proposed_change: "Proposed change",
@@ -398,7 +399,7 @@ function Mentions({ mentions, contradictions }: { mentions: Mention[]; contradic
 }
 
 /** Owner: turn an extracted proposal into a candidate for an independent reviewer. */
-function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; reviewers: Reviewer[]; onDone: () => void }) {
+function StageForm({ proposal, onDone }: { proposal: Proposal; onDone: () => void }) {
   const [hints, setHints] = useState<Hint[] | null>(null);
   const [claim, setClaim] = useState("");
   const [topic, setTopic] = useState("");
@@ -430,8 +431,7 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
       <TextArea label="The rule, as it will be published" value={statement} onChange={setStatement} required />
       <div className="grid gap-3 sm:grid-cols-2">
         <TextInput label="Effective from" type="date" value={from} onChange={(v) => { setFrom(v); setDateChecked(true); }} required />
-        <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
-          options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
+        <PersonPicker label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} />
       </div>
       <EffectiveDateNote proposal={proposal} />
       {unsure && (
@@ -465,7 +465,6 @@ function StageForm({ proposal, reviewers, onDone }: { proposal: Proposal; review
 
 function Proposals() {
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
-  const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
@@ -473,7 +472,6 @@ function Proposals() {
   }, []);
   useEffect(() => {
     load();
-    api<{ reviewers: Reviewer[] }>("/governance/reviewers").then((r) => setReviewers(r.reviewers), () => setReviewers([]));
   }, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!proposals) return <SkeletonRows rows={3} />;
@@ -498,7 +496,7 @@ function Proposals() {
           <p className="mt-2 font-mono text-[12px] text-muted">{p.source_title ?? p.source_id} · {locatorLabel(p.locator)}{p.effective_date_hint ? ` · from ${fmtDate(p.effective_date_hint)}` : " · date needed"}{p.effective_basis === "ambiguous" ? " (check)" : ""}</p>
           {p.mentions && p.mentions.length > 0 && <Mentions mentions={p.mentions} contradictions={p.contradictions ?? 0} />}
           {open === p.proposal_id
-            ? <StageForm proposal={p} reviewers={reviewers} onDone={() => { setOpen(null); load(); }} />
+            ? <StageForm proposal={p} onDone={() => { setOpen(null); load(); }} />
             : <div className="mt-3"><Button variant="accent-outline" onClick={() => setOpen(p.proposal_id)}>Make it a rule</Button></div>}
         </Card>
       ))}
@@ -529,7 +527,7 @@ function RuleLine({ statement, from, to, current }: { statement: string; from: s
 }
 
 /** One finding: retire one of its rules (goes to review like any change) or record why it is fine. */
-function FindingCard({ finding, reviewers, onDone }: { finding: Finding; reviewers: Reviewer[]; onDone: (note: string) => void }) {
+function FindingCard({ finding, onDone }: { finding: Finding; onDone: (note: string) => void }) {
   const pair = finding.kind === "value_disagreement" && finding.other_version_id;
   const [mode, setMode] = useState<"" | "retire" | "dismiss">("");
   const [which, setWhich] = useState(pair ? "" : finding.version_id);
@@ -584,8 +582,7 @@ function FindingCard({ finding, reviewers, onDone }: { finding: Finding; reviewe
           {mode === "retire" && (
             <div className="grid gap-3 sm:grid-cols-2">
               <TextInput label="No longer applies from" type="date" value={on} onChange={setOn} required />
-              <Select label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} placeholder="Choose a reviewer"
-                options={reviewers.map((r) => ({ value: r.reviewer_id, label: `${r.reviewer_id} · ${roleName(r.role)}` }))} />
+              <PersonPicker label="Reviewer (someone else)" value={reviewer} onChange={setReviewer} />
             </div>
           )}
           <TextArea label={mode === "retire" ? "Why it ends (for the reviewer)" : "Why it is fine"} value={why} onChange={setWhy} rows={2} required />
@@ -604,7 +601,6 @@ function FindingCard({ finding, reviewers, onDone }: { finding: Finding; reviewe
 /** Owner: published rules the background scan flagged as outdated or in disagreement. */
 function Health() {
   const [findings, setFindings] = useState<Finding[] | null>(null);
-  const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const [error, setError] = useState("");
   const toast = useToast();
   const load = useCallback(() => {
@@ -613,14 +609,13 @@ function Health() {
   }, []);
   useEffect(() => {
     load();
-    api<{ reviewers: Reviewer[] }>("/governance/reviewers").then((r) => setReviewers(r.reviewers), () => setReviewers([]));
   }, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!findings) return <SkeletonRows rows={3} />;
   if (!findings.length) return <Empty icon={ShieldCheck} title="No rules need attention">Rules whose source was replaced, or that disagree with another rule, appear here.</Empty>;
   return (
     <ul className="space-y-3" aria-label="Rules that need attention">
-      {findings.map((f) => <FindingCard key={f.id} finding={f} reviewers={reviewers} onDone={(note) => { toast(note); load(); }} />)}
+      {findings.map((f) => <FindingCard key={f.id} finding={f} onDone={(note) => { toast(note); load(); }} />)}
     </ul>
   );
 }
