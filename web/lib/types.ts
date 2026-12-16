@@ -200,7 +200,7 @@ export type MembersFrom = "fixed" | "manager" | "skip_manager" | "department";
 
 export interface Submission {
   submission_id: string;
-  kind: "expert_reply" | "know_how";
+  kind: "expert_reply" | "know_how" | "forwarded_message" | "meeting_transcript";  // forwarded: "Send to Ruleledger"; transcript: a meeting the app was added to
   job_id: string | null;
   author_id: string;
   title: string;

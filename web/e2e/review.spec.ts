@@ -90,10 +90,16 @@ test("an owner stages a proposal for someone else's review and takes in an exper
     valid_from_date: "2026-06-01" });
 
   await page.getByRole("tab", { name: "Answers and know-how" }).click();
-  await expect(page.getByText("Yes, there is no client exception.")).toBeVisible();
-  await page.getByLabel(/Why/).fill("Worth reviewing into the rules.");
+  const expert = page.getByRole("listitem").filter({ hasText: "Yes, there is no client exception." });
+  await expect(expert).toBeVisible();
+  const forwarded = page.getByRole("listitem").filter({ hasText: "From Teams" });
+  await expect(forwarded).toContainText("Their note: Price tolerance for Northwind");  // "Send to Ruleledger" from Teams
+  const meeting = page.getByRole("listitem").filter({ hasText: "Meeting transcript" });
+  await expect(meeting).toContainText("Meeting: Northwind weekly");
+  await expect(meeting).toContainText("Rohan Mehta: For Northwind the price tolerance is 3% from Monday.");
+  await expert.getByLabel(/Why/).fill("Worth reviewing into the rules.");
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/submissions/sub-1/decision")),
-    page.getByRole("button", { name: "Take it in" }).click()]);
+    expert.getByRole("button", { name: "Take it in" }).click()]);
   const taken = (await calls(page)).find((c) => c.path.endsWith("/submissions/sub-1/decision"));
   expect(taken?.body).toEqual({ accept: true, rationale: "Worth reviewing into the rules." });
 

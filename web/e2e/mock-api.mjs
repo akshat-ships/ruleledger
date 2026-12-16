@@ -551,7 +551,12 @@ createServer(async (req, res) => {
   }
   if (p === `${W}/governance/submissions` && req.method === "GET") return send(res, 200, { submissions: [{ submission_id: "sub-1", kind: "expert_reply", job_id: "j",
     author_id: "priya", title: "Expert reply: Does the 2% apply to Contoso?", messages: ["Does the 2% apply to Contoso?", "Yes, there is no client exception."],
-    submitted_at: "2026-12-01T10:00:00+00:00" }] });
+    submitted_at: "2026-12-01T10:00:00+00:00" },
+    { submission_id: "fwd-1", kind: "forwarded_message", job_id: null, author_id: "ravi", title: "From Teams: Northwind: tolerance 3% from Monday",
+      messages: ["Northwind: tolerance 3% from Monday", "Price tolerance for Northwind"], submitted_at: "2026-12-16T10:20:00+00:00" },
+    { submission_id: "mtg-1", kind: "meeting_transcript", job_id: null, author_id: "ravi", title: "Meeting: Northwind weekly",
+      messages: ["Transcript, 2 turns.", "Rohan Mehta: For Northwind the price tolerance is 3% from Monday.", "Priya Nair: Agreed, I will update the SOP."],
+      submitted_at: "2026-12-16T11:30:00+00:00" }] });
   if (/\/governance\/submissions\/sub-1\/decision$/.test(p)) return send(res, 200, { status: "accepted", upload_id: "up-1" });
   if (p === `${W}/governance/questions-asked`) return send(res, 200, { questions: [
     { source_id: "connector:1", revision_id: "r1", unit: "msg:4", question: "Does the 2% tolerance apply to Contoso?", asked_at: "2026-12-04T10:00:00Z", title: "AP floor (Teams)" },
