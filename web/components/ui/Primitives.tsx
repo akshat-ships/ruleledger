@@ -102,32 +102,33 @@ export function Card({
   );
 }
 
+/** Page header (DESIGN.md): the section's name and one line saying what the page is for. */
 export function PageHeader({
-  eyebrow,
   title,
   meta,
   actions,
   children,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   meta?: React.ReactNode;
   actions?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
-    <header className="mb-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="eyebrow">{eyebrow}</p>
-        {meta && <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-muted">{meta}</div>}
+    <header className="mb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[24px] font-bold leading-[1.2] tracking-[-0.01em] text-ink">{title}</h1>
+          {children && <p className="mt-1 max-w-[80ch] text-[14px] leading-relaxed text-muted">{children}</p>}
+        </div>
+        {(meta || actions) && (
+          <div className="flex flex-wrap items-center gap-3">
+            {meta && <div className="flex flex-wrap items-center gap-2 font-mono text-[13px] text-muted">{meta}</div>}
+            {actions}
+          </div>
+        )}
       </div>
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-[24px] font-bold leading-[1.2] tracking-[-0.01em] text-ink md:text-[28px]">
-          {title}
-        </h1>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-      </div>
-      {children && <div className="mt-3 max-w-prose text-[15px] leading-[1.65] text-muted">{children}</div>}
     </header>
   );
 }

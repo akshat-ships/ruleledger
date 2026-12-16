@@ -14,11 +14,11 @@ import type { AdminAccount, AdminGroups, AdminPerson, Operations, RetentionPolic
 type Tab = "directory" | "people" | "groups" | "retention" | "operations";
 
 const TITLE: Record<Tab, string> = {
-  directory: "People from Microsoft",
-  people: "People and access",
-  groups: "Roles from Microsoft groups",
-  retention: "How long data is kept",
-  operations: "Service health",
+  directory: "People, departments and managers, read from Microsoft Entra.",
+  people: "Who can sign in, their linked accounts, and suspensions.",
+  groups: "Which Microsoft groups give which role in each workspace.",
+  retention: "How long questions, notifications and rejected uploads are kept.",
+  operations: "Queues, failures and the model budget, as counts only.",
 };
 const ROLE = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
 const ACCOUNT: Record<AdminAccount["kind"], string> = { teams: "Teams", slack: "Slack", google: "Google", entra: "Microsoft sign-in", other: "Sign-in" };
@@ -30,15 +30,15 @@ export function AdminView() {
   const { admin } = useMe();
   const [tab, setTab] = useState<Tab>("directory");
   return (
-    <main className="w-full min-w-0 px-4 py-6 md:px-10 md:py-8">
-      <div className="mx-auto max-w-[1040px]">
+    <main className="w-full min-w-0 px-4 py-6 md:px-8 md:py-7">
+      <div className="max-w-[1240px]">
         {!admin ? (
           <Empty icon={ShieldCheck} title="For organization administrators">
             Administrators are added by your Ruleledger operator. Ask them if you need access.
           </Empty>
         ) : (
           <>
-            <PageHeader eyebrow="Administration" title={TITLE[tab]} />
+            <PageHeader title="Administration">{TITLE[tab]}</PageHeader>
             <Tabs value={tab} onChange={setTab} tabs={[
               { value: "directory", label: "Directory" }, { value: "people", label: "Access" }, { value: "groups", label: "Groups" },
               { value: "retention", label: "Retention" }, { value: "operations", label: "Service health" },

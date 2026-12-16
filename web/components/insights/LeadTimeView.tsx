@@ -80,7 +80,7 @@ export function LeadTimeView({ embedded = false }: { embedded?: boolean }) {
       {(() => {
         const period = <div className="w-40"><Select label="Period" value={days} onChange={(v) => { setReport(null); setDays(v); }}
           options={[{ value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }, { value: "366", label: "Last year" }]} /></div>;
-        return embedded ? <div className="mb-4 flex justify-end">{period}</div> : <PageHeader eyebrow="Lead time" title="How long rule changes take" actions={period} />;
+        return embedded ? <div className="mb-4 flex justify-end">{period}</div> : <PageHeader title="Lead time" actions={period}>How long rule changes take, from first message to published.</PageHeader>;
       })()}
       {error && <ErrorNote message={error} onRetry={load} />}
       {!report && !error && <SkeletonRows rows={3} height="h-24" />}

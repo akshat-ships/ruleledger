@@ -227,7 +227,7 @@ export function ChangesView() {
 
   const main = (
     <div>
-      <PageHeader eyebrow="Changes" title="What changed in the rules" meta={changes ? <span>{open} to acknowledge</span> : null} />
+      <PageHeader title="Changes" meta={changes ? <span>{open} to acknowledge</span> : null}>What changed in the rules, and what you still need to acknowledge.</PageHeader>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "all", label: "All changes" }, { value: "mine", label: "Sent to you" }]} />
       {tab === "mine" ? <ForYou /> : <>
       {error && <ErrorNote message={error} onRetry={load} />}

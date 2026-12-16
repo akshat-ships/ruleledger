@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Building2, CheckCircle2, RefreshCw, Search, UsersRound, X } from "lucide-react";
+import { AlertTriangle, Building2, CheckCircle2, Plug, RefreshCw, Search, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Select } from "@/components/ui/Fields";
@@ -48,7 +48,8 @@ export function Directory() {
       <Card className="flex flex-wrap items-center gap-4 p-5">
         <span className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
           !last ? "bg-fill text-muted" : last.status === "failed" ? "bg-correction-tint text-correction" : "bg-ok-tint text-ok")}>
-          {last?.status === "failed" ? <AlertTriangle className="h-5 w-5" aria-hidden /> : <CheckCircle2 className="h-5 w-5" aria-hidden />}
+          {!status.configured ? <Plug className="h-5 w-5" aria-hidden /> : !last ? <RefreshCw className="h-5 w-5" aria-hidden />
+            : last.status === "failed" ? <AlertTriangle className="h-5 w-5" aria-hidden /> : <CheckCircle2 className="h-5 w-5" aria-hidden />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold text-ink">

@@ -121,7 +121,7 @@ test("team members see neither Review nor owner tabs", async ({ page }) => {
   await page.request.get(`${MOCK}/__role?role=employee`);
   try {
     await page.goto("/capture");
-    await expect(page.getByRole("heading", { name: "Write down what you know" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Capture", level: 1 })).toBeVisible();
     const width = page.viewportSize()?.width ?? 0;
     if (width >= 768) {
       await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Capture" })).toBeVisible();

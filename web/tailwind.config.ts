@@ -17,7 +17,7 @@ const light = {
 const dark = {
   canvas: "#0f1724", surface: "#172234", ink: "#e6ebf2", muted: "#9aa7b8", hairline: "#2a374b", fill: "#1f2b3f", rule: "#243246",
   accent: "#9dbce6", "accent-hover": "#b7cfee", "accent-tint": "#1c2e48", "accent-line": "#30496b", "on-accent": "#0b1626",
-  brand: "#0b1626", "brand-raised": "#1c2e48", "on-brand": "#ffffff", "on-brand-muted": "#9aa7b8",
+  brand: "#1b2c47", "brand-raised": "#2a3e60", "on-brand": "#ffffff", "on-brand-muted": "#9aa7b8",
   signal: "#f0714f", "signal-ink": "#f59a80", "signal-tint": "#3a2019",
   correction: "#f2897e", "correction-tint": "#3a1c19", "correction-line": "#6b2d27",
   pending: "#b9a5ef", "pending-tint": "#2a2342",

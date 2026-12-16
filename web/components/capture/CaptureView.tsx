@@ -55,10 +55,7 @@ export function CaptureView() {
 
   const main = (
     <div>
-      <PageHeader eyebrow="Capture" title="Write down what you know" />
-      <p className="-mt-2 mb-6 max-w-prose text-[15px] text-muted">
-        A supplier&apos;s habit, a client quirk, a workaround that saves a day. The process owner reviews it before it becomes part of the knowledge base.
-      </p>
+      <PageHeader title="Capture">Write down what you know: a supplier&apos;s habit, a client quirk, a workaround. The process owner reviews it before it is used.</PageHeader>
       {error && <ErrorNote message={error} onRetry={load} />}
       {!questions && !error && <SkeletonRows rows={5} height="h-14" />}
       {state === "sent" ? (
