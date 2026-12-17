@@ -112,6 +112,23 @@ test("an owner stages a proposal for someone else's review and takes in an exper
   await expect(page.getByText("cannot approve: needs the topic owner")).toBeVisible();
 });
 
+test("what you sent: each item and each change followed to where it is", async ({ page }) => {
+  await page.goto("/capture");
+  await page.getByRole("tab", { name: "What you sent" }).click();
+  const sent = page.getByRole("list", { name: "What you sent in" });
+  const message = sent.getByRole("listitem").filter({ hasText: "Northwind: tolerance 3% from Monday" }).first();
+  await expect(message).toContainText("Read. 1 possible rule is waiting for the process owner.");
+  const changes = message.getByRole("list", { name: /Changes from/ });
+  await expect(changes.getByRole("listitem").filter({ hasText: "is 3%" })).toContainText("Published on");
+  await expect(changes.getByRole("listitem").filter({ hasText: "is 9%" })).toContainText("Not approved on 17 Dec 2026: The memo says 3%, not 9%.");
+  // A change built from a source this person can't open: its stage, never its wording.
+  await expect(changes.getByRole("listitem").filter({ hasText: "You can't open its source" })).toContainText("With Ravi Kumar for the final review.");
+  await expect(sent.getByRole("listitem").filter({ hasText: "thanks all" })).toContainText("Not taken in by Asha Mehta on 15 Dec 2026: Not a rule");
+  await expect(sent.getByRole("listitem").filter({ hasText: "Northwind weekly" })).toContainText("Meeting transcript");
+  await expect(sent.getByRole("listitem").filter({ hasText: "Northwind weekly" })).toContainText("Waiting for the process owner to take it in.");
+  await expect(page.getByRole("list", { name: "Changes you put forward" })).toContainText("In approval at Team lead: waiting on Priya Raman, due 18 Dec 2026.");
+});
+
 test("capture: required answers, sent to the owner, and my escalated questions", async ({ page }) => {
   await page.goto("/capture");
   const send = page.getByRole("button", { name: "Send to the process owner" });

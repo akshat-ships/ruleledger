@@ -598,6 +598,22 @@ createServer(async (req, res) => {
     { key: "what_to_do", label: "What to do", ask: "What should someone do when they see it?", required: true },
     { key: "evidence", label: "How you know", ask: "How do you know, and since when?", required: false }] });
   if (p === `${W}/capture/know-how`) return send(res, 201, { submission_id: "s-1", status: "waiting for owner" });
+  if (p === `${W}/governance/my-proposals`) return send(res, 200, { days: 90, changes: [
+      { candidate_id: "c-own", statement: "GRN must be matched before payment.", retirement: false, size: "change", proposed_at: "2026-12-10T09:00:00Z",
+        stage: "in_approval", step: "Team lead", waiting_on: ["Priya Raman"], due_at: "2026-12-18T12:30:00Z", reason: null, at: null }],
+    sent: [
+      { id: "fwd-1", kind: "message", title: "From Teams: Northwind: tolerance 3% from Monday", sent_at: "2026-12-16T10:20:00Z", status: "read",
+        decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-16T11:00:00Z", note: null, found_waiting: 1, changes: [
+          { candidate_id: "c1", statement: "Northwind price tolerance is 3%.", retirement: false, size: "change", proposed_at: "2026-12-16T12:00:00Z",
+            stage: "published", waiting_on: [], due_at: null, reason: null, at: "2026-12-17T09:00:00Z" },
+          { candidate_id: "c2", statement: "Northwind price tolerance is 9%.", retirement: false, size: "change", proposed_at: "2026-12-16T12:00:00Z",
+            stage: "not_approved", waiting_on: [], due_at: null, reason: "The memo says 3%, not 9%.", at: "2026-12-17T10:00:00Z" },
+          { candidate_id: "c3", statement: null, retirement: false, size: null, proposed_at: "2026-12-16T12:00:00Z",
+            stage: "final_review", waiting_on: ["Ravi Kumar"], due_at: null, reason: null, at: null }] },
+      { id: "fwd-2", kind: "message", title: "From Teams: thanks all", sent_at: "2026-12-15T10:20:00Z", status: "not_taken",
+        decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-15T11:00:00Z", note: "Not a rule", found_waiting: 0, changes: [] },
+      { id: "mtg-1", kind: "meeting", title: "Meeting: Northwind weekly", sent_at: "2026-12-14T10:20:00Z", status: "waiting_owner",
+        decided_by: null, decided_at: null, note: null, found_waiting: 0, changes: [] }] });
   if (p === `${W}/questions/escalated`) return send(res, 200, { questions: [{ job_id: "j", question: "Is TDS deducted on Contoso freight?", expert_id: "priya",
     review_status: "resolved", escalated_at: "2026-12-01T10:00:00+00:00", reply: "waiting for owner" }] });
   if (p === `${W}/answers` && req.method === "POST") {

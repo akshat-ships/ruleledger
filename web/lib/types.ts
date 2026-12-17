@@ -636,3 +636,36 @@ export interface DirectoryPerson {
   source: "scim" | "directory";
   manager: string | null;
 }
+
+/** M49: what happened to what I sent in, and to the changes I put forward. */
+export type ProposalStage = "waiting_to_send" | "in_approval" | "final_review" | "published" | "not_approved";
+
+export interface ProposalChange {
+  candidate_id: string;
+  statement: string | null;  // null when the person can't open the source behind it
+  retirement: boolean;
+  size: ChangeSize | null;
+  proposed_at: string;
+  stage: ProposalStage;
+  step?: string;
+  waiting_on: string[];  // names
+  due_at: string | null;
+  reason: string | null;
+  at: string | null;
+}
+
+export interface SentItem {
+  id: string;
+  kind: "message" | "meeting" | "expert_reply" | "know_how" | "upload";
+  title: string;
+  sent_at: string;
+  status: "waiting_owner" | "not_taken" | "checking" | "read";
+  decided_by: string | null;
+  decided_by_name?: string;
+  decided_at: string | null;
+  note: string | null;
+  found_waiting: number;
+  changes: ProposalChange[];
+}
+
+export interface MyProposals { days: number; sent: SentItem[]; changes: ProposalChange[] }

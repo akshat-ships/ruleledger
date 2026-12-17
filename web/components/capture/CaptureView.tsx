@@ -4,7 +4,8 @@ import { BookOpen, CheckCircle2, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { PageColumns } from "@/components/shell/PageColumns";
-import { TextArea, TextInput } from "@/components/ui/Fields";
+import { MyProposals } from "@/components/capture/MyProposals";
+import { Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
@@ -47,6 +48,7 @@ export function CaptureView() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
+  const [tab, setTab] = useState<"write" | "sent">("write");
   const load = useCallback(() => {
     api<{ questions: CaptureQuestion[] }>("/capture/questions").then((r) => setQuestions(r.questions), (e) => setError(e instanceof ApiError ? e.message : "Could not load the form."));
   }, []);
@@ -56,6 +58,8 @@ export function CaptureView() {
   const main = (
     <div>
       <PageHeader title="Capture">Write down what you know: a supplier&apos;s habit, a client quirk, a workaround. The process owner reviews it before it is used.</PageHeader>
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "write", label: "Write down know-how" }, { value: "sent", label: "What you sent" }]} />
+      {tab === "sent" ? <MyProposals /> : <>
       {error && <ErrorNote message={error} onRetry={load} />}
       {!questions && !error && <SkeletonRows rows={5} height="h-14" />}
       {state === "sent" ? (
@@ -85,6 +89,7 @@ export function CaptureView() {
           </div>
         </form>
       )}
+      </>}
     </div>
   );
   return <PageColumns main={main} rail={<MyQuestions />} railLabel="Your questions" />;
