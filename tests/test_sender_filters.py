@@ -169,6 +169,17 @@ class SenderFilterDatabaseTests(unittest.TestCase):
         self.assertEqual(self.request(sender_domains=['other.example']), request)  # a repeated request keeps the filter
         self.assertEqual(list_connections(self.db, **self.who('owner'))[0]['sender_domains'], ['b.example', 'northwind.example'])
 
+    def test_the_approving_administrator_sees_the_filter(self):
+        from ruleledger.persistence.connector_onboarding import list_admin_reviews
+        self.request(sender_domains=['northwind.example'])
+        admin = dict(self.who('admin'), admin_subjects=frozenset({'admin'}), admin_issuer='https://id.example')
+        (item,) = list_admin_reviews(self.db, **admin)['requests']
+        self.assertEqual(item['sender_domains'], ['northwind.example'])
+        from ruleledger.persistence.connections import request_connection
+        request_connection(self.db, **self.who('owner'), provider='slack-channel', label='Floor', authorized=True,
+                           link='https://app.slack.com/client/T0RULES1/C0APFLOOR')
+        self.assertEqual(sorted(str(r['sender_domains']) for r in list_admin_reviews(self.db, **admin)['requests']), ["None", "['northwind.example']"])
+
     def test_only_mailboxes_take_a_filter_and_bad_domains_file_nothing(self):
         from ruleledger.persistence.connections import TargetInvalid, request_connection
         with self.assertRaises(TargetInvalid):

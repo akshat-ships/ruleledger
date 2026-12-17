@@ -496,3 +496,12 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Terraform: with `enable_teams` in a public window, `POST /teams/messages` is reachable from anywhere, every other path stays limited to the listed ranges by listener rules, and anything else gets 403. The answer worker joins a new `teams_egress` group; the ingestion worker stays endpoint-only. Off by default; closing a window closes it.
 - Tested: secrets per lane and the bot secret kept out of the Terraform variables, settings from the secret, the deployed API with and without Teams, the worker's Teams wiring, fail-closed on a partial secret; a Terraform test for the Teams window (rules, 403 default, egress only for the answer worker), run in CI.
 - Not done: no real tenant; approval cards and change notifications need the governance lane, which AWS doesn't run; outbound HTTPS from the answer worker isn't narrowed to Microsoft hosts.
+
+## 2026-12-17 — M47 Connections: what each source reads and whether it keeps up (branch `m47/connections-health`)
+
+- Each connection now shows what it reads (in plain words, with the exact channel, folder, library or label), when it was last checked (normally every minute; "Behind schedule" after ten minutes without a check, unless the provider asked us to wait), when it last saw a new or changed item and how many this week, anything waiting to be processed, and how the noise filter sorted its messages over the last 30 days (possible rule changes sent to review, questions, discussion, set aside as noise).
+- A line above the list counts live, paused and waiting connections, and how many need attention. The list now comes before the request form.
+- The approving administrator sees what a request would read and, for a mailbox, its sender filter ("all senders in the folder" if none).
+- Counts only, no content; no new grants (freshness comes from `connector_resources.observed_at`, the filter numbers from `message_triage`).
+- Not measured: true end-to-end lag from a message being sent to it being read. Providers' own timestamps aren't stored, so the page shows the check interval, which bounds the delay before processing.
+- Tested: the new fields and the 30-day window (PostgreSQL), the admin view of the filter, Playwright for the cards, the behind-schedule warning and the summary.

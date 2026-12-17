@@ -12,9 +12,20 @@ test("an owner connects a Slack channel by pasting its address and sees live con
   const list = page.getByRole("list", { name: "Connections" });
   await expect(list).toContainText("AP floor");
   await expect(list).toContainText("Live, with problems");
-  await expect(list).toContainText("42 threads or items");
-  await expect(list.getByRole("listitem").filter({ hasText: "ap-changes inbox" })).toContainText("Readable by: Members of AP Team");
-  await expect(list.getByRole("alert")).toContainText("3 failed attempts (the provider asked us to slow down)");
+  const card = (name: string) => list.getByRole("listitem").filter({ hasText: name });
+  await expect(card("ap-changes inbox")).toContainText("Readable by: Members of AP Team");
+  await expect(card("AP floor").getByRole("alert")).toContainText("3 failed attempts (the provider asked us to slow down)");
+  // What each one reads, whether it keeps up, and what the noise filter did with it.
+  await expect(card("AP floor")).toContainText("New and edited messages in this channel's threads: 19:apfloor@thread.tacv2");
+  await expect(card("AP floor")).toContainText("Checked 4 min ago · checks every minute");
+  await expect(card("AP floor")).toContainText("Last new or changed item 30 min ago · 9 items this week · 42 items in all");
+  await expect(card("AP floor")).toContainText("Last 30 days, of 181 messages: 4 possible rule changes went to review, 6 questions, 51 discussion, 120 set aside as noise.");
+  await expect(card("Northwind floor").getByRole("alert")).toContainText("Behind schedule: last checked 3 h ago. It normally checks every minute.");
+  await expect(card("Northwind floor")).toContainText("3 items are waiting to be processed.");
+  await expect(card("Northwind floor")).toContainText("No messages sorted in the last 30 days.");
+  await expect(card("ap-changes inbox")).toContainText("Nothing new seen yet · 12 items in all");
+  await expect(page.getByLabel("Connections at a glance")).toContainText("3 connections: 3 live.");
+  await expect(page.getByLabel("Connections at a glance")).toContainText("2 need attention");
   const form = page.getByLabel("Connect a source");
   await form.getByLabel("What to connect").selectOption("slack-channel");
   await expect(form).toContainText("app.slack.com/client");
@@ -35,11 +46,16 @@ test("an administrator approves only after the three checks", async ({ page }) =
   await page.getByRole("tab", { name: "Connections" }).click();
   const queue = page.getByLabel("Waiting for your approval");
   await expect(queue).toContainText("Kestrel channel");
-  const approve = queue.getByRole("button", { name: "Approve", exact: true });
+  // The approving administrator sees what the mailbox would read, including its sender filter.
+  const mailbox = queue.getByRole("listitem").filter({ hasText: "Client inbox" });
+  await expect(mailbox).toContainText("Mail arriving in this shared mailbox folder");
+  await expect(mailbox).toContainText("Mail read from: northwind.example");
+  const kestrel = queue.getByRole("listitem").filter({ hasText: "Kestrel channel" });
+  const approve = kestrel.getByRole("button", { name: "Approve", exact: true });
   await expect(approve).toBeDisabled();
-  for (const box of await queue.getByRole("checkbox").all()) await box.check();
+  for (const box of await kestrel.getByRole("checkbox").all()) await box.check();
   await approve.click();
-  await expect(queue).toHaveCount(0);
+  await expect(kestrel).toHaveCount(0);
   const decided = (await calls(page)).find((c) => c.path.endsWith("/microsoft-admin-reviews/req-9"));
   expect(decided?.body).toEqual({ approved: true, consent_verified: true, collection_verified: true, identity_mapping_verified: true });
 });
@@ -77,7 +93,7 @@ test("disconnecting needs a reason and the impact acknowledged, and is refused i
   await confirm.getByRole("checkbox").check();
   await page.request.get(`${MOCK}/__impact?rules=3`);  // a rule was published from it meanwhile
   await go.click();
-  await expect(slack.getByRole("alert")).toContainText("3 current rules now quote this connection, not 2");
+  await expect(slack.getByRole("alert").filter({ hasText: "current rules now quote" })).toContainText("3 current rules now quote this connection, not 2");
   await expect(confirm).toContainText("3 current rules quote it");
   await confirm.getByRole("checkbox").check();
   await go.click();
