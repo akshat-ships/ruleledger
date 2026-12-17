@@ -50,6 +50,8 @@ class CatalogRequest(Body):
 class Assignment(Body):
     reviewer_id: Id
     rationale: Reason
+    # The owner's statement that only the wording changes (ADR-120); refused if the value, kind or end date differs.
+    wording_only: StrictBool=False
 
 
 class MicrosoftConnectionRequest(Body):
@@ -147,6 +149,8 @@ class ChainStep(Body):
 class ChainRequest(Body):
     name: Annotated[str,Field(min_length=1,max_length=80)]
     steps: Annotated[list[ChainStep],Field(min_length=1,max_length=8)]
+    # Which changes go through it (ADR-120); the others need only the final review.
+    applies_to: Annotated[list[Literal['new','change','wording','retirement']],Field(min_length=1,max_length=4)]=['new','change','wording','retirement']
 
 
 class RetireChain(Body):
@@ -250,7 +254,7 @@ def start_of_day(cur,scope,day):
     return datetime.combine(day,time(0),tzinfo=dates.time_zone(cur.fetchone()[0]))
 
 
-def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,reviewer_id,rationale,**data):
+def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,reviewer_id,rationale,wording_only=False,**data):
     """Atomic mapping and independent assignment: no externally created unassigned candidate."""
     with conn.transaction(),conn.cursor() as cur:
         owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
@@ -258,7 +262,8 @@ def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,r
         if day is not None:
             data['valid_from']=start_of_day(cur,(organization_id,workspace_id),day)
         candidate=stage_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,proposal_id=proposal_id,owner_id=owner,**data)
-        assign_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,identity=identity,candidate_id=candidate,reviewer_id=reviewer_id,rationale=rationale)
+        assign_candidate(conn,organization_id=organization_id,workspace_id=workspace_id,identity=identity,candidate_id=candidate,
+                         reviewer_id=reviewer_id,rationale=rationale,wording_only=wording_only)
         return candidate
 
 
@@ -344,7 +349,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.put('/approval-chains/{risk}')
     def define(workspace_id:str,risk:Literal['normal','high'],body:ChainRequest,identity=Depends(verified_identity)):
         steps=[s.model_dump() for s in body.steps]
-        return {'chain_id':invoke(approval_chains.define_chain,workspace_id,identity,risk=risk,name=body.name,steps=steps)}
+        return {'chain_id':invoke(approval_chains.define_chain,workspace_id,identity,risk=risk,name=body.name,steps=steps,applies_to=body.applies_to)}
 
     @router.post('/approval-chains/{risk}/retirement')
     def retire(workspace_id:str,risk:Literal['normal','high'],body:RetireChain,identity=Depends(verified_identity)):

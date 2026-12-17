@@ -243,3 +243,82 @@ class ApprovalChainDatabaseTests(unittest.TestCase):
         self.assign()
         self.assertEqual(self.db.execute('SELECT count(*) FROM candidate_chains').fetchone()[0], 0)
         self.assertIsNotNone(self.final())
+
+    # --- M48: approval by the size of the change (ADR-120) ------------------------------------------------------------
+    def follow_up(self, statement, typed=None, kind='rule'):
+        """A second change to the same rule, citing the same message."""
+        from psycopg.types.json import Jsonb
+        candidate = 'cand-' + uuid4().hex[:8]
+        current = self.db.execute('SELECT id FROM claim_versions WHERE claim_id=%s AND retracted_at IS NULL', (self.claim,)).fetchone()
+        self.db.execute("""INSERT INTO candidates (organization_id,workspace_id,id,claim_id,statement,valid_from,submitted_by,submitted_at,kind,typed_value,
+            replaces_version_id) VALUES ('a','ap',%s,%s,%s,now()-interval '1 hour','owner',now(),%s,%s,%s)""",
+                        (candidate, self.claim, statement, kind, Jsonb(typed) if typed else None, current[0] if current else None))
+        self.db.execute("""INSERT INTO candidate_evidence SELECT organization_id,workspace_id,%s,source_id,revision_id,locator FROM candidate_evidence
+            WHERE candidate_id=%s""", (candidate, self.candidate))
+        return candidate
+
+    def publish_first(self):
+        self.assign()
+        self.assertIsNotNone(self.final())
+
+    def test_a_chain_applies_only_to_the_changes_it_names(self):
+        from ruleledger.persistence.approval_chains import current_chains, define_chain
+        define_chain(self.db, **self.as_('owner'), risk='normal', name='Value changes', applies_to=['change', 'retirement'],
+                     steps=[dict(position=1, name='Team lead', members=['lead'])])
+        self.assertEqual(current_chains(self.db, **self.as_('owner'))[0]['applies_to'], ['change', 'retirement'])
+        self.publish_first()  # a new rule: the chain does not apply, the final review alone publishes it
+        self.assertEqual(self.db.execute('SELECT change_size,routed FROM candidate_routing').fetchone(), ('new', 'not_applicable'))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM candidate_chains').fetchone()[0], 0)
+        self.candidate = self.follow_up('Northwind price tolerance is now 5%.')
+        self.assign()  # a change to the rule's meaning goes through the chain
+        self.assertEqual(self.db.execute('SELECT change_size,routed FROM candidate_routing WHERE candidate_id=%s', (self.candidate,)).fetchone(),
+                         ('change', 'chain'))
+        from ruleledger.persistence.publication import PublicationRejected
+        with self.assertRaisesRegex(PublicationRejected, 'Waiting for the approval chain'):
+            self.final()
+
+    def test_a_wording_only_change_skips_a_chain_that_excludes_it_and_the_reviewer_sees_who_said_so(self):
+        from ruleledger.persistence.approval_chains import define_chain
+        from ruleledger.persistence.human_review import assign_candidate, preview_candidate
+        self.publish_first()
+        define_chain(self.db, **self.as_('owner'), risk='normal', name='Meaning changes', applies_to=['new', 'change', 'retirement'],
+                     steps=[dict(position=1, name='Team lead', members=['lead'])])
+        self.candidate = self.follow_up('The price tolerance for Northwind is 3%.')
+        assign_candidate(self.db, **self.as_('owner'), candidate_id=self.candidate, reviewer_id='ravi', rationale='Clearer words', wording_only=True)
+        preview = preview_candidate(self.db, **self.as_('ravi'), candidate_id=self.candidate)
+        self.assertEqual({k: preview['routing'][k] for k in ('change_size', 'declared_by', 'routed', 'chain_name')},
+                         dict(change_size='wording', declared_by='owner', routed='not_applicable', chain_name='Meaning changes'))
+        self.assertIsNone(preview['chain'])
+        self.assertIsNotNone(self.final())
+
+    def test_wording_only_is_refused_when_something_checkable_changes(self):
+        from ruleledger.persistence.approval_chains import NotWordingOnly
+        from ruleledger.persistence.human_review import assign_candidate
+        with self.assertRaisesRegex(NotWordingOnly, 'new rule'):
+            assign_candidate(self.db, **self.as_('owner'), candidate_id=self.candidate, reviewer_id='ravi', rationale='x', wording_only=True)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM candidate_reviews').fetchone()[0], 0)  # nothing was assigned
+        self.publish_first()
+        for typed, kind, reason in (({'type': 'percentage', 'number': 5}, 'rule', 'the value changes'), (None, 'practice', 'kind of rule')):
+            with self.subTest(reason=reason):
+                self.candidate = self.follow_up('Northwind tolerance: 5%.', typed=typed, kind=kind)
+                with self.assertRaisesRegex(NotWordingOnly, reason):
+                    assign_candidate(self.db, **self.as_('owner'), candidate_id=self.candidate, reviewer_id='ravi', rationale='x', wording_only=True)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM candidate_routing').fetchone()[0], 1)  # only the first change's
+
+    def test_a_proposal_mapped_onto_a_rule_in_force_replaces_it(self):
+        """Before M48 the web form's change to an existing rule could not publish: it overlapped the current version."""
+        from datetime import datetime, timezone
+        from ruleledger.ingestion.proposals import stage_candidate
+        self.publish_first()
+        first = self.db.execute('SELECT id FROM claim_versions WHERE claim_id=%s', (self.claim,)).fetchone()[0]
+        proposal = self.db.execute('SELECT id FROM extraction_proposals').fetchone()[0]
+        self.db.execute('UPDATE extraction_proposals SET candidate_id=NULL')  # the same message, mapped again as a later change
+        self.candidate = stage_candidate(self.db, organization_id='a', workspace_id='ap', proposal_id=proposal, owner_id='owner',
+                                         claim_id=self.claim, confirmed_statement='Northwind price tolerance is 3% of line value.',
+                                         valid_from=datetime(2026, 12, 10, 18, 30, tzinfo=timezone.utc))
+        self.assertEqual(self.db.execute('SELECT replaces_version_id FROM candidates WHERE id=%s', (self.candidate,)).fetchone()[0], first)
+        self.assign()
+        self.assertIsNotNone(self.final())
+        rows = self.db.execute("""SELECT statement,valid_to IS NULL FROM claim_versions WHERE claim_id=%s AND retracted_at IS NULL
+            ORDER BY valid_from""", (self.claim,)).fetchall()
+        self.assertEqual(rows, [('Northwind price tolerance is 3%.', False), ('Northwind price tolerance is 3% of line value.', True)])

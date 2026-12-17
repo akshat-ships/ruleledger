@@ -13,7 +13,7 @@ import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, Skeleto
 import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
 import { cx, fmtDate, fmtDateTime, locatorLabel } from "@/lib/format";
-import type { Action, ApprovalAlert, CandidatePreview, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Submission, UploadPreview } from "@/lib/types";
+import type { Action, ApprovalAlert, CandidatePreview, ChangeRouting, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Submission, UploadPreview } from "@/lib/types";
 
 const KIND_LABEL: Record<string, string> = {
   rule: "Rule", procedure: "Procedure", definition: "Definition", practice: "Practice", proposed_change: "Proposed change",
@@ -31,6 +31,31 @@ const ACTION: Record<Action, string> = {
 };
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+const SIZE_TEXT: Record<ChangeRouting["change_size"], string> = {
+  new: "A new rule",
+  change: "A change to what the rule says",
+  wording: "A wording-only fix",
+  retirement: "A retirement",
+};
+
+/** Why this change has the approvals it has: its kind, and what that meant for the chain (ADR-120). */
+function RoutingNote({ routing }: { routing: ChangeRouting }) {
+  const chain = routing.chain_name ? `the "${routing.chain_name}" chain` : "";
+  const outcome = routing.routed === "chain" ? `It goes through ${chain} first.`
+    : routing.routed === "not_applicable" ? `${chain.charAt(0).toUpperCase() + chain.slice(1)} doesn't apply to these, so your review is the only approval.`
+      : "There is no approval chain for it, so your review is the only approval.";
+  return (
+    <div className="rounded-lg border border-hairline bg-surface p-3 text-sm text-ink" aria-label="How this change is approved">
+      <p>{SIZE_TEXT[routing.change_size]}. {outcome}</p>
+      {routing.change_size === "wording" && routing.declared_by && (
+        <p className="mt-1 text-xs text-pending">
+          {routing.declared_by_name ?? routing.declared_by} said only the wording changes. Compare it with the current rule below; reject it if the meaning differs.
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** One assigned candidate: what it says, the evidence, the recommendation, and the decision. */
 function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
@@ -108,6 +133,8 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
           ))}
         </ul>
       </div>
+
+      {preview.routing && <RoutingNote routing={preview.routing} />}
 
       <Card className="space-y-2 border-accent-line bg-accent-tint p-4">
         <p className="eyebrow">Recommendation</p>
@@ -411,6 +438,7 @@ function StageForm({ proposal, onDone }: { proposal: Proposal; onDone: () => voi
   const [dateChecked, setDateChecked] = useState(!unsure);
   const [reviewer, setReviewer] = useState("");
   const [rationale, setRationale] = useState("");
+  const [wordingOnly, setWordingOnly] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -440,6 +468,18 @@ function StageForm({ proposal, onDone }: { proposal: Proposal; onDone: () => voi
           I have checked the effective date
         </label>
       )}
+      {claim && !isNew && (
+        <label className="flex items-start gap-2 text-sm text-ink">
+          <input type="checkbox" className="mt-1" checked={wordingOnly} onChange={(e) => setWordingOnly(e.target.checked)} />
+          <span>
+            Only the wording changes: the rule means the same (a typo, clearer words)
+            <span className="block text-xs text-muted">
+              Approval chains set to skip wording-only fixes won&apos;t apply. Refused if the value, the kind of rule or the end date changes.
+              The reviewer sees that you said so.
+            </span>
+          </span>
+        </label>
+      )}
       <TextArea label="Note for the reviewer" value={rationale} onChange={setRationale} rows={2} required />
       {error && <ErrorNote message={error} />}
       <Button variant="primary" busy={busy} disabled={!ready} onClick={async () => {
@@ -450,7 +490,8 @@ function StageForm({ proposal, onDone }: { proposal: Proposal; onDone: () => voi
           if (isNew) claimId = (await api<{ claim_id: string }>("/governance/catalog", { method: "POST", body: { topic: topic.trim(), label: label.trim(), applicability: {} } })).claim_id;
           await api(`/governance/proposals/${encodeURIComponent(proposal.proposal_id)}/candidate`, {
             method: "POST",
-            body: { claim_id: claimId, confirmed_statement: statement.trim(), valid_from_date: from, reviewer_id: reviewer, rationale: rationale.trim() },
+            body: { claim_id: claimId, confirmed_statement: statement.trim(), valid_from_date: from, reviewer_id: reviewer, rationale: rationale.trim(),
+              ...(wordingOnly && !isNew ? { wording_only: true } : {}) },
           });
           onDone();
         } catch (e) {

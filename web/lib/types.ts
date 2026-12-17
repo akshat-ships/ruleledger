@@ -124,6 +124,7 @@ export interface CandidatePreview {
   };
   policy: { allowed: boolean; requires: string; risk: string; reasons: string[] };
   chain?: ChainProgress | null;
+  routing?: ChangeRouting | null;
 }
 
 export interface QuestionPreview {
@@ -410,6 +411,20 @@ export interface ChainDefinition {
   created_at: string;
   people?: Record<string, string>;
   steps: ChainStepDefinition[];
+  applies_to?: ChangeSize[];
+}
+
+/** The kinds of change a chain can apply to (ADR-120). "wording" is only ever an owner's declaration. */
+export type ChangeSize = "new" | "change" | "wording" | "retirement";
+
+export interface ChangeRouting {
+  change_size: ChangeSize;
+  declared_by: string | null;
+  declared_by_name?: string;
+  chain_id: string | null;
+  chain_name: string | null;
+  risk: "normal" | "high" | null;
+  routed: "chain" | "not_applicable" | "no_chain";
 }
 
 export interface ClientApprover {

@@ -505,3 +505,11 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Counts only, no content; no new grants (freshness comes from `connector_resources.observed_at`, the filter numbers from `message_triage`).
 - Not measured: true end-to-end lag from a message being sent to it being read. Providers' own timestamps aren't stored, so the page shows the check interval, which bounds the delay before processing.
 - Tested: the new fields and the 30-day window (PostgreSQL), the admin view of the filter, Playwright for the cards, the behind-schedule warning and the summary.
+
+## 2026-12-17 — M48 approval by the size of a change (branch `m48/change-size-approvals`)
+
+- Each change gets a size when assigned: new rule, change, retirement, or wording-only (an owner's declaration, refused if the kind, typed value or end date differs). Chains say which sizes they apply to (default: all); a change they don't apply to needs only the final review. The final reviewer sees the size, the effect on the chain and who declared a wording-only fix, and the routing is bound into the decision digest (ADR-120).
+- Setup → Approval chains: "Which changes go through this chain"; the chain summary lists what it skips. Review: "Only the wording changes" when mapping a proposal onto an existing rule.
+- Bug fixed: mapping a proposal onto a rule already in force never recorded which version it replaced, so publishing hit the "versions of a rule can't overlap" constraint and failed. Staging now records the version in force on the start date. Regression test added.
+- Tested: chains applying to some sizes only, wording-only routing and the reviewer's view, refusals (new rule, value, kind) with nothing assigned, the staging fix end to end (PostgreSQL); Playwright for the chain editor, the stage form and the routing note.
+- Not done: routing by who proposed the change (seniority); "My proposals" for the proposer is next (M49).
