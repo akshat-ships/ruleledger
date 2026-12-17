@@ -520,3 +520,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - High-risk chains always cover wording-only fixes; the setting is locked in Setup and refused by the API.
 - Tested: 17 meaning changes refused with the right reason and 10 wording fixes allowed (unit), "over" to "under" end to end and the high-risk lock (PostgreSQL), Playwright for the locked checkbox.
 - Known limit: a meaning change in ordinary words ("goods" to "services") passes the check; the final reviewer, always a different person, is told to compare and reject.
+
+## 2026-12-17 — M49 "What you sent": follow a proposal to the end (branch `m49/my-proposals`)
+
+- Capture → **What you sent** (`GET /governance/my-proposals`, any member, own items only, last 90 days): every Teams message, meeting transcript, expert answer, know-how note or document the person sent in, with where it is (waiting for the process owner; not taken in, by whom and why; being checked; read), how many possible rules from it still wait for the owner, and each rule change made from it: not sent for review yet, in approval (step, who it's waiting on, due date), with the final reviewer (named), published (date), or not approved (date and reason, including a chain step's). A second list shows changes the person put forward themselves.
+- Rule text appears only when the person can open the evidence behind the change; otherwise the item shows its stage and says why the wording is hidden.
+- Tested: the full path from a forwarded message to published, final review, rejected-with-reason and not-yet-sent changes, a member without source access seeing stages but no text, other people's items never shown, strangers refused (PostgreSQL); Playwright for the tab on desktop and mobile.
+- Not done: notifying the proposer when their item moves (they look it up here). Push notifications are task #63.

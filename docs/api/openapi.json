@@ -4788,6 +4788,49 @@
     "summary": "Microsoft Request"
    }
   },
+  "/v1/workspaces/{workspace_id}/governance/my-proposals": {
+   "get": {
+    "description": "What happened to what I sent in, and to the changes I put forward (M49). Any member; their own items only.",
+    "operationId": "my_proposals_list_v1_workspaces__workspace_id__governance_my_proposals_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "My Proposals List"
+   }
+  },
   "/v1/workspaces/{workspace_id}/governance/pending": {
    "get": {
     "operationId": "pending_v1_workspaces__workspace_id__governance_pending_get",
