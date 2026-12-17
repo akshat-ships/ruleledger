@@ -298,9 +298,10 @@ class ApprovalChainDatabaseTests(unittest.TestCase):
             assign_candidate(self.db, **self.as_('owner'), candidate_id=self.candidate, reviewer_id='ravi', rationale='x', wording_only=True)
         self.assertEqual(self.db.execute('SELECT count(*) FROM candidate_reviews').fetchone()[0], 0)  # nothing was assigned
         self.publish_first()
-        for typed, kind, reason in (({'type': 'percentage', 'number': 5}, 'rule', 'the value changes'), (None, 'practice', 'kind of rule')):
+        for typed, kind, reason in (({'type': 'percentage', 'number': 5}, 'rule', 'the value changes'), (None, 'practice', 'kind of rule'),
+                                    (None, 'rule', '"3" becomes "5"')):  # the words carry a different number, typed value or not
             with self.subTest(reason=reason):
-                self.candidate = self.follow_up('Northwind tolerance: 5%.', typed=typed, kind=kind)
+                self.candidate = self.follow_up('Northwind tolerance: 5%.', typed=typed, kind=kind)  # was 3%
                 with self.assertRaisesRegex(NotWordingOnly, reason):
                     assign_candidate(self.db, **self.as_('owner'), candidate_id=self.candidate, reviewer_id='ravi', rationale='x', wording_only=True)
         self.assertEqual(self.db.execute('SELECT count(*) FROM candidate_routing').fetchone()[0], 1)  # only the first change's
@@ -322,3 +323,22 @@ class ApprovalChainDatabaseTests(unittest.TestCase):
         rows = self.db.execute("""SELECT statement,valid_to IS NULL FROM claim_versions WHERE claim_id=%s AND retracted_at IS NULL
             ORDER BY valid_from""", (self.claim,)).fetchall()
         self.assertEqual(rows, [('Northwind price tolerance is 3%.', False), ('Northwind price tolerance is 3% of line value.', True)])
+
+    def test_over_and_under_is_never_only_wording(self):
+        from ruleledger.persistence.approval_chains import NotWordingOnly
+        from ruleledger.persistence.human_review import assign_candidate
+        self.publish_first()
+        self.db.execute("UPDATE claim_versions SET statement='Northwind invoices over 3% off the PO price need a call.'")
+        self.candidate = self.follow_up('Northwind invoices under 3% off the PO price need a call.')
+        with self.assertRaisesRegex(NotWordingOnly, 'Not only the wording: "over" becomes "under"'):
+            assign_candidate(self.db, **self.as_('owner'), candidate_id=self.candidate, reviewer_id='ravi', rationale='x', wording_only=True)
+        assign_candidate(self.db, **self.as_('owner'), candidate_id=self.candidate, reviewer_id='ravi', rationale='A real change')
+        self.assertEqual(self.db.execute('SELECT change_size FROM candidate_routing WHERE candidate_id=%s', (self.candidate,)).fetchone()[0], 'change')
+
+    def test_a_high_risk_chain_always_covers_wording_fixes(self):
+        from ruleledger.persistence.approval_chains import ChainUnavailable, define_chain
+        with self.assertRaisesRegex(ChainUnavailable, 'always applies to wording-only fixes'):
+            define_chain(self.db, **self.as_('owner'), risk='high', name='Payments', applies_to=['new', 'change', 'retirement'],
+                         steps=[dict(position=1, name='Controller', members=['lead'])])
+        define_chain(self.db, **self.as_('owner'), risk='high', name='Payments', applies_to=['change', 'wording'],
+                     steps=[dict(position=1, name='Controller', members=['lead'])])

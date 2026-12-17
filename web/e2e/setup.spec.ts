@@ -112,6 +112,12 @@ test("approval chains: see the current chain, set one up, and remove one", async
       members_from: "fixed" }], applies_to: ["new", "change", "retirement"] });
   await expect(page.getByLabel("Normal changes")).toContainText("1. Manager: 1 of Ravi Kumar · 2 working days");
   await expect(page.getByLabel("Normal changes")).toContainText("Not for: wording-only fixes. These need only the final review.");
+  // High-risk topics get no shortcut: wording-only fixes always go through their chain.
+  await high.getByRole("button", { name: "Change this chain" }).click();
+  const wording = high.getByLabel(/Wording-only fixes/);
+  await expect(wording).toBeChecked();
+  await expect(wording).toBeDisabled();
+  await high.getByRole("button", { name: "Cancel" }).click();
   await high.getByLabel("Why remove it").fill("Client signs off by email now.");
   await Promise.all([saved(page, "/approval-chains/high/retirement"), high.getByRole("button", { name: "Remove chain" }).click()]);
   expect((await last(page, "/approval-chains/high/retirement"))?.body).toEqual({ rationale: "Client signs off by email now." });

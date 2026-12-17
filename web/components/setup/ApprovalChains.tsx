@@ -108,6 +108,7 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
   const [name, setName] = useState(current?.name ?? `${title} chain`);
   const [steps, setSteps] = useState<ChainStepDefinition[]>(current?.steps ?? [blank(1)]);
   const [sizes, setSizes] = useState<ChangeSize[]>(current?.applies_to ?? ALL_SIZES);
+  const locked = (size: ChangeSize) => risk === "high" && size === "wording";  // no shortcut on high-risk topics
   const [why, setWhy] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -168,9 +169,9 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
             <legend className="text-sm text-ink">Which changes go through this chain</legend>
             {SIZES.map((s) => (
               <label key={s.value} className="flex items-center gap-2 text-sm text-ink">
-                <input type="checkbox" checked={sizes.includes(s.value)}
+                <input type="checkbox" checked={sizes.includes(s.value) || locked(s.value)} disabled={locked(s.value)}
                   onChange={(e) => setSizes(e.target.checked ? ALL_SIZES.filter((v) => v === s.value || sizes.includes(v)) : sizes.filter((v) => v !== s.value))} />
-                {s.label}
+                {s.label}{locked(s.value) && <span className="text-xs text-muted">(always, for high-risk topics)</span>}
               </label>
             ))}
             <p className="text-xs text-muted">The rest need only the final reviewer, who is always someone other than the proposer.</p>
@@ -180,7 +181,8 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" icon={Plus} disabled={steps.length >= 8} onClick={() => setSteps([...steps, blank(Math.min(8, steps.length + 1))])}>Add a step</Button>
             <Button variant="primary" busy={busy} disabled={!ready || !steps.length} onClick={() => run(() => api(`/governance/approval-chains/${risk}`, {
-              method: "PUT", body: { name: name.trim(), steps: steps.map((s) => ({ ...s, name: s.name.trim() })), applies_to: sizes } }), "Chain saved")}>Save as the new chain</Button>
+              method: "PUT", body: { name: name.trim(), steps: steps.map((s) => ({ ...s, name: s.name.trim() })),
+                applies_to: ALL_SIZES.filter((v) => sizes.includes(v) || locked(v)) } }), "Chain saved")}>Save as the new chain</Button>
             <Button variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
           </div>
           <p className="text-xs text-muted">Changes already in progress keep the chain they started with.</p>

@@ -474,7 +474,8 @@ function StageForm({ proposal, onDone }: { proposal: Proposal; onDone: () => voi
           <span>
             Only the wording changes: the rule means the same (a typo, clearer words)
             <span className="block text-xs text-muted">
-              Approval chains set to skip wording-only fixes won&apos;t apply. Refused if the value, the kind of rule or the end date changes.
+              Ruleledger checks it: refused if any number, amount, unit, &ldquo;over/under&rdquo;-style comparison, &ldquo;not/only/unless&rdquo;,
+              &ldquo;must/may&rdquo;, &ldquo;and/or&rdquo;, acronym or name differs, or the end date. High-risk topics always get their full chain.
               The reviewer sees that you said so.
             </span>
           </span>
