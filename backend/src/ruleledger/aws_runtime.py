@@ -80,7 +80,26 @@ def api_settings(config):
         administration_database_url=optional['administration'],
         directory_client_id=config.get('directory_client_id') if optional['scim'] else None,
         directory_client_secret=config.get('directory_client_secret') if optional['scim'] else None,
-        directory_sync_minutes=int(config.get('directory_sync_minutes', 0)) if optional['scim'] else 0)
+        directory_sync_minutes=int(config.get('directory_sync_minutes', 0)) if optional['scim'] else 0,
+        **_teams_settings(config.get('teams')))
+
+
+def _teams(teams):
+    """The Teams bot's part of a lane's secret (ADR-119), or None when the bot is off. Fails closed on a partial one."""
+    if teams is None:
+        return None
+    if not isinstance(teams, dict) or not all(isinstance(teams.get(k), str) and teams[k] for k in ('bot_app_id', 'tenant_id', 'bot_secret')) \
+            or not isinstance(teams.get('service_hosts'), list):
+        raise RuntimeError('Invalid Teams configuration')
+    return teams
+
+
+def _teams_settings(teams):
+    teams = _teams(teams)
+    if teams is None:
+        return {}
+    return dict(teams_bot_app_id=teams['bot_app_id'], teams_tenant_id=teams['tenant_id'], teams_workspace_id=teams.get('workspace_id'),
+                teams_service_hosts=tuple(teams['service_hosts']))
 
 
 def create_app():
@@ -88,7 +107,15 @@ def create_app():
     from ruleledger.api.main import create_app as create_api
     from ruleledger.observability import configure_logging
     configure_logging()
-    return create_api(api_settings(configuration('api')), start_directory_schedule=True)
+    config = configuration('api')
+    settings = api_settings(config)
+    binding = None
+    teams = _teams(config.get('teams'))
+    if teams is not None:
+        from ruleledger.api.teams import build_teams_binding
+        secret = teams['bot_secret']
+        binding = build_teams_binding(settings, secret_provider=lambda: secret)
+    return create_api(settings, start_directory_schedule=True, teams_binding=binding)
 
 
 def run_screening():
@@ -132,8 +159,27 @@ def build_worker():
             retries={'mode':'standard','total_max_attempts':1}, ignore_configured_endpoint_urls=True))
         store = S3EvidenceStore(client, organization_id=policy.organization_id, bucket=os.environ['RULELEDGER_EVIDENCE_BUCKET'],
                                 account_id=policy.account_id, region=policy.region, enabled=True)
-    return build_bedrock_worker(policy, session=session, connection_factory=postgres_factory(url, policy.organization_id),
-                                enabled=True, object_store=store)
+    worker = build_bedrock_worker(policy, session=session, connection_factory=postgres_factory(url, policy.organization_id),
+                                  enabled=True, object_store=store)
+    return with_teams(worker, config.get('teams')) if lane == 'answer' else worker
+
+
+def with_teams(worker, teams):
+    """The answer worker sends Teams replies and, if meetings are on, reads ended meetings' transcripts (ADR-118, ADR-119)."""
+    import dataclasses
+    from ruleledger.ingestion.teams_bot import bot_client
+    teams = _teams(teams)
+    if teams is None:
+        return worker
+    secret = teams['bot_secret']
+    client = bot_client(app_id=teams['bot_app_id'], tenant_id=teams['tenant_id'], secret_provider=lambda: secret,
+                        allowed_hosts=tuple(teams['service_hosts']))
+    reader = None
+    if teams.get('meetings') is True:
+        from ruleledger.ingestion.teams_meetings import meeting_reader
+        reader = meeting_reader(bot_client=client, app_id=teams['bot_app_id'], tenant_id=teams['tenant_id'], secret_provider=lambda: secret)
+    return dataclasses.replace(worker, teams_client=client, teams_answer_detail=teams.get('answer_detail'), app_url=teams.get('app_url'),
+                               teams_tenant_id=teams['tenant_id'], meeting_reader=reader)
 
 
 def migrate():

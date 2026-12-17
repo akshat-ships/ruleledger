@@ -19,6 +19,26 @@ and, added to a team, prompt pickup of changes agreed in connected channels.
 
 ## 2. Configure Ruleledger
 
+### On the AWS deployment (ADR-119)
+
+1. In your private staging config, set `entra.teams_bot_app_id` to the bot's app (client) ID and turn on
+   `features.teams`. Optional: `features.teams_meetings` (read transcripts of meetings the app is added to,
+   ADR-118) and `features.teams_answer_detail` (`"link"` by default, or `"full"`; see below).
+2. Re-run `ops/aws/staging_secrets.py`. It asks for the bot's client secret without showing it, puts it only in
+   the API's and the answer worker's secrets, and writes `enable_teams: true` into the Terraform variables.
+   Update the GitHub variable `STAGING_TFVARS_JSON` with the new file.
+3. Open a public window. With Teams on, `/teams/messages` (POST only) is reachable from anywhere, because
+   Microsoft calls it from Azure addresses that can't be listed. Every request must carry a valid Bot Framework
+   token for your app and your tenant, or it is refused. Every other path stays limited to the window's IP
+   ranges. The answer worker may then reach Microsoft over HTTPS, to send replies and read transcripts; the
+   ingestion worker still can't.
+4. Set the Azure Bot's messaging endpoint to `https://<your staging hostname>/teams/messages`.
+
+Closing the window closes all of this. Approval cards and change notifications in Teams need the governance
+lane, which the AWS deployment does not run yet.
+
+### Elsewhere
+
 API settings (environment):
 
 | Setting | Value |

@@ -54,6 +54,11 @@ variable "public_ingress_cidrs" {
     error_message = "List at most 10 IPv4 ranges, each /24 or narrower; never 0.0.0.0/0."
   }
 }
+variable "enable_teams" {
+  type        = bool
+  default     = false
+  description = "Teams bot (ADR-119). In a public window, /teams/messages becomes reachable from anywhere (Microsoft calls it from Azure; every request must carry a valid Bot Framework token) while every other path stays limited to public_ingress_cidrs, and the answer worker may reach Microsoft over HTTPS to send replies and read meeting transcripts. Off keeps workers endpoint-only."
+}
 variable "public_hostname" {
   type        = string
   default     = ""
@@ -76,6 +81,10 @@ locals {
   worker_lanes  = setintersection(local.runtime_lanes, toset(["ingestion", "answer"]))
   # Internet-facing only for the listed ranges of a test window; public subnets also carry screening's NAT (ADR-111).
   public_ingress = var.enable_private_ingress && length(var.public_ingress_cidrs) > 0
+  # Teams in a public window (ADR-119): the load balancer accepts HTTPS from anywhere, and its rules, not its security
+  # group, keep everything but /teams/messages to the listed ranges.
+  teams_public = local.public_ingress && var.enable_teams
+  teams_egress = var.enable_runtime && var.enable_teams
   # Microsoft sign-in needs the web and API tasks to reach login.microsoftonline.com (token exchange, signing keys),
   # so any running window has one NAT gateway; only the egress security groups may use it (ADR-111).
   egress         = var.enable_runtime
@@ -186,7 +195,8 @@ resource "aws_vpc_security_group_egress_rule" "s3" {
 # never run in them. The NAT route exists for the runtime route table, but only two security groups allow traffic out:
 # `identity_egress` (web and API: Microsoft sign-in) and `screening` (ClamAV refuses signatures older than 48 hours, so
 # freshclam updates). Both are HTTPS only. The workers, which handle document text and model calls, keep endpoint-only
-# egress.
+# egress, except the answer worker when Teams is on (`teams_egress`, ADR-119): it sends Teams replies and reads meeting
+# transcripts.
 resource "aws_internet_gateway" "public" {
   count  = local.public_subnets ? 1 : 0
   vpc_id = aws_vpc.staging.id
@@ -237,6 +247,20 @@ resource "aws_security_group" "identity_egress" {
 resource "aws_vpc_security_group_egress_rule" "identity_https" {
   count             = local.egress ? 1 : 0
   security_group_id = aws_security_group.identity_egress[0].id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+resource "aws_security_group" "teams_egress" {
+  count       = local.teams_egress ? 1 : 0
+  name        = "${local.name}-teams-egress"
+  description = "Microsoft Teams and Graph over HTTPS; answer worker only, when Teams is on (ADR-119)"
+  vpc_id      = aws_vpc.staging.id
+}
+resource "aws_vpc_security_group_egress_rule" "teams_https" {
+  count             = local.teams_egress ? 1 : 0
+  security_group_id = aws_security_group.teams_egress[0].id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
   from_port         = 443
@@ -316,10 +340,11 @@ locals {
   # Which security groups each service lane joins, by name; the names are known at plan time, so the contract tests
   # can check them. Only the screening lane joins the internet-egress group.
   # The API also joins api_direct (reachable on 8000 from web_client only); the web app joins web_client (ADR-111).
-  lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lookup({ screening = ["screening_egress"], api = ["api_direct", "identity_egress"], web = ["web_client", "identity_egress"] }, lane, [])) }
+  lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lookup({ screening = ["screening_egress"], api = ["api_direct", "identity_egress"], web = ["web_client", "identity_egress"],
+  answer = var.enable_teams ? ["teams_egress"] : [] }, lane, [])) }
   security_group_ids = { app = aws_security_group.app.id, screening_egress = try(aws_security_group.screening[0].id, null),
   api_direct = try(aws_security_group.api_direct[0].id, null), web_client = try(aws_security_group.web_client[0].id, null),
-  identity_egress = try(aws_security_group.identity_egress[0].id, null) }
+  identity_egress = try(aws_security_group.identity_egress[0].id, null), teams_egress = try(aws_security_group.teams_egress[0].id, null) }
   admin_secret_arn = try(aws_db_instance.staging[0].master_user_secret[0].secret_arn, "")
   application_image = "${aws_ecr_repository.application.repository_url}@${var.image_digest}"
   # The migration exits within seconds on failure; "blocking" delivers its last lines before the container stops (the
@@ -425,9 +450,17 @@ resource "aws_vpc_security_group_ingress_rule" "private_https" {
   to_port           = 443
 }
 resource "aws_vpc_security_group_ingress_rule" "public_https" {
-  for_each          = local.public_ingress ? toset(var.public_ingress_cidrs) : toset([])
+  for_each          = local.public_ingress && !local.teams_public ? toset(var.public_ingress_cidrs) : toset([])
   security_group_id = aws_security_group.api_ingress[0].id
   cidr_ipv4         = each.value
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+resource "aws_vpc_security_group_ingress_rule" "teams_https" {
+  count             = local.teams_public ? 1 : 0
+  security_group_id = aws_security_group.api_ingress[0].id
+  cidr_ipv4         = "0.0.0.0/0"  # the listener rules below admit only /teams/messages from outside the listed ranges
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
@@ -478,8 +511,16 @@ resource "aws_lb_listener" "api" {
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.api_certificate_arn
   default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.web[0].arn
+    type             = local.teams_public ? "fixed-response" : "forward"
+    target_group_arn = local.teams_public ? null : aws_lb_target_group.web[0].arn
+    dynamic "fixed_response" {
+      for_each = local.teams_public ? [1] : []
+      content {
+        content_type = "text/plain"
+        message_body = "Not available"
+        status_code  = "403"
+      }
+    }
   }
 }
 
@@ -489,7 +530,7 @@ locals {
   api_paths = [["/v1/*", "/health/*", "/scim/*", "/teams/*", "/slack/*"], ["/inbound-email", "/.well-known/*"]]
 }
 resource "aws_lb_listener_rule" "api" {
-  count        = var.enable_private_ingress ? length(local.api_paths) : 0
+  count        = var.enable_private_ingress && !local.teams_public ? length(local.api_paths) : 0
   listener_arn = aws_lb_listener.api[0].arn
   priority     = 10 + count.index
   action {
@@ -499,6 +540,55 @@ resource "aws_lb_listener_rule" "api" {
   condition {
     path_pattern {
       values = local.api_paths[count.index]
+    }
+  }
+}
+# Teams in a public window (ADR-119). A rule allows at most five condition values, so each listed range gets its own
+# rules: one per API path group (the range plus at most four paths) and one for the web app.
+locals {
+  gated_paths = [["/v1/*", "/health/*", "/scim/*", "/slack/*"], ["/teams/*", "/inbound-email", "/.well-known/*"]]
+  gated_rules = local.teams_public ? flatten([for i, cidr in var.public_ingress_cidrs : concat(
+    [for j, paths in local.gated_paths : { key = "${i}-api-${j}", cidr = cidr, paths = paths, target = "api", priority = 100 + i * 10 + j }],
+    [{ key = "${i}-web", cidr = cidr, paths = [], target = "web", priority = 100 + i * 10 + 9 }])]) : []
+}
+resource "aws_lb_listener_rule" "teams_messages" {
+  count        = local.teams_public ? 1 : 0
+  listener_arn = aws_lb_listener.api[0].arn
+  priority     = 1
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api[0].arn
+  }
+  condition {
+    path_pattern {
+      values = ["/teams/messages"]
+    }
+  }
+  condition {
+    http_request_method {
+      values = ["POST"]
+    }
+  }
+}
+resource "aws_lb_listener_rule" "gated" {
+  for_each     = { for rule in local.gated_rules : rule.key => rule }
+  listener_arn = aws_lb_listener.api[0].arn
+  priority     = each.value.priority
+  action {
+    type             = "forward"
+    target_group_arn = each.value.target == "api" ? aws_lb_target_group.api[0].arn : aws_lb_target_group.web[0].arn
+  }
+  condition {
+    source_ip {
+      values = [each.value.cidr]
+    }
+  }
+  dynamic "condition" {
+    for_each = length(each.value.paths) > 0 ? [each.value.paths] : []
+    content {
+      path_pattern {
+        values = condition.value
+      }
     }
   }
 }

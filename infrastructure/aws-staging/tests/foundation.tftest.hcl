@@ -119,6 +119,56 @@ run "runtime_dark_launch" {
   }
 }
 
+run "teams_window_opens_only_the_bot_endpoint" {
+  command = plan
+  variables {
+    deployment_approved = true
+    enable_database = true
+    enable_runtime = true
+    enable_private_ingress = true
+    public_ingress_cidrs = ["203.0.113.7/32", "198.51.100.0/24"]
+    enable_teams = true
+    window_expires_at = "2026-12-10T18:00:00Z"
+    dns_zone_id = "Z0123456789ABCDEFGHIJ"
+    public_hostname = "staging.example.com"
+    api_certificate_arn = "arn:aws:acm:ap-south-1:000000000000:certificate/12345678-1234-1234-1234-123456789abc"
+    organization_id = "synthetic-org"
+    image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    web_image_digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    runtime_secret_arns = {
+      api = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:api-AbCdEf"
+      ingestion = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:ingestion-AbCdEf"
+      answer = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:answer-AbCdEf"
+      migration = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:migration-AbCdEf"
+      web = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:web-AbCdEf"
+    }
+    worker_model_ids = {
+      ingestion = ["amazon.nova-lite-v1:0"]
+      answer = ["amazon.titan-embed-text-v2:0", "amazon.nova-lite-v1:0"]
+    }
+  }
+  assert {
+    condition = [for rule in aws_vpc_security_group_ingress_rule.teams_https : rule.cidr_ipv4] == ["0.0.0.0/0"] && length(aws_vpc_security_group_ingress_rule.public_https) == 0 && length(aws_lb_listener_rule.api) == 0
+    error_message = "With Teams on, the load balancer accepts HTTPS from anywhere and its rules do the gating."
+  }
+  assert {
+    condition = flatten([for c in aws_lb_listener_rule.teams_messages[0].condition : [for p in c.path_pattern : tolist(p.values)]]) == ["/teams/messages"] && aws_lb_listener_rule.teams_messages[0].priority == 1
+    error_message = "Only the bot's endpoint is reachable from outside the listed ranges."
+  }
+  assert {
+    condition = length(aws_lb_listener_rule.gated) == 6 && alltrue([for rule in aws_lb_listener_rule.gated : length(setsubtract(toset(flatten([for c in rule.condition : [for x in c.source_ip : tolist(x.values)]])), toset(["203.0.113.7/32", "198.51.100.0/24"]))) == 0 && length(flatten([for c in rule.condition : [for x in c.source_ip : tolist(x.values)]])) == 1])
+    error_message = "Every other path is limited to a listed range, one set of rules per range."
+  }
+  assert {
+    condition = one(aws_lb_listener.api[0].default_action).type == "fixed-response"
+    error_message = "Anything else is refused."
+  }
+  assert {
+    condition = output.lane_security_groups["answer"] == ["app", "teams_egress"] && output.lane_security_groups["ingestion"] == ["app"]
+    error_message = "Only the answer worker may reach Microsoft, and only with Teams on."
+  }
+}
+
 run "public_window_locked_to_listed_ranges" {
   command = plan
   variables {
