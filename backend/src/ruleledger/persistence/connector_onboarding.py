@@ -82,11 +82,14 @@ def list_admin_reviews(connection, *, organization_id,workspace_id,identity,admi
         return {'enabled':False,'requests':[]}
     with connection.transaction(),connection.cursor() as cur:
         actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer'))
-        cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,r.provider,r.label FROM connector_onboarding_requests r
+        cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,r.provider,r.label,f.domains FROM connector_onboarding_requests r
+            LEFT JOIN connection_sender_filters f ON (f.organization_id,f.workspace_id,f.request_id)=(r.organization_id,r.workspace_id,r.id)
             WHERE r.organization_id=%s AND r.workspace_id=%s AND r.requested_by<>%s AND NOT EXISTS
             (SELECT 1 FROM connector_admin_reviews d WHERE (d.organization_id,d.workspace_id,d.request_id)=(r.organization_id,r.workspace_id,r.id))
             ORDER BY r.requested_at,r.id LIMIT 100''',(organization_id,workspace_id,actor))
-        return {'enabled':True,'requests':[dict(zip(('request_id','collection_id','requested_by','requested_at','provider','label'),row)) for row in cur.fetchall()]}
+        # The approving administrator sees the whole scope, including a mailbox's sender filter (M47).
+        return {'enabled':True,'requests':[dict(zip(('request_id','collection_id','requested_by','requested_at','provider','label'),row[:6]),
+                                                sender_domains=list(row[6]) if row[6] is not None else None) for row in cur.fetchall()]}
 
 
 def decide_admin_review(connection, *, organization_id,workspace_id,identity,admin_subjects,admin_issuer,request_id,approved,

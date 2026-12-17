@@ -21,6 +21,7 @@ const matches = {
   policy: { allowed: true, requires: "any_reviewer", risk: "normal", reasons: [] },
 };
 const PDF = Buffer.from("%PDF-1.4\n% synthetic review original\n%%EOF\n");
+const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();  // health is judged against the real clock
 const fresh = () => ({
   people: [
     { principal_id: "owner", active: true, suspended: false, suspension_reason: null, suspended_at: null, admin: true, provisioned: false,
@@ -78,16 +79,23 @@ const fresh = () => ({
       valid_from: "2026-05-01T00:00:00Z", valid_to: null, current: true, other_version_id: "vfaq", other_statement: "The FAQ allows 2% price excess.",
       other_valid_from: "2026-02-01T00:00:00Z", other_valid_to: null, other_current: true }],
   connections: [{ request_id: "req-1", provider: "microsoft-teams-channel", kind: "Teams channel", label: "AP floor", status: "degraded", requested_by: "owner",
-    requested_at: "2026-11-01T09:00:00Z", reviewed_at: "2026-11-02T09:00:00Z", sources: 42, last_sync_at: "2026-12-05T08:55:00Z", failures: 3,
-    last_error: "throttled", blocked_until: "2026-12-05T09:10:00Z", paused_at: null, readers: "Channel members", sender_domains: null },
+    requested_at: "2026-11-01T09:00:00Z", reviewed_at: "2026-11-02T09:00:00Z", sources: 42, last_sync_at: minutesAgo(4), failures: 3,
+    last_error: "throttled", blocked_until: minutesAgo(-10), paused_at: null, readers: "Channel members", sender_domains: null,
+    collection_id: "19:apfloor@thread.tacv2", next_sync_at: minutesAgo(-10), last_change_at: minutesAgo(30), changed_7d: 9, waiting: 0,
+    triage_30d: { kept: 4, questions: 6, discussion: 51, dropped: 120 } },
     { request_id: "req-2", provider: "slack-channel", kind: "Slack channel", label: "Northwind floor", status: "active", requested_by: "owner",
-    requested_at: "2026-11-03T09:00:00Z", reviewed_at: "2026-11-03T10:00:00Z", sources: 7, last_sync_at: "2026-12-05T08:50:00Z", failures: 0,
-    last_error: null, blocked_until: null, paused_at: null, readers: "Channel members", sender_domains: null },
+    requested_at: "2026-11-03T09:00:00Z", reviewed_at: "2026-11-03T10:00:00Z", sources: 7, last_sync_at: minutesAgo(180), failures: 0,
+    last_error: null, blocked_until: null, paused_at: null, readers: "Channel members", sender_domains: null,
+    collection_id: "T0RULES1!!C0NWFLOOR", next_sync_at: minutesAgo(179), last_change_at: minutesAgo(60 * 24 * 3), changed_7d: 2, waiting: 3,
+    triage_30d: { kept: 0, questions: 0, discussion: 0, dropped: 0 } },
     { request_id: "req-3", provider: "microsoft-mailbox", kind: "Shared mailbox folder", label: "ap-changes inbox", status: "active", requested_by: "owner",
-    requested_at: "2026-12-01T09:00:00Z", reviewed_at: "2026-12-01T10:00:00Z", sources: 12, last_sync_at: "2026-12-05T08:52:00Z", failures: 0,
-    last_error: null, blocked_until: null, paused_at: null, readers: "Members of AP Team", sender_domains: [] }],
+    requested_at: "2026-12-01T09:00:00Z", reviewed_at: "2026-12-01T10:00:00Z", sources: 12, last_sync_at: minutesAgo(1), failures: 0,
+    last_error: null, blocked_until: null, paused_at: null, readers: "Members of AP Team", sender_domains: [],
+    collection_id: "mbx-ap-changes!INBOX1", next_sync_at: minutesAgo(0), last_change_at: null, changed_7d: 0, waiting: 0,
+    triage_30d: { kept: 1, questions: 0, discussion: 2, dropped: 9 } }],
   impactRules: 2,
-  adminQueue: [{ request_id: "req-9", collection_id: "T0RULES1!!C0APFLOOR", requested_by: "priya", requested_at: "2026-12-04T09:00:00Z", provider: "slack-channel", label: "Kestrel channel" }],
+  adminQueue: [{ request_id: "req-9", collection_id: "T0RULES1!!C0APFLOOR", requested_by: "priya", requested_at: "2026-12-04T09:00:00Z", provider: "slack-channel", label: "Kestrel channel", sender_domains: null },
+    { request_id: "req-10", collection_id: "mbx-client!INBOX2", requested_by: "priya", requested_at: "2026-12-04T09:30:00Z", provider: "microsoft-mailbox", label: "Client inbox", sender_domains: ["northwind.example"] }],
   clients: [{ principal_id: "client-1", display_name: "Anita Rao", company: "Northwind", email: "a***@northwind.example", added_at: "2026-11-01T09:00:00+00:00" }],
   linkUsed: false,
   approvals: [{ candidate_id: "cand-2", step: "Team lead", acting_for: null, due_at: "2026-12-04T18:30:00+00:00", overdue: true }],
@@ -395,7 +403,8 @@ createServer(async (req, res) => {
     const mail = b.provider === "microsoft-mailbox" || b.provider === "gmail-label";
     state.connections.unshift({ request_id: `req-${calls.length}`, provider: b.provider, kind: kinds[b.provider] ?? "Teams channel",
       label: b.label, status: "awaiting_admin_validation", requested_by: "owner", requested_at: "2026-12-05T09:00:00Z", reviewed_at: null, sources: 0,
-      last_sync_at: null, failures: 0, last_error: null, blocked_until: null, sender_domains: mail ? (b.sender_domains ?? []) : null });
+      last_sync_at: null, failures: 0, last_error: null, blocked_until: null, sender_domains: mail ? (b.sender_domains ?? []) : null,
+      collection_id: b.collection_id ?? "T0RULES1!!C0APFLOOR", next_sync_at: null, last_change_at: null, changed_7d: 0, waiting: 0, triage_30d: null });
     return send(res, 202, { request_id: `req-${calls.length}`, status: "awaiting_admin_validation" });
   }
   if (p === `${W}/governance/findings` && req.method === "GET") return send(res, 200, { findings: state.findings });

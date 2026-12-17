@@ -7,7 +7,7 @@ import { ForwardingAddresses } from "@/components/sources/ForwardingAddresses";
 import { Select, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtAgo, fmtDate, fmtDateTime } from "@/lib/format";
 
 type Provider = "microsoft-teams-channel" | "slack-channel" | "microsoft-mailbox" | "microsoft-drive" | "microsoft-teams-transcripts" | "google-drive"
   | "gmail-label";
@@ -29,11 +29,42 @@ interface Connection {
   paused_at: string | null;
   readers: string | null;  // who can read what it brings in: channel members, an Entra group's members, or consenting people
   sender_domains: string[] | null;  // mailboxes only: read mail from these domains; empty = every sender
+  collection_id: string;  // the exact channel, folder, library or label it reads
+  next_sync_at: string | null;
+  last_change_at: string | null;  // when it last saw a new or changed item
+  changed_7d: number;
+  waiting: number;  // items read but not yet processed
+  triage_30d: Triage | null;  // how the noise filter sorted its messages in the last 30 days; null until live
 }
+
+interface Triage { kept: number; questions: number; discussion: number; dropped: number }
 
 interface Impact { request_id: string; sources: number; rules: number; examples: string[] }
 
-interface AdminRequest { request_id: string; collection_id: string; requested_by: string; requested_at: string; provider: Provider; label: string | null }
+interface AdminRequest { request_id: string; collection_id: string; requested_by: string; requested_at: string; provider: Provider; label: string | null;
+  sender_domains: string[] | null }
+
+/** What each kind of connection reads, in the words an owner would use. */
+const READS: Record<Provider, string> = {
+  "microsoft-teams-channel": "New and edited messages in this channel's threads",
+  "slack-channel": "New and edited messages in this channel and its threads",
+  "microsoft-mailbox": "Mail arriving in this shared mailbox folder",
+  "microsoft-drive": "Files added or changed in this library",
+  "microsoft-teams-transcripts": "Transcripts of this organizer's meetings",
+  "google-drive": "Files added or changed in this shared drive",
+  "gmail-label": "Mail with this label in the shared account",
+};
+
+/** A healthy connection checks for changes every minute; ten minutes without a check means it has fallen behind. */
+const BEHIND_MS = 10 * 60 * 1000;
+
+export function isBehind(c: Pick<Connection, "status" | "paused_at" | "last_sync_at" | "blocked_until">, now = Date.now()): boolean {
+  if (!(c.status === "active" || c.status === "degraded") || c.paused_at) return false;
+  if (c.blocked_until && new Date(c.blocked_until).getTime() > now) return false;  // waiting for the provider, shown separately
+  return !c.last_sync_at || now - new Date(c.last_sync_at).getTime() > BEHIND_MS;
+}
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 
 const KINDS: { value: Provider; label: string; how: string; byLink: boolean }[] = [
   { value: "microsoft-teams-channel", label: "Teams channel", byLink: true,
@@ -164,7 +195,14 @@ function AdminQueue() {
           return (
             <Card as="li" key={r.request_id} className="space-y-2 p-4">
               <p className="text-sm font-semibold text-ink">{r.label ?? r.collection_id} <span className="font-normal text-muted">· {KINDS.find((k) => k.value === r.provider)?.label}</span></p>
+              <p className="text-xs text-muted">{READS[r.provider]}</p>
               <p className="font-mono text-[12px] text-muted">{r.collection_id} · asked by {r.requested_by} on {fmtDate(r.requested_at)}</p>
+              {MAIL.includes(r.provider) && (
+                <p className="flex items-center gap-1 text-xs text-muted">
+                  <Mail className="h-3 w-3" aria-hidden />
+                  Mail read from: <span className="text-ink">{r.sender_domains?.length ? r.sender_domains.join(", ") : "all senders in the folder"}</span>
+                </p>
+              )}
               <fieldset className="space-y-1">
                 <legend className="sr-only">Checks before approving</legend>
                 {CHECKS.map((c, n) => (
@@ -238,6 +276,50 @@ function SenderFilter({ c, live, onDone }: { c: Connection; live: boolean; onDon
       </div>
     </div>
   );
+}
+
+/** Is it keeping up: when it last checked, when it last saw something new, and anything waiting to be processed. */
+function Freshness({ c }: { c: Connection }) {
+  const behind = isBehind(c);
+  return (
+    <div className="space-y-0.5 text-xs text-muted">
+      {behind ? (
+        <p role="alert" className="flex items-center gap-1 text-correction">
+          <AlertTriangle className="h-3 w-3" aria-hidden />
+          Behind schedule: {c.last_sync_at ? `last checked ${fmtAgo(c.last_sync_at)}` : "not checked yet"}. It normally checks every minute.
+        </p>
+      ) : (
+        <p>{c.last_sync_at ? `Checked ${fmtAgo(c.last_sync_at)}` : "Not checked yet"}{c.paused_at ? "" : " · checks every minute"}</p>
+      )}
+      <p>
+        {c.last_change_at ? `Last new or changed item ${fmtAgo(c.last_change_at)}` : "Nothing new seen yet"}
+        {c.changed_7d > 0 ? ` · ${plural(c.changed_7d, "item", "items")} this week` : ""}
+        {" · "}{plural(c.sources, "item", "items")} in all
+      </p>
+      {c.waiting > 0 && <p>{plural(c.waiting, "item is", "items are")} waiting to be processed.</p>}
+    </div>
+  );
+}
+
+/** How the noise filter sorted this source's messages: what reached review and what was set aside. */
+function FilterResult({ t }: { t: Triage }) {
+  const total = t.kept + t.questions + t.discussion + t.dropped;
+  if (!total) return <p className="text-xs text-muted">No messages sorted in the last 30 days.</p>;
+  return (
+    <p className="text-xs text-muted">
+      Last 30 days, of {plural(total, "message", "messages")}: <span className="text-ink">{plural(t.kept, "possible rule change", "possible rule changes")}</span>
+      {" "}went to review, {plural(t.questions, "question", "questions")}, {t.discussion.toLocaleString("en-IN")} discussion,
+      {" "}{t.dropped.toLocaleString("en-IN")} set aside as noise.
+    </p>
+  );
+}
+
+/** One line above the list: how many are live and how many need someone to look. */
+export function summarize(list: Connection[], now = Date.now()) {
+  const live = list.filter((c) => c.status === "active" || c.status === "degraded");
+  const attention = live.filter((c) => !c.paused_at && (c.status === "degraded" || c.failures > 0 || isBehind(c, now)));
+  const waiting = list.filter((c) => c.status === "awaiting_admin_validation" || c.status === "awaiting_broker_validation");
+  return { live: live.length, attention: attention.length, paused: live.filter((c) => c.paused_at).length, waiting: waiting.length };
 }
 
 /** Pause / resume, and disconnect after seeing exactly which current rules would stop being answered. */
@@ -343,11 +425,11 @@ export function Connections() {
   return (
     <div className="space-y-6">
       <AdminQueue />
-      <ForwardingAddresses />
-      <RequestForm onDone={load} />
       {error ? <ErrorNote message={error} onRetry={load} /> : !list ? <SkeletonRows rows={2} /> : !list.length
         ? <Empty icon={Plug} title="Nothing connected yet">Connect the channels and mailboxes where your team agrees rule changes.</Empty>
         : (
+          <>
+          <ConnectionsSummary list={list} />
           <ul className="space-y-2" aria-label="Connections">
             {list.map((c) => {
               const live = c.status === "active" || c.status === "degraded";
@@ -360,9 +442,11 @@ export function Connections() {
                     <Pill><Icon className="mr-1 inline h-3 w-3" aria-hidden />{s.text}</Pill>
                   </div>
                   <p className="text-xs text-muted">
-                    {live ? `${c.sources} ${c.sources === 1 ? "thread or item" : "threads or items"} · last checked ${c.last_sync_at ? fmtDateTime(c.last_sync_at) : "not yet"}`
-                      : `Asked by ${c.requested_by} on ${fmtDate(c.requested_at)}`}
+                    {READS[c.provider]}: <span className="break-all font-mono text-[12px]">{c.collection_id}</span>
                   </p>
+                  {!live && <p className="text-xs text-muted">Asked by {c.requested_by} on {fmtDate(c.requested_at)}</p>}
+                  {live && <Freshness c={c} />}
+                  {live && c.triage_30d && <FilterResult t={c.triage_30d} />}
                   {live && c.readers && <p className="text-xs text-muted">Readable by: <span className="text-ink">{c.readers}</span></p>}
                   {MAIL.includes(c.provider) && c.status !== "disconnected" && c.status !== "rejected" && <SenderFilter c={c} live={live} onDone={load} />}
                   {live && c.paused_at && (
@@ -381,7 +465,23 @@ export function Connections() {
               );
             })}
           </ul>
+          </>
         )}
+      <RequestForm onDone={load} />
+      <ForwardingAddresses />
     </div>
+  );
+}
+
+function ConnectionsSummary({ list }: { list: Connection[] }) {
+  const s = summarize(list);
+  const parts = [`${s.live} live`, s.paused ? `${s.paused} paused` : "", s.waiting ? `${s.waiting} waiting for approval` : ""].filter(Boolean);
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-sm text-ink" aria-label="Connections at a glance">
+      <span>{plural(list.length, "connection", "connections")}: {parts.join(", ")}.</span>
+      {s.attention > 0
+        ? <span className="flex items-center gap-1 text-correction"><AlertTriangle className="h-3.5 w-3.5" aria-hidden />{s.attention} {s.attention === 1 ? "needs" : "need"} attention</span>
+        : s.live > 0 && <span className="flex items-center gap-1 text-muted"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden />All keeping up</span>}
+    </p>
   );
 }

@@ -179,16 +179,34 @@ def list_connections(connection, *, organization_id, workspace_id, identity):
             LEFT JOIN connector_connections c ON (c.organization_id,c.id)=(a.organization_id,a.connection_id)
             WHERE r.organization_id=%s AND r.workspace_id=%s""", (organization_id, workspace_id))
         extra = {rid: (label, sources, paused_at, readers, domains) for rid, label, sources, paused_at, readers, domains in cur.fetchall()}
+        # What each live source has brought in (M47): when it last saw a new or changed item, how many this week, and how
+        # the noise filter sorted its messages in the last 30 days. Counts only; no content.
+        cur.execute("""SELECT r.connection_id,max(r.observed_at),count(*) FILTER (WHERE r.observed_at>statement_timestamp()-interval '7 days')
+            FROM connector_resources r JOIN connector_connections c ON (c.organization_id,c.id)=(r.organization_id,r.connection_id)
+            WHERE r.organization_id=%s AND c.workspace_id=%s AND r.status='active' GROUP BY r.connection_id""", (organization_id, workspace_id))
+        seen = {cid: (last, week) for cid, last, week in cur.fetchall()}
+        cur.execute("""SELECT r.connection_id,
+                count(*) FILTER (WHERE t.label IN ('decision','proposal','practice')),count(*) FILTER (WHERE t.label='question'),
+                count(*) FILTER (WHERE t.label='discussion'),count(*) FILTER (WHERE t.label IN ('noise','spoof'))
+            FROM connector_resources r JOIN connector_connections c ON (c.organization_id,c.id)=(r.organization_id,r.connection_id)
+            JOIN message_triage t ON (t.organization_id,t.workspace_id,t.source_id)=(r.organization_id,c.workspace_id,r.source_id)
+            WHERE r.organization_id=%s AND c.workspace_id=%s AND t.decided_at>statement_timestamp()-interval '30 days'
+            GROUP BY r.connection_id""", (organization_id, workspace_id))
+        sorted_ = {cid: dict(kept=k, questions=q, discussion=d, dropped=n) for cid, k, q, d, n in cur.fetchall()}
     out = []
     for r in requests:
         label, sources, paused_at, readers, domains = extra.get(r['request_id'], (None, 0, None, None, None))
         h = live.get(r['connection_id']) or {}
+        last_change, week = seen.get(r['connection_id'], (None, 0))
         out.append(dict(request_id=r['request_id'], provider=r['provider'], kind=KINDS.get(r['provider'], r['provider']),
                         label=label or KINDS.get(r['provider'], r['provider']), status=r['status'], requested_by=r['requested_by'],
                         requested_at=r['requested_at'], reviewed_at=r['reviewed_at'], sources=sources,
                         last_sync_at=h.get('last_sync_at'), failures=(h.get('sync_failures') or 0) + (h.get('refresh_failures') or 0),
                         last_error=h.get('last_error'), blocked_until=h.get('blocked_until'), paused_at=paused_at,
-                        readers=readers, sender_domains=list(domains or []) if r['provider'] in MAIL_PROVIDERS else None))
+                        readers=readers, sender_domains=list(domains or []) if r['provider'] in MAIL_PROVIDERS else None,
+                        collection_id=r['collection_id'], next_sync_at=h.get('next_sync_at'), last_change_at=last_change,
+                        changed_7d=week, waiting=h.get('due_resources') or 0,
+                        triage_30d=sorted_.get(r['connection_id'], dict(kept=0, questions=0, discussion=0, dropped=0)) if r['connection_id'] else None))
     return out
 
 

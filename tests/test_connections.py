@@ -116,6 +116,30 @@ class ConnectionDatabaseTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         return read_claim(self.db, **self.who(person), claim_id='claim1', valid_at=now, known_at=now, context={}) is not None
 
+    def test_each_connection_shows_its_scope_freshness_and_what_the_filter_did(self):
+        from ruleledger.persistence.connections import list_connections
+        self._live_with_a_published_rule()
+        self.db.execute("SET session_replication_role = replica")  # triage rows without parsed blocks; the counts are what's tested
+        for unit, label in (('m1', 'decision'), ('m2', 'proposal'), ('m3', 'question'), ('m4', 'discussion'), ('m5', 'noise'), ('m6', 'spoof')):
+            self.db.execute("""INSERT INTO message_triage (organization_id,workspace_id,source_id,revision_id,unit,locators,label,method,prompt_version)
+                VALUES ('a','ap','thread','r1',%s,ARRAY[%s],%s,'rule','v1')""", (unit, unit, label))
+        self.db.execute("""INSERT INTO message_triage (organization_id,workspace_id,source_id,revision_id,unit,locators,label,method,prompt_version,decided_at)
+            VALUES ('a','ap','thread','r1','old',ARRAY['old'],'noise','rule','v1',now()-interval '40 days')""")  # outside the 30 days
+        self.db.execute("SET session_replication_role = DEFAULT")
+        (row,) = list_connections(self.db, **self.who('owner'))
+        self.assertEqual(row['collection_id'], 'T0RULES1!!C0APFLOOR')
+        self.assertEqual(row['triage_30d'], dict(kept=2, questions=1, discussion=1, dropped=2))
+        self.assertEqual(row['changed_7d'], 1)
+        self.assertIsNotNone(row['last_change_at'])
+        self.assertIsNotNone(row['next_sync_at'])
+        self.assertEqual(row['waiting'], 0)
+
+    def test_a_request_not_yet_live_has_no_filter_numbers(self):
+        from ruleledger.persistence.connections import list_connections, request_connection
+        request_connection(self.db, **self.who('owner'), provider='slack-channel', label='AP floor', link=SLACK_LINK, authorized=True)
+        (row,) = list_connections(self.db, **self.who('owner'))
+        self.assertEqual((row['triage_30d'], row['last_change_at'], row['changed_7d']), (None, None, 0))
+
     def test_pause_stops_fetching_and_keeps_rules_resume_catches_up(self):
         from ruleledger.persistence.connections import list_connections, set_paused
         from ruleledger.persistence.connector_scheduler import claim
