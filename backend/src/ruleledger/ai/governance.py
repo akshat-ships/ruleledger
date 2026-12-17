@@ -11,6 +11,14 @@ class ProviderFailure(RuntimeError):
     pass
 
 
+class QuotaReached(BudgetDenied):
+    """The monthly AI spending limit is reached: nothing is retried until it is raised or the month turns."""
+
+
+class RateLimited(BudgetDenied):
+    """The per-minute call limit is reached: the work waits and tries again."""
+
+
 @dataclass(frozen=True, slots=True)
 class Route:
     model_id: str

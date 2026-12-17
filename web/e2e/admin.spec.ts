@@ -82,7 +82,7 @@ test("group roles, retention and service health", async ({ page }) => {
   await save.click();
   await expect(page.getByText(/Set by owner/)).toBeVisible();
   await page.getByRole("tab", { name: "Service health" }).click();
-  await expect(page.getByText("Needs a look: documents that failed.")).toBeVisible();
+  await expect(page.getByText("Needs a look: documents that failed; AI calls that failed, last hour.")).toBeVisible();
   await expect(page.getByText("42%")).toBeVisible();
 });
 

@@ -63,8 +63,14 @@ export interface NotCoveredCard {
   route: Route | null;
 }
 
+/** Why an answer attempt failed (ADR-122). */
+export type AnswerFailure = "ai_unavailable" | "ai_busy" | "ai_limit" | "ai_off" | "error";
+
+export interface AnswerService { state: "ok" | "unavailable" | "limit" | "off" | "delayed"; since?: string; waiting_seconds?: number }
+
 export type AnswerPoll =
-  | { status: "queued" | "running" | "failed" }
+  | { status: "queued" | "running"; retrying?: AnswerFailure; attempts?: number }
+  | { status: "failed"; reason?: AnswerFailure }
   | { status: "answered"; answer: { card: AnswerCard } }
   | { status: "needs_review"; not_covered: NotCoveredCard };
 

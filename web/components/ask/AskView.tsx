@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, BookUser, CalendarClock, CircleCheck, CircleX, Clock, FileText, History, Send } from "lucide-react";
+import { ArrowRight, BookUser, CalendarClock, CircleCheck, CircleX, Clock, CloudOff, FileText, History, Send } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { RetireRule } from "@/components/ask/RetireRule";
@@ -11,10 +11,39 @@ import { PageColumns } from "@/components/shell/PageColumns";
 import { Button, Card, ErrorNote, Pill, SectionLabel } from "@/components/ui/Primitives";
 import { ApiError, api, requestKey } from "@/lib/client";
 import { cx, fmtDate, locatorLabel } from "@/lib/format";
-import type { AnswerCard, AnswerPoll, Citation, NotCoveredCard, OlderSource } from "@/lib/types";
+import type { AnswerCard, AnswerFailure, AnswerPoll, AnswerService, Citation, NotCoveredCard, OlderSource } from "@/lib/types";
 
 const POLL_MS = 1000;
-const POLL_LIMIT = 90;
+const POLL_LIMIT = 300;  // retries after an AI outage can take a few minutes; each poll says what is happening
+
+/** What to tell someone whose answer couldn't be prepared (ADR-122): what happened, what it means, what to do. */
+export const FAILED: Record<AnswerFailure, { title: string; body: string }> = {
+  ai_unavailable: { title: "Answers are unavailable right now",
+    body: "The AI service that prepares answers didn't respond, even after trying again. Nothing was guessed: Ruleledger answers only from approved rules, and it couldn't check them. This doesn't mean the rules don't cover your question. Try again in a few minutes." },
+  ai_busy: { title: "Too many questions at once",
+    body: "Ruleledger has reached the number of AI calls it may make each minute. Your question wasn't answered and nothing was guessed. Try again in a minute." },
+  ai_limit: { title: "Answering is paused for this month",
+    body: "This organisation has used its AI budget for the month, so no answer was prepared. Your administrator can raise the limit." },
+  ai_off: { title: "Answering isn't switched on",
+    body: "AI answering isn't set up for this organisation yet, or it has been switched off, so no answer was prepared. Your administrator can turn it on." },
+  error: { title: "The answer could not be prepared",
+    body: "Something went wrong on Ruleledger's side, even after trying again. Nothing was guessed. Try again." },
+};
+
+const RETRYING: Record<AnswerFailure, (attempt: number) => string> = {
+  ai_unavailable: (n) => `The AI service didn't respond. Trying again (attempt ${n + 1} of 3)…`,
+  ai_busy: () => "Many questions right now. Waiting for a free slot, up to a minute…",
+  ai_limit: () => "",
+  ai_off: () => "",
+  error: (n) => `Something went wrong. Trying again (attempt ${n + 1} of 3)…`,
+};
+
+const SERVICE: Record<Exclude<AnswerService["state"], "ok">, string> = {
+  unavailable: "Answers are unavailable right now: the AI service isn't responding. Questions are tried again automatically, and nothing is guessed.",
+  limit: "Answering is paused: this organisation has used its AI budget for the month. Your administrator can raise it.",
+  off: "Answering isn't switched on for this organisation yet. Your administrator can turn it on.",
+  delayed: "Answers are delayed: questions asked in the last few minutes are still waiting to be picked up.",
+};
 
 type Result = { jobId: string; card: AnswerCard } | { jobId: string; notCovered: NotCoveredCard };
 
@@ -257,6 +286,13 @@ export function AskView() {
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState("");
   const [active, setActive] = useState(1);
+  const [failure, setFailure] = useState<AnswerFailure | null>(null);
+  const [waitingNote, setWaitingNote] = useState("");
+  const [service, setService] = useState<AnswerService | null>(null);
+  const checkService = useCallback(() => {
+    api<AnswerService>("/answer-service").then(setService, () => setService(null));
+  }, []);
+  useEffect(checkService, [checkService]);
   const cancelled = useRef(false);
 
   useEffect(() => {
@@ -286,6 +322,8 @@ export function AskView() {
     if (!q || busy) return;
     setBusy(true);
     setError("");
+    setFailure(null);
+    setWaitingNote("");
     setResult(null);
     setAsked(q);
     setQuestion("");
@@ -300,7 +338,8 @@ export function AskView() {
         const poll = await api<AnswerPoll>(`/answers/${encodeURIComponent(job_id)}`);
         if (poll.status === "answered") return setResult({ jobId: job_id, card: poll.answer.card });
         if (poll.status === "needs_review") return setResult({ jobId: job_id, notCovered: poll.not_covered });
-        if (poll.status === "failed") throw new Error("The answer could not be prepared. Try again.");
+        if (poll.status === "failed") { setFailure(poll.reason ?? "error"); checkService(); return; }
+        if ("retrying" in poll && poll.retrying) setWaitingNote(RETRYING[poll.retrying](poll.attempts ?? 1));
         await new Promise((r) => setTimeout(r, POLL_MS));
       }
       throw new Error("This is taking longer than usual. Try again in a moment.");
@@ -308,8 +347,9 @@ export function AskView() {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
       setBusy(false);
+      setWaitingNote("");
     }
-  }, [asOf, busy]);
+  }, [asOf, busy, checkService]);
 
   // A question sent from the app bar: on arrival (?q=) or while this page is open (event).
   const askRef = useRef(ask);
@@ -339,11 +379,20 @@ export function AskView() {
 
       {busy && (
         <div aria-live="polite" className="space-y-3">
-          <p className="text-sm text-muted">Checking the documents and the rules in force…</p>
+          <p className="text-sm text-muted">{waitingNote || "Checking the documents and the rules in force…"}</p>
           {[0, 1, 2].map((i) => <div key={i} className="h-4 animate-pulse rounded bg-fill" style={{ width: `${90 - i * 15}%` }} />)}
         </div>
       )}
       {error && <ErrorNote message={error} onRetry={() => ask(asked)} />}
+      {failure && !busy && (
+        <article aria-label="No answer prepared" className="space-y-3">
+          <p className="flex items-center gap-2 text-[20px] font-semibold text-ink"><CloudOff className="h-5 w-5 text-correction" aria-hidden />{FAILED[failure].title}</p>
+          <p className="max-w-[65ch] text-sm leading-relaxed text-ink">{FAILED[failure].body}</p>
+          {(failure === "ai_unavailable" || failure === "ai_busy" || failure === "error") && (
+            <button type="button" onClick={() => ask(asked)} className="inline-flex h-9 items-center rounded-md border border-hairline px-3 text-sm text-ink hover:bg-fill">Try again</button>
+          )}
+        </article>
+      )}
 
       {card && (
         <article className="space-y-6" aria-label="Answer">
@@ -385,6 +434,11 @@ export function AskView() {
             Answers come only from rules your process owners have approved, with the passage each one comes from. Pick a date to see the rules that applied then.
           </p>
         </div>
+      )}
+      {service && service.state !== "ok" && !failure && (
+        <p role="status" className="flex items-start gap-2 rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink">
+          <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-correction" aria-hidden />{SERVICE[service.state]}
+        </p>
       )}
       <form className="rounded-lg bg-surface p-3 shadow-card focus-within:outline focus-within:outline-2 focus-within:outline-accent dark:border dark:border-hairline" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
         <label htmlFor="question" className="sr-only">Your question</label>

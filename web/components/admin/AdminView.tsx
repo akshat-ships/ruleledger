@@ -402,6 +402,8 @@ const HEALTH: { key: string; label: string; hint?: string; seconds?: boolean; ra
   { key: "index_backlog", label: "Rules not yet searchable" },
   { key: "notifications_pending", label: "Notifications to send" },
   { key: "teams_replies_failed_1h", label: "Teams replies failed, last hour", bad: true },
+  { key: "model_calls_1h", label: "AI calls, last hour" },
+  { key: "model_calls_uncertain_1h", label: "AI calls that failed, last hour", bad: true },
   { key: "budget_used_ratio", label: "Model budget used this month", ratio: true },
 ];
 
@@ -431,7 +433,7 @@ function Health() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className={cx("text-sm", failing.length ? "text-ink" : "text-muted")}>
-          {failing.length ? `Needs a look: ${failing.map((h) => h.label.toLowerCase()).join(", ")}.` : "Nothing is failing."}
+          {failing.length ? `Needs a look: ${failing.map((h) => h.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())).join("; ")}.` : "Nothing is failing."}
         </p>
         <div className="flex items-center gap-3">
           <span className="font-mono text-[12px] text-muted">Checked {fmtDateTime(at)}</span>

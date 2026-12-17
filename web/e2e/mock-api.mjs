@@ -286,7 +286,7 @@ createServer(async (req, res) => {
     if (p === "/v1/admin/retention") return send(res, 200, { retention: state.retention });
     if (p === "/v1/admin/operations") return send(res, 200, { operations: { answers_queued: 2, answers_oldest_queued_seconds: 14, answers_1h: 31,
       answers_failed_1h: 0, ingestion_backlog: 1, ingestion_failed: 1, extraction_backlog: 0, extraction_failed: 0, index_backlog: 3,
-      notifications_pending: 0, teams_replies_failed_1h: 0, budget_used_ratio: 0.42 } });
+      notifications_pending: 0, teams_replies_failed_1h: 0, model_calls_1h: 120, model_calls_uncertain_1h: 4, budget_used_ratio: 0.42 } });
     return send(res, 404, { detail: "Not found" });
   }
   if (p === `${W}/me`) return send(res, 200, { principal_id: role === "owner" ? "owner" : "ravi", role, workspace_id: "ap" });
@@ -643,11 +643,17 @@ createServer(async (req, res) => {
     polls[id] = { question: JSON.parse(body).question, seen: 0 };
     return send(res, 202, { job_id: id });
   }
+  if (p === `${W}/answer-service`) return send(res, 200, state.aiDown ? { state: "unavailable", since: new Date().toISOString() } : { state: "ok" });
   if (/^\/v1\/workspaces\/ap\/answers\/[^/]+\/feedback$/.test(p)) return send(res, 200, { status: "recorded" });
   if (p === `${W}/answers/from-teams`) return send(res, 200, answered("What is the price tolerance for Northwind?"));
   const poll = /^\/v1\/workspaces\/ap\/answers\/([^/]+)$/.exec(p);
   if (poll && polls[poll[1]]) {
     const job = polls[poll[1]];
+    if (job.question.includes("outage")) {  // the AI provider is down: one retry, then an honest failure
+      if (job.seen++ < 1) return send(res, 200, { status: "queued", retrying: "ai_unavailable", attempts: 1 });
+      state.aiDown = true;
+      return send(res, 200, { status: "failed", reason: "ai_unavailable" });
+    }
     if (job.seen++ < 1) return send(res, 200, { status: "running" });
     if (job.question.includes("Contoso")) {
       return send(res, 200, { status: "needs_review", not_covered: { kind: "not_covered", question: job.question, as_of: new Date().toISOString(),

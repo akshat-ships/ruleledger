@@ -18,7 +18,7 @@ from ruleledger.api.config import Settings
 from ruleledger.api.database import read_connection, answer_connection
 from ruleledger.api.governance import governance_router
 from ruleledger.api.governance_database import governance_connection
-from ruleledger.persistence.answer_jobs import submit, get_result, list_jobs, record_feedback, JobUnavailable, RequestConflict, QueueLimit
+from ruleledger.persistence.answer_jobs import submit, get_result, list_jobs, record_feedback, service_status, JobUnavailable, RequestConflict, QueueLimit
 from ruleledger.persistence.knowledge_read import read_claim, search_claims
 from ruleledger.domain.answers import evidence_response
 from ruleledger.observability import event
@@ -180,6 +180,18 @@ def create_app(settings: Settings | None = None, *, connection_factory=read_conn
             except Exception:
                 raise HTTPException(503,'Answer service unavailable') from None
             return {'jobs':jobs}
+
+        @app.get('/v1/workspaces/{workspace_id}/answer-service')
+        def answer_service(workspace_id: str,identity=Depends(verified_identity)):
+            """Can answers be prepared right now? Shown on Ask before anyone waits (M51)."""
+            try:
+                with job_connection_factory(settings,identity,write=False) as conn:
+                    status=service_status(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity)
+            except Exception:
+                raise HTTPException(503,'Answer service unavailable') from None
+            if status is None:
+                raise HTTPException(404,'Workspace unavailable')
+            return status
 
         @app.get('/v1/workspaces/{workspace_id}/answers/{job_id}')
         def poll_answer(workspace_id: str,job_id: str,identity=Depends(verified_identity)):

@@ -70,6 +70,21 @@ test("an answer cites its sources and shows the older rule", async ({ page }) =>
   expect(sent.at(-1)?.auth).toBe("Bearer e2e-dev-token");  // the proxy attached the token; the page never had it
 });
 
+test("an AI outage is said plainly: retried, then explained, never shown as not covered", async ({ page }) => {
+  await page.request.get("http://127.0.0.1:4010/__reset");
+  await ask(page, "What is the tolerance during the outage?");
+  await expect(page.getByText(/The AI service didn't respond\. Trying again \(attempt 2 of 3\)/)).toBeVisible();
+  const failed = page.getByRole("article", { name: "No answer prepared" });
+  await expect(failed).toContainText("Answers are unavailable right now");
+  await expect(failed).toContainText("This doesn't mean the rules don't cover your question.");
+  await expect(page.getByRole("article", { name: "Not covered" })).toHaveCount(0);  // no "ask an expert" card for an outage
+  await expect(failed.getByRole("button", { name: "Try again" })).toBeVisible();
+  // Later visitors are warned before they ask.
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: "Answers are unavailable right now" })).toBeVisible();
+  await page.request.get("http://127.0.0.1:4010/__reset");
+});
+
 test("an owner retires a rule from an answer's sources; it goes to review", async ({ page, request }) => {
   await ask(page, "What is the price tolerance?");
   const rail = page.getByRole("complementary", { name: "Sources" });
@@ -180,7 +195,8 @@ test("the proxy refuses other workspaces and cross-site writes", async ({ page, 
     headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, data: { topic: "*", active: true } });
   expect(crossSite.status()).toBe(403);
   expect((await request.post("/api/rl/v1/workspaces/ap/subscriptions", { headers: { Origin: "http://127.0.0.1:3100" }, data: "x" })).status()).toBe(415);
-  expect((await calls(page)).slice(before).filter((c) => !c.path.endsWith("/me"))).toEqual([]);  // none reached the API
+  // none reached the API (the page's own background reads, /me and the answer-service check, aside)
+  expect((await calls(page)).slice(before).filter((c) => !c.path.endsWith("/me") && !c.path.endsWith("/answer-service"))).toEqual([]);
 });
 
 test("security headers and layout without horizontal scrolling", async ({ page }) => {

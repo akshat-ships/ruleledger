@@ -824,7 +824,7 @@ class PublicationTests(unittest.TestCase):
         for _ in range(3):
             self.assertTrue(process_one(self.db,'a',**{**models,'embedding':BrokenEmbedding()}))
             self.db.execute("UPDATE answer_jobs SET available_at=now() WHERE id=%s",(third,))
-        self.assertEqual(get_result(self.db,**{**lookup,'job_id':third}),{'status':'failed'})
+        self.assertEqual(get_result(self.db,**{**lookup,'job_id':third}),{'status':'failed','reason':'error'})  # said, not just "failed" (M51)
 
     def test_inference_budget_and_uncertain_reservation(self):
         from ruleledger.ai.governance import BudgetDenied, Route
@@ -869,7 +869,7 @@ class PublicationTests(unittest.TestCase):
                 for stage,model in models.items()}
         denied=submit(self.db,**request,request_key='denied')
         self.assertTrue(process_governed(self.db,'a',approved_routes=routes,models=models))
-        self.assertEqual(get_result(self.db,**scope,job_id=denied),{'status':'failed'})
+        self.assertEqual(get_result(self.db,**scope,job_id=denied),{'status':'failed','reason':'ai_off'})  # no budget set up: AI is off
         self.assertEqual(models['embedding'].calls,0)
         self.db.execute("INSERT INTO inference_budgets VALUES ('a',1000,10)")
         accepted=submit(self.db,**request,request_key='accepted')
