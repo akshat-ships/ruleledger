@@ -5,7 +5,8 @@
 
 Run with your own AWS credentials (never GitHub's). It generates every database password and the web session
 secret, asks for the web app's Entra client secret without echoing it, fetches the region's RDS certificate bundle,
-and, when people are read from Microsoft (features.directory), the directory app's client secret the same way. It
+and, when people are read from Microsoft (features.directory), the directory app's client secret the same way; with
+the Teams bot on (features.teams), the bot app's client secret too. It
 looks up the database host, validates the tenant and worker policies with the application's own rules, and writes
 one Secrets Manager secret per lane (`ruleledger-staging/<lane>`). It prints and writes no secret value: the output
 file holds secret ARNs, model IDs and settings, which go into the GitHub variable STAGING_TFVARS_JSON.
@@ -56,7 +57,30 @@ def worker_policy(path, config, lane):
     return policy
 
 
-def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, passwords=None, session_secret=None, directory_client_secret=None):
+TEAMS_SERVICE_HOSTS = ['smba.trafficmanager.net']  # Bot Connector, every region including India (/in/)
+
+
+def teams_lanes(config, *, origin, workspace_id, bot_secret):
+    """The Teams bot's settings for the API (inbound activities) and the answer worker (replies, meeting transcripts),
+    ADR-119. The bot is a single-tenant Entra app in the organization's own tenant."""
+    from uuid import UUID
+    features, entra = config['features'], config['entra']
+    try:
+        app_id = str(UUID(entra['teams_bot_app_id']))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        raise ConfigRejected('The Teams bot (features.teams) needs entra.teams_bot_app_id, the bot\'s app registration') from None
+    if not isinstance(bot_secret, str) or not bot_secret.strip():
+        raise ConfigRejected('The Teams bot needs its app registration\'s client secret')
+    detail = features.get('teams_answer_detail', 'link')
+    if detail not in ('full', 'link'):
+        raise ConfigRejected('features.teams_answer_detail is "full" (answer in Teams) or "link" (a link into Ruleledger)')
+    bot = {'bot_app_id': app_id, 'tenant_id': entra['tenant_id'], 'bot_secret': bot_secret, 'service_hosts': TEAMS_SERVICE_HOSTS}
+    return ({**bot, 'workspace_id': workspace_id},
+            {**bot, 'app_url': origin, 'answer_detail': detail, 'meetings': bool(features.get('teams_meetings'))})
+
+
+def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, passwords=None, session_secret=None, directory_client_secret=None,
+          teams_bot_secret=None):
     """Every lane's secret payload, and the non-secret Terraform variables that point at them."""
     from ruleledger import role_provisioning, tenant_setup
     from ruleledger.api.entra_auth import entra_issuer
@@ -89,6 +113,9 @@ def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, pas
                 'AZURE_AD_CLIENT_ID': entra['web_client_id'], 'AZURE_AD_CLIENT_SECRET': web_client_secret,
                 'RULELEDGER_API_SCOPE': f"api://{entra['api_client_id']}/access_as_user", 'RULELEDGER_WORKSPACE_ID': tenant['workspace_id']},
     }
+    if features.get('teams'):
+        lanes['api']['teams'], lanes['answer']['teams'] = teams_lanes(config, origin=origin, workspace_id=tenant['workspace_id'],
+                                                                      bot_secret=teams_bot_secret)
     if 'rl_screening' in passwords:
         lanes['screening'] = {**base, 'passwords': {'screening': passwords['rl_screening']}}
     tfvars = {key: config[key] for key in ('account_id', 'region', 'availability_zones', 'organization_id', 'billing_alert_email',
@@ -96,6 +123,7 @@ def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, pas
     tfvars.update(api_certificate_arn=config['certificate_arn'], dns_zone_id=config['dns_zone_id'], public_hostname=config['hostname'],
                   enable_database=True, deployment_approved=True,
                   runtime_readiness_approved=True, enable_upload_screening=bool(features.get('screening')),
+                  enable_teams=bool(features.get('teams')),
                   worker_model_ids={lane: sorted(policies[lane]['approved_models']) for lane in ('ingestion', 'answer')})
     return lanes, tfvars
 
@@ -137,8 +165,11 @@ def main(argv=None):
     directory_secret = None
     if config['features'].get('directory'):
         directory_secret = getpass.getpass("Directory app's client secret, for reading people from Microsoft (not shown): ")
+    teams_secret = None
+    if config['features'].get('teams'):
+        teams_secret = getpass.getpass("Teams bot app's client secret (not shown): ")
     lanes, tfvars = build(config, database_host=host, rds_ca_pem=ca, web_client_secret=client_secret, policies=policies,
-                          directory_client_secret=directory_secret)
+                          directory_client_secret=directory_secret, teams_bot_secret=teams_secret)
     client = session.client('secretsmanager')
     tfvars['runtime_secret_arns'] = {lane: _put(client, f'ruleledger-staging/{lane}', payload) for lane, payload in lanes.items()}
     args.out.expanduser().write_text(json.dumps(tfvars, indent=2) + '\n')

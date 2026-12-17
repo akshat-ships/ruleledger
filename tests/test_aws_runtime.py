@@ -73,6 +73,22 @@ class ApiSettingsTests(unittest.TestCase):
         user = lambda url: conninfo_to_dict(url)['user'] if url else None  # noqa: E731
         return s, user
 
+    def test_the_deployed_api_answers_teams_only_when_its_secret_says_so(self):
+        from ruleledger import aws_runtime
+        teams = {'bot_app_id': 'bbbbbbbb-0000-0000-0000-000000000003', 'tenant_id': self.TENANT, 'bot_secret': 'not-a-real-secret',
+                 'service_hosts': ['smba.trafficmanager.net'], 'workspace_id': 'ap'}
+        for secret, expected in ((None, False), (teams, True)):
+            config = self.config(**({'teams': secret} if secret else {}))
+            with self.subTest(teams=expected), patch.object(aws_runtime, 'configuration', return_value=config), \
+                    patch.dict(os.environ, {'AWS_REGION': 'ap-south-1'}), patch.dict(aws_runtime._CA_FILES, clear=True), \
+                    patch('ruleledger.api.main.create_app') as create:
+                aws_runtime.create_app()
+            self.assertEqual(create.call_args.kwargs['teams_binding'] is not None, expected)
+            self.assertEqual(create.call_args.args[0].teams_bot_app_id, teams['bot_app_id'] if expected else None)
+        with patch.object(aws_runtime, 'configuration', return_value=self.config(teams={'bot_app_id': 'x'})), \
+                patch.dict(os.environ, {'AWS_REGION': 'ap-south-1'}), self.assertRaises(RuntimeError):
+            aws_runtime.create_app()
+
     def test_core_roles_only_keep_uploads_admin_and_scim_off(self):
         s, user = self.settings(self.config())
         self.assertEqual((user(s.database_url), user(s.answer_database_url), user(s.governance_database_url)),

@@ -29,7 +29,8 @@
     "release": true,
     "administration": true,
     "screening": true,
-    "directory": false
+    "directory": false,
+    "teams": false
   },
   "bedrock_policies": {
     "ingestion": "~/private/bedrock-ingestion.json",
