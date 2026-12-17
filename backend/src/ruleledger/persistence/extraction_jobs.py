@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import uuid4
 
-from ruleledger.ai.governance import BudgetDenied, GovernedModel
+from ruleledger.ai.governance import BudgetDenied, GovernedModel, RateLimited
 from ruleledger.ingestion.extraction import EvidenceChanged, ExtractionRejected
 from ruleledger.ingestion.proposals import extract_revision
 from ruleledger.persistence.human_review import _actor
@@ -105,6 +105,18 @@ def active(cur,lease):
     return cur.fetchone() is not None
 
 
+def wait_for_capacity(connection,lease):
+    """The per-minute AI call limit was reached (M51): try again in a minute, without using up one of the three attempts."""
+    _idle(connection)
+    with connection.transaction(),connection.cursor() as cur:
+        if not active(cur,lease):
+            return False
+        cur.execute("""UPDATE extraction_jobs SET status='queued',attempts=greatest(attempts-1,0),lease_token=NULL,lease_until=NULL,
+            available_at=clock_timestamp()+interval '60 seconds' WHERE organization_id=%s AND workspace_id=%s AND source_id=%s
+            AND revision_id=%s AND policy_generation=%s""",lease.key)
+        return True
+
+
 def finish(connection,lease,status,run_id=None):
     _idle(connection)
     if status not in ('queued','ready','needs_review','failed') or (status=='ready')!=(run_id is not None):
@@ -131,6 +143,8 @@ def process_one(connection,organization_id,*,route,model):
             revision_id=lease.revision_id,actor_id=lease.owner_id,model=governed,request_active=lambda cur:active(cur,lease))
         triage_revision(connection,**where)  # communications only; metered under the extraction route
         run=extract_revision(connection,**where)
+    except RateLimited:
+        return wait_for_capacity(connection,lease)
     except BudgetDenied:
         return finish(connection,lease,'failed')
     except EvidenceChanged:

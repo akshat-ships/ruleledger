@@ -7,7 +7,7 @@ import json
 from uuid import uuid4
 
 from ruleledger.domain.knowledge import Applicability
-from ruleledger.ai.governance import BudgetDenied
+from ruleledger.ai.governance import BudgetDenied, ProviderFailure, QuotaReached, RateLimited
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.persistence.authorization import IdentityReference
 from ruleledger.persistence.knowledge_read import read_claim
@@ -124,15 +124,16 @@ def _digest(hit):
     return sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
-def _finish(connection, lease, status, result=None, manifest=None, not_covered=None):
+def _finish(connection, lease, status, result=None, manifest=None, not_covered=None, failure=None, wait_seconds=10):
+    """`failure` says why an attempt failed (ADR-122); it is kept when the attempts run out and cleared on success."""
     _idle(connection)
     return connection.execute("""UPDATE answer_jobs SET status=CASE WHEN %s='queued' AND attempts>=3 THEN 'failed' ELSE %s END,
-        result=%s::jsonb,manifest=%s::jsonb,not_covered=CASE WHEN %s='needs_review' THEN %s::jsonb END,
-        lease_token=NULL,lease_until=NULL,available_at=clock_timestamp()+interval '10 seconds'
+        result=%s::jsonb,manifest=%s::jsonb,not_covered=CASE WHEN %s='needs_review' THEN %s::jsonb END,failure=%s,
+        lease_token=NULL,lease_until=NULL,available_at=clock_timestamp()+make_interval(secs=>%s)
         WHERE organization_id=%s AND id=%s AND status='running' AND lease_token=%s AND lease_until>clock_timestamp()""",
         (status,status,json.dumps(result,default=str) if result is not None else None,
          json.dumps(manifest) if manifest is not None else None,status,
-         json.dumps(not_covered,default=str) if not_covered is not None else None,
+         json.dumps(not_covered,default=str) if not_covered is not None else None,failure,wait_seconds,
          lease.organization_id,lease.job_id,lease.token)).rowcount == 1
 
 
@@ -194,10 +195,16 @@ def process_one(connection, organization_id, **models):
         cited = [c['version_id'] for s in result['sentences'] for c in s['citations']]
         result = {**result, 'card': answered_card(question=question, as_of=scope['valid_at'], known_at=scope['known_at'],
                                                    composition=result, enrichment=enrich(connection, version_ids=cited, **card_scope))}
-    except BudgetDenied:
-        return _finish(connection,lease,'failed')
+    except RateLimited:  # too many calls this minute: wait, then try again
+        return _finish(connection,lease,'queued',failure='ai_busy',wait_seconds=60)
+    except QuotaReached:  # the monthly limit: retrying can't help
+        return _finish(connection,lease,'failed',failure='ai_limit')
+    except BudgetDenied:  # AI not set up or switched off
+        return _finish(connection,lease,'failed',failure='ai_off')
+    except ProviderFailure:  # the model provider didn't answer: retried, then failed, and never shown as "not covered"
+        return _finish(connection,lease,'queued',failure='ai_unavailable',wait_seconds=20)
     except Exception:
-        return _finish(connection,lease,'queued')
+        return _finish(connection,lease,'queued',failure='error')
     return _finish(connection,lease,'answered',result,manifest)
 
 
@@ -207,6 +214,35 @@ def process_governed(connection, organization_id, *, approved_routes, models):
     from ruleledger.persistence.inference_usage import UsageLedger
     return process_one(connection,organization_id,**answer_models(
         ledger=UsageLedger(connection,organization_id),approved_routes=approved_routes,models=models))
+
+
+DELAYED_SECONDS = 120  # a question nobody has started on for two minutes means the answering service isn't running
+
+
+def service_status(connection, *, organization_id, workspace_id, identity):
+    """Whether answers can be prepared right now, from this workspace's own recent questions (ADR-122). Counts only.
+
+    `limit` and `off` stop answering until someone acts; `unavailable` means the AI provider is failing (questions are
+    retried); `delayed` means questions are waiting and nothing has picked them up. Each holds only until a later
+    question is answered."""
+    _idle(connection)
+    if _principal(connection,organization_id,workspace_id,identity) is None:
+        return None
+    row = connection.execute("""WITH recent AS (SELECT status,failure,created_at,attempts,available_at FROM answer_jobs
+            WHERE organization_id=%s AND workspace_id=%s AND created_at>clock_timestamp()-interval '15 minutes')
+        SELECT max(created_at) FILTER (WHERE status IN ('answered','needs_review')),
+               max(created_at) FILTER (WHERE failure='ai_limit'), max(created_at) FILTER (WHERE failure='ai_off'),
+               max(created_at) FILTER (WHERE failure IN ('ai_unavailable','ai_busy')),
+               extract(epoch FROM clock_timestamp()-min(available_at) FILTER (WHERE status='queued' AND attempts=0))
+        FROM recent""", (organization_id,workspace_id)).fetchone()
+    delivered, limit, off, failing, waiting = row
+    after = lambda t: t is not None and (delivered is None or t > delivered)  # noqa: E731
+    for state, at in (('limit',limit),('off',off),('unavailable',failing)):
+        if after(at):
+            return {'state': state, 'since': at}
+    if waiting is not None and float(waiting) > DELAYED_SECONDS:
+        return {'state': 'delayed', 'waiting_seconds': round(float(waiting))}
+    return {'state': 'ok'}
 
 
 def get_result(connection, *, organization_id, workspace_id, identity, job_id):
@@ -220,6 +256,13 @@ def get_result(connection, *, organization_id, workspace_id, identity, job_id):
         (organization_id,workspace_id,principal,identity.issuer,identity.subject,job_id)).fetchone()
     if row is None:
         return None
+    if row[8] in ('queued','running','failed'):
+        failure = connection.execute('SELECT failure,attempts FROM answer_jobs WHERE organization_id=%s AND id=%s',
+                                     (organization_id,job_id)).fetchone()
+        if row[8] == 'failed':
+            return {'status': 'failed', 'reason': failure[0] or 'error'}
+        if failure[0]:  # an earlier attempt failed and it will be tried again
+            return {'status': row[8], 'retrying': failure[0], 'attempts': failure[1]}
     if row[8] == 'needs_review' and row[11] is not None:
         return {'status': 'needs_review', 'not_covered': row[11]}  # who to ask; never rule content
     if row[8] != 'answered':

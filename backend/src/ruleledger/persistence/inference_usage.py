@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from ruleledger.ai.governance import BudgetDenied
+from ruleledger.ai.governance import BudgetDenied, QuotaReached, RateLimited
 
 
 class UsageLedger:
@@ -24,8 +24,10 @@ class UsageLedger:
             now = db.execute('SELECT clock_timestamp()').fetchone()[0]
             used,calls = db.execute("""SELECT COALESCE(sum(charged),0),count(*) FILTER (WHERE created_at>=date_trunc('minute',%s::timestamptz))
                 FROM inference_usage WHERE organization_id=%s AND created_at>=date_trunc('month',%s::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'""",(now,org,now)).fetchone()
-            if used+route.reservation>policy[0] or calls>=policy[1]:
-                raise BudgetDenied('Inference quota exhausted')
+            if used+route.reservation>policy[0]:
+                raise QuotaReached('Monthly AI limit reached')
+            if calls>=policy[1]:
+                raise RateLimited('AI calls per minute limit reached')
             db.execute("""INSERT INTO inference_usage (organization_id,id,created_at,stage,model_id,reserved,charged,status)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,'reserved')""",(org,ticket,now,stage,route.model_id,route.reservation,route.reservation))
         return ticket

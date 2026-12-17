@@ -1738,6 +1738,49 @@
     "summary": "Preview"
    }
   },
+  "/v1/workspaces/{workspace_id}/answer-service": {
+   "get": {
+    "description": "Can answers be prepared right now? Shown on Ask before anyone waits (M51).",
+    "operationId": "answer_service_v1_workspaces__workspace_id__answer_service_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Answer Service"
+   }
+  },
   "/v1/workspaces/{workspace_id}/answers": {
    "get": {
     "operationId": "answer_history_v1_workspaces__workspace_id__answers_get",
