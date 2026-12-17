@@ -41,6 +41,7 @@ INSERT={
     'inbound_addresses':('organization_id','workspace_id','id','local_part','label','allowed_domains','audience','created_by'),
     # Owners narrow a mailbox connection to named sender domains (M41); updated in place, never deleted.
     'connection_sender_filters':('organization_id','workspace_id','request_id','domains','set_by'),
+    'value_baselines':('organization_id','workspace_id','metric','before_value','before_basis','measured_on','now_value','now_measured_on','set_by'),
     # Meetings the Teams app was added to (M45): the endpoint records the install and the end; the worker reads transcripts.
     'teams_meetings':('organization_id','workspace_id','chat_id','meeting_id','service_url','installed_by'),
     'review_targets':('organization_id','workspace_id','high_risk_days','normal_days','set_by'),
@@ -69,6 +70,7 @@ UPDATE={name:('organization_id',) for name in ('identity_bindings','principals',
     'claims','candidates','candidate_evidence','version_evidence','canonical_blocks','knowledge_topics')}
 UPDATE.update(inbound_addresses=('disabled_at','disabled_by'),
               connection_sender_filters=('domains','set_by','set_at'),
+              value_baselines=('before_value','before_basis','measured_on','now_value','now_measured_on','set_by','set_at'),
               teams_meetings=('status','ended_at','title','next_try_at'),
               source_audiences=('audience','set_by','set_at','reason'),
               revision_access_grants=('organization_id','revoked_at'),  # disconnecting withdraws access to that connection's evidence (M16)

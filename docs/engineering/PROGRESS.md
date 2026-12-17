@@ -527,3 +527,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Rule text appears only when the person can open the evidence behind the change; otherwise the item shows its stage and says why the wording is hidden.
 - Tested: the full path from a forwarded message to published, final review, rejected-with-reason and not-yet-sent changes, a member without source access seeing stages but no text, other people's items never shown, strangers refused (PostgreSQL); Playwright for the tab on desktop and mobile.
 - Not done: notifying the proposer when their item moves (they look it up here). Push notifications are task #63.
+
+## 2026-12-17 — M50 the Value page with a pilot baseline (branch `m50/value-page`)
+
+- Insights → **Value** (first tab, owner only): the funnel from messages read to approved and live rules (with noise set aside, not-approved changes, and conflicting and outdated rules flagged), what people got (answered from the rules, needed an expert, rated helpful, decision-to-live median), and **Before the pilot and now** for four measures with the owner's baseline, how and when it was measured, Ruleledger's own "now" where it can measure, the owner's labelled "now" for rework, and an estimate of lookup hours saved that states its formula (ADR-121).
+- `GET /governance/value?days=` and `PUT /governance/value/baselines/{metric}`; new table `value_baselines` (migration 0083), audited.
+- Tested: funnel and outcome counts, the comparison with Ruleledger's and the owner's numbers, the estimate, refusals (a "now" for a measure Ruleledger measures itself, a later measurement dated before the baseline, out-of-range values, unknown measures, non-owners) (PostgreSQL); Playwright for the funnel, the comparison and recording a baseline.
+- Not measured: the time a person spends finding a rule with Ruleledger (answers don't record it); shown as such.
