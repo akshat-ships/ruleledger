@@ -45,10 +45,17 @@ def _active_members(cur, scope, principals):
 
 # ------------------------------------------------------------------------------------------ definition
 
-def define_chain(connection, *, organization_id, workspace_id, identity, risk, name, steps):
-    """Owner: a new version of the chain for one risk level; the previous version keeps applying to changes in progress."""
+SIZES = ('new', 'change', 'wording', 'retirement')  # the kinds of change a chain can apply to (ADR-120)
+
+
+def define_chain(connection, *, organization_id, workspace_id, identity, risk, name, steps, applies_to=SIZES):
+    """Owner: a new version of the chain for one risk level; the previous version keeps applying to changes in progress.
+    `applies_to`: which kinds of change go through it; the others need only the final review."""
     if risk not in ('normal', 'high') or not isinstance(name, str) or not name.strip() or len(name) > 80 or not isinstance(steps, list):
         raise ChainUnavailable('Risk, name and steps required')
+    if not isinstance(applies_to, (list, tuple)) or not applies_to or not set(applies_to) <= set(SIZES):
+        raise ChainUnavailable('Choose which changes the chain applies to')
+    applies_to = [size for size in SIZES if size in applies_to]
     try:
         sources = {str(s['name']).strip(): s.get('members_from', 'fixed') for s in steps}
         wanted = {str(s['name']).strip(): int(s.get('required', 1)) for s in steps}
@@ -84,8 +91,8 @@ def define_chain(connection, *, organization_id, workspace_id, identity, risk, n
         cur.execute("""UPDATE approval_chains SET retired_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s
             AND risk=%s AND retired_at IS NULL""", (*scope, risk))
         chain_id = str(uuid4())
-        cur.execute('INSERT INTO approval_chains (organization_id,workspace_id,id,risk,name,created_by) VALUES (%s,%s,%s,%s,%s,%s)',
-                    (*scope, chain_id, risk, name.strip(), owner))
+        cur.execute('INSERT INTO approval_chains (organization_id,workspace_id,id,risk,name,created_by,applies_to) VALUES (%s,%s,%s,%s,%s,%s,%s)',
+                    (*scope, chain_id, risk, name.strip(), owner, applies_to))
         for s in parsed:
             cur.execute("""INSERT INTO approval_chain_steps (organization_id,workspace_id,chain_id,name,position,required,deadline_days,escalate_to,external,
                 share_evidence,members_from) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
@@ -94,7 +101,7 @@ def define_chain(connection, *, organization_id, workspace_id, identity, risk, n
             cur.executemany('INSERT INTO approval_chain_members VALUES (%s,%s,%s,%s,%s)',
                             [(*scope, chain_id, s.name, m) for m in sorted(s.members)])
         audit(cur, scope, actor=owner, action='define_approval_chain', subject_type='approval_chain', subject_id=chain_id,
-              risk=risk, steps=[dict(position=s.position, name=s.name, members=sorted(s.members), required=wanted[s.name],
+              risk=risk, applies_to=applies_to, steps=[dict(position=s.position, name=s.name, members=sorted(s.members), required=wanted[s.name],
                                      deadline_days=s.deadline_days, escalate_to=s.escalate_to, external=s.external,
                                      share_evidence=s.share_evidence, members_from=sources[s.name]) for s in parsed])
         return chain_id
@@ -164,13 +171,13 @@ def current_chains(connection, *, organization_id, workspace_id, identity):
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
         _actor(cur, scope, identity)
-        cur.execute("""SELECT id,risk,name,created_by,created_at FROM approval_chains WHERE organization_id=%s AND workspace_id=%s
+        cur.execute("""SELECT id,risk,name,created_by,created_at,applies_to FROM approval_chains WHERE organization_id=%s AND workspace_id=%s
             AND retired_at IS NULL ORDER BY risk""", scope)
         out = []
-        for chain_id, risk, name, by, at in cur.fetchall():
+        for chain_id, risk, name, by, at, applies_to in cur.fetchall():
             steps = _steps(cur, scope, chain_id)
             sources = _sources(cur, scope, chain_id)
-            out.append(dict(chain_id=chain_id, risk=risk, name=name, created_by=by, created_at=at,
+            out.append(dict(chain_id=chain_id, risk=risk, name=name, created_by=by, created_at=at, applies_to=list(applies_to),
                             people=people.names(cur, organization_id, workspace_id,
                                                 {m for s in steps for m in s.members} | {s.escalate_to for s in steps if s.escalate_to} | {by}),
                             steps=[
@@ -180,14 +187,70 @@ def current_chains(connection, *, organization_id, workspace_id, identity):
         return out
 
 
-# --------------------------------------------------------------------------------- one change's chain
-
-def start_chain(cur, scope, candidate_id, risk):
-    """Called when a change is assigned for review: it gets the current chain for its risk, once."""
-    cur.execute('SELECT id FROM approval_chains WHERE organization_id=%s AND workspace_id=%s AND risk=%s AND retired_at IS NULL',
-                (*scope, risk))
+def routing(cur, scope, candidate_id):
+    """Why this change has (or has not) a chain: its kind, who declared it wording-only, and the chain it was measured
+    against. Identifiers only; part of what the final reviewer approves."""
+    cur.execute("""SELECT r.change_size,r.declared_by,r.chain_id,r.routed,c.name,c.risk FROM candidate_routing r
+        LEFT JOIN approval_chains c ON (c.organization_id,c.workspace_id,c.id)=(r.organization_id,r.workspace_id,r.chain_id)
+        WHERE r.organization_id=%s AND r.workspace_id=%s AND r.candidate_id=%s""", (*scope, candidate_id))
     row = cur.fetchone()
     if row is None:
+        return None
+    size, declared_by, chain_id, routed, name, risk = row
+    return dict(change_size=size, declared_by=declared_by, chain_id=chain_id, chain_name=name, risk=risk, routed=routed)
+
+
+# --------------------------------------------------------------------------------- one change's chain
+
+class NotWordingOnly(ChainUnavailable):
+    """An owner said only the wording changes, but something checkable changed."""
+
+
+def change_size(cur, scope, candidate_id, *, wording_only=False):
+    """What kind of change this is (ADR-120). Only the owner can say a change is wording-only: the words can change the
+    meaning while every number stays the same ("over" to "under"), so it is never inferred. The claim is refused when
+    the rule's kind, typed value or end date differs from its current version, and the final reviewer sees it."""
+    cur.execute("""SELECT c.kind,c.typed_value,c.valid_to,c.claim_id,c.replaces_version_id FROM candidates c
+        WHERE c.organization_id=%s AND c.workspace_id=%s AND c.id=%s""", (*scope, candidate_id))
+    kind, typed, valid_to, claim_id, target = cur.fetchone()
+    if kind == 'retirement':
+        if wording_only:
+            raise NotWordingOnly('A retirement ends a rule; it is not a wording change')
+        return 'retirement'
+    if target is not None:
+        cur.execute("""SELECT kind,typed_value,valid_to FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND id=%s""",
+                    (*scope, target))
+    else:  # the version in force now; without one this is a new rule
+        cur.execute("""SELECT kind,typed_value,valid_to FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND claim_id=%s
+            AND retracted_at IS NULL AND valid_from<=statement_timestamp() AND (valid_to IS NULL OR valid_to>statement_timestamp())
+            ORDER BY valid_from DESC LIMIT 1""", (*scope, claim_id))
+    current = cur.fetchone()
+    if current is None:
+        if wording_only:
+            raise NotWordingOnly('This is a new rule, so it is not only a wording change')
+        return 'new'
+    if not wording_only:
+        return 'change'
+    if current[0] != kind:
+        raise NotWordingOnly('Not only the wording: the kind of rule changes')
+    if current[1] != typed:
+        raise NotWordingOnly('Not only the wording: the value changes')
+    if current[2] != valid_to:
+        raise NotWordingOnly('Not only the wording: the end date changes')
+    return 'wording'
+
+
+def start_chain(cur, scope, candidate_id, risk, size='change', declared_by=None):
+    """Called when a change is assigned for review: it gets the current chain for its risk, once, if that chain applies
+    to this kind of change. The routing is recorded either way, once (a later re-assignment does not change it)."""
+    cur.execute('SELECT id,applies_to FROM approval_chains WHERE organization_id=%s AND workspace_id=%s AND risk=%s AND retired_at IS NULL',
+                (*scope, risk))
+    row = cur.fetchone()
+    routed = 'no_chain' if row is None else 'chain' if size in row[1] else 'not_applicable'
+    cur.execute("""INSERT INTO candidate_routing (organization_id,workspace_id,candidate_id,change_size,declared_by,chain_id,routed)
+        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                (*scope, candidate_id, size, declared_by if size == 'wording' else None, row[0] if row else None, routed))
+    if routed != 'chain':
         return None
     cur.execute("""INSERT INTO candidate_chains (organization_id,workspace_id,candidate_id,chain_id) VALUES (%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING chain_id""", (*scope, candidate_id, row[0]))

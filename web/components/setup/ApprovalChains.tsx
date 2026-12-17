@@ -9,9 +9,17 @@ import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, ErrorNote, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
-import type { ChainDefinition, ChainStepDefinition, ClientApprover, MembersFrom, Reviewer, Setup } from "@/lib/types";
+import type { ChainDefinition, ChainStepDefinition, ChangeSize, ClientApprover, MembersFrom, Reviewer, Setup } from "@/lib/types";
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+const SIZES: { value: ChangeSize; label: string }[] = [
+  { value: "new", label: "New rules" },
+  { value: "change", label: "Changes to what a rule says" },
+  { value: "wording", label: "Wording-only fixes (an owner says the meaning is unchanged)" },
+  { value: "retirement", label: "Retirements" },
+];
+const ALL_SIZES: ChangeSize[] = SIZES.map((s) => s.value);
+
 const RISKS = [{ risk: "normal" as const, title: "Normal changes" }, { risk: "high" as const, title: "High-risk changes" }];
 const blank = (position: number): ChainStepDefinition =>
   ({ position, name: "", members: [], required: 1, deadline_days: 1, escalate_to: null, external: false, share_evidence: false, members_from: "fixed" });
@@ -99,6 +107,7 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(current?.name ?? `${title} chain`);
   const [steps, setSteps] = useState<ChainStepDefinition[]>(current?.steps ?? [blank(1)]);
+  const [sizes, setSizes] = useState<ChangeSize[]>(current?.applies_to ?? ALL_SIZES);
   const [why, setWhy] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -117,7 +126,8 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
       setBusy(false);
     }
   };
-  const ready = name.trim() && steps.every(stepReady);
+  const ready = name.trim() && steps.every(stepReady) && sizes.length > 0;
+  const skipped = SIZES.filter((s) => !(current?.applies_to ?? ALL_SIZES).includes(s.value));
   const label = (id: string) => names[id] ?? current?.people?.[id] ?? id;
   return (
     <Card className="space-y-3 p-4" aria-label={title}>
@@ -141,6 +151,9 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
           ))}
         </ol>
       )}
+      {current && !editing && skipped.length > 0 && (
+        <p className="text-xs text-muted">Not for: {skipped.map((s) => s.label.split(" (")[0].toLowerCase()).join(", ")}. These need only the final review.</p>
+      )}
       {editing ? (
         <div className="space-y-3">
           <TextInput label="Chain name" value={name} onChange={setName} maxLength={80} required />
@@ -151,12 +164,23 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
                 onRemove={() => setSteps(steps.filter((_, j) => j !== i))} />
             ))}
           </ul>
+          <fieldset className="space-y-1" aria-label="Which changes go through this chain">
+            <legend className="text-sm text-ink">Which changes go through this chain</legend>
+            {SIZES.map((s) => (
+              <label key={s.value} className="flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" checked={sizes.includes(s.value)}
+                  onChange={(e) => setSizes(e.target.checked ? ALL_SIZES.filter((v) => v === s.value || sizes.includes(v)) : sizes.filter((v) => v !== s.value))} />
+                {s.label}
+              </label>
+            ))}
+            <p className="text-xs text-muted">The rest need only the final reviewer, who is always someone other than the proposer.</p>
+          </fieldset>
           <p className="text-xs text-muted">Steps with the same order run at the same time. The person who proposed a change never approves it, and nobody approves two steps. A late step is escalated, never approved.</p>
           {error && <ErrorNote message={error} />}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" icon={Plus} disabled={steps.length >= 8} onClick={() => setSteps([...steps, blank(Math.min(8, steps.length + 1))])}>Add a step</Button>
             <Button variant="primary" busy={busy} disabled={!ready || !steps.length} onClick={() => run(() => api(`/governance/approval-chains/${risk}`, {
-              method: "PUT", body: { name: name.trim(), steps: steps.map((s) => ({ ...s, name: s.name.trim() })) } }), "Chain saved")}>Save as the new chain</Button>
+              method: "PUT", body: { name: name.trim(), steps: steps.map((s) => ({ ...s, name: s.name.trim() })), applies_to: sizes } }), "Chain saved")}>Save as the new chain</Button>
             <Button variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
           </div>
           <p className="text-xs text-muted">Changes already in progress keep the chain they started with.</p>

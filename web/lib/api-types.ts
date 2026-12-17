@@ -1629,6 +1629,11 @@ export interface components {
             rationale: string;
             /** Reviewer Id */
             reviewer_id: string;
+            /**
+             * Wording Only
+             * @default false
+             */
+            wording_only: boolean;
         };
         /** CandidateRequest */
         CandidateRequest: {
@@ -1648,6 +1653,11 @@ export interface components {
             valid_from_date?: string | null;
             /** Valid To */
             valid_to?: string | null;
+            /**
+             * Wording Only
+             * @default false
+             */
+            wording_only: boolean;
         };
         /** CatalogRequest */
         CatalogRequest: {
@@ -1662,6 +1672,16 @@ export interface components {
         };
         /** ChainRequest */
         ChainRequest: {
+            /**
+             * Applies To
+             * @default [
+             *       "new",
+             *       "change",
+             *       "wording",
+             *       "retirement"
+             *     ]
+             */
+            applies_to: ("new" | "change" | "wording" | "retirement")[];
             /** Name */
             name: string;
             /** Steps */

@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
-from ruleledger.persistence.approval_chains import ChainUnavailable, chain_gate, progress as chain_progress, start_chain
+from ruleledger.persistence.approval_chains import ChainUnavailable, change_size, chain_gate, progress as chain_progress, routing, start_chain
 from ruleledger.persistence.authority import record_conflicts
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.catalog import inspect_candidate_conflicts
@@ -33,7 +33,7 @@ def _event(cur,scope,candidate_id,actor,reviewer,action,rationale,digest=None):
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(*scope,candidate_id,str(uuid4()),actor,reviewer,action,rationale,digest))
 
 
-def assign_candidate(connection, *, organization_id,workspace_id,identity,candidate_id,reviewer_id,rationale):
+def assign_candidate(connection, *, organization_id,workspace_id,identity,candidate_id,reviewer_id,rationale,wording_only=False):
     _reason(rationale)
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
@@ -52,8 +52,9 @@ def assign_candidate(connection, *, organization_id,workspace_id,identity,candid
             WHERE candidate_reviews.status='pending' RETURNING candidate_id''',(*scope,candidate_id,reviewer_id))
         if not cur.fetchone():
             raise PublicationRejected('Review already closed')
+        size=change_size(cur,scope,candidate_id,wording_only=wording_only is True)
         _event(cur,scope,candidate_id,owner,reviewer_id,'assigned',rationale)
-        start_chain(cur,scope,candidate_id,verdict.get('risk','normal'))
+        start_chain(cur,scope,candidate_id,verdict.get('risk','normal'),size,declared_by=owner)
 
 
 def _passages(cur,organization_id,evidence):
@@ -80,11 +81,15 @@ def _preview(connection,cur,scope,identity,candidate_id):
     preview=inspect_candidate_conflicts(connection,organization_id=scope[0],workspace_id=scope[1],candidate_id=candidate_id,reviewer_id=actor)
     preview.update(candidate=candidate,evidence=evidence,applicability=applicability,passages=_passages(cur,scope[0],evidence),
                    policy=evaluate_policy(cur,scope,candidate_id=candidate_id,reviewer_id=actor),
-                   chain=chain_progress(cur,scope,candidate_id,timeless=True))
+                   chain=chain_progress(cur,scope,candidate_id,timeless=True),routing=routing(cur,scope,candidate_id))
     # People's names come from the directory and may change at any sync; the digest binds what is being decided, so
     # it covers who the approvers are (their IDs), not how they are currently named.
     bound={**preview,'chain':{k:v for k,v in preview['chain'].items() if k!='people'} if preview.get('chain') else None}
     digest=sha256(json.dumps(bound,sort_keys=True,default=str).encode()).hexdigest()
+    if preview.get('routing') and preview['routing']['declared_by']:  # a name for display only, outside the digest
+        from ruleledger.persistence import people
+        who=preview['routing']['declared_by']
+        preview['routing']={**preview['routing'],'declared_by_name':people.names(cur,scope[0],scope[1],{who}).get(who,who)}
     return actor,preview,digest
 
 

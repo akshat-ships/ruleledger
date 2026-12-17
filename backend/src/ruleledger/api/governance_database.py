@@ -51,7 +51,8 @@ INSERT={
     'notification_preferences':('organization_id','workspace_id','principal_id','mode','channel'),
     'change_acknowledgements':('organization_id','workspace_id','publication_id','principal_id'),
     'knowledge_conflicts':('organization_id','workspace_id','id','claim_id','candidate_id','version_id','kind','authoritative','reason','opened_by'),
-    'approval_chains':('organization_id','workspace_id','id','risk','name','created_by'),
+    'approval_chains':('organization_id','workspace_id','id','risk','name','created_by','applies_to'),
+    'candidate_routing':('organization_id','workspace_id','candidate_id','change_size','declared_by','chain_id','routed'),
     'approval_chain_steps':('organization_id','workspace_id','chain_id','name','position','required','deadline_days','escalate_to','external','share_evidence','members_from'),
     # Who an organisation-following step names for one change, fixed when its chain starts (M38).
     'candidate_step_members':('organization_id','workspace_id','candidate_id','step_name','principal_id','resolved_from'),

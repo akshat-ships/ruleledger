@@ -104,11 +104,14 @@ test("approval chains: see the current chain, set one up, and remove one", async
   await expect(step.getByText("Nobody matches")).toBeVisible();  // employees don't approve
   await pick(step, "Add a person", "ravi");
   await step.getByLabel(/Deadline/).fill("2");
+  // Wording-only fixes skip this chain; the final reviewer still approves them.
+  await normal.getByLabel(/Wording-only fixes/).uncheck();
   await Promise.all([saved(page, "/approval-chains/normal"), normal.getByRole("button", { name: "Save as the new chain" }).click()]);
   expect((await last(page, "/approval-chains/normal"))?.body).toEqual({ name: "Normal changes chain", steps: [
     { position: 1, name: "Manager", members: ["ravi"], required: 1, deadline_days: 2, escalate_to: null, external: false, share_evidence: false,
-      members_from: "fixed" }] });
+      members_from: "fixed" }], applies_to: ["new", "change", "retirement"] });
   await expect(page.getByLabel("Normal changes")).toContainText("1. Manager: 1 of Ravi Kumar · 2 working days");
+  await expect(page.getByLabel("Normal changes")).toContainText("Not for: wording-only fixes. These need only the final review.");
   await high.getByLabel("Why remove it").fill("Client signs off by email now.");
   await Promise.all([saved(page, "/approval-chains/high/retirement"), high.getByRole("button", { name: "Remove chain" }).click()]);
   expect((await last(page, "/approval-chains/high/retirement"))?.body).toEqual({ rationale: "Client signs off by email now." });
@@ -128,7 +131,7 @@ test("approval chains can follow the organisation: the proposer's manager, with 
   await Promise.all([saved(page, "/approval-chains/normal"), normal.getByRole("button", { name: "Save as the new chain" }).click()]);
   expect((await last(page, "/approval-chains/normal"))?.body).toEqual({ name: "Normal changes chain", steps: [
     { position: 1, name: "Manager", members: ["priya"], required: 1, deadline_days: 1, escalate_to: null, external: false, share_evidence: false,
-      members_from: "manager" }] });
+      members_from: "manager" }], applies_to: ["new", "change", "wording", "retirement"] });
   await expect(page.getByLabel("Normal changes")).toContainText("1. Manager: The proposer's manager, otherwise Priya Raman");
 });
 
@@ -158,5 +161,5 @@ test("client approvers: add one, and only client steps can include them", async 
   await Promise.all([saved(page, "/approval-chains/normal"), normal.getByRole("button", { name: "Save as the new chain" }).click()]);
   expect((await last(page, "/approval-chains/normal"))?.body).toEqual({ name: "Normal changes chain", steps: [
     { position: 1, name: "Client", members: ["client-1"], required: 1, deadline_days: 1, escalate_to: null, external: true, share_evidence: true,
-      members_from: "fixed" }] });
+      members_from: "fixed" }], applies_to: ["new", "change", "wording", "retirement"] });
 });

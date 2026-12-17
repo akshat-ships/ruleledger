@@ -143,6 +143,11 @@
       "minLength": 1,
       "title": "Reviewer Id",
       "type": "string"
+     },
+     "wording_only": {
+      "default": false,
+      "title": "Wording Only",
+      "type": "boolean"
      }
     },
     "required": [
@@ -227,6 +232,11 @@
        }
       ],
       "title": "Valid To"
+     },
+     "wording_only": {
+      "default": false,
+      "title": "Wording Only",
+      "type": "boolean"
      }
     },
     "required": [
@@ -272,6 +282,27 @@
    "ChainRequest": {
     "additionalProperties": false,
     "properties": {
+     "applies_to": {
+      "default": [
+       "new",
+       "change",
+       "wording",
+       "retirement"
+      ],
+      "items": {
+       "enum": [
+        "new",
+        "change",
+        "wording",
+        "retirement"
+       ],
+       "type": "string"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Applies To",
+      "type": "array"
+     },
      "name": {
       "maxLength": 80,
       "minLength": 1,

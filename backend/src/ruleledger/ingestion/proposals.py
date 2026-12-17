@@ -164,6 +164,13 @@ def stage_candidate(connection, *, organization_id,workspace_id,proposal_id,owne
         content = cur.fetchone()
         if content is None or quote not in content[0]:
             raise ExtractionRejected('Evidence changed')
+        if replaces_version_id is None:
+            # Mapping onto a rule that is already in force changes that rule from this date (M48): the change replaces the
+            # version in force then. Without it publishing could only fail, because two versions of one rule can't overlap.
+            cur.execute("""SELECT id FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND claim_id=%s AND retracted_at IS NULL
+                AND valid_from<=%s AND (valid_to IS NULL OR valid_to>%s) ORDER BY valid_from DESC LIMIT 1""",
+                        (*scope,claim_id,validity.start,validity.start))
+            replaces_version_id = (cur.fetchone() or (None,))[0]
         candidate_id = str(uuid4())
         cur.execute("""INSERT INTO candidates (organization_id,workspace_id,id,claim_id,statement,valid_from,valid_to,submitted_by,submitted_at,replaces_version_id,kind,typed_value)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s,%s,%s)""",(*scope,candidate_id,claim_id,confirmed_statement,

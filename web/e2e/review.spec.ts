@@ -18,6 +18,10 @@ test("a reviewer reads the evidence and approves with the reviewed digest", asyn
   await expect(review).toContainText("From 1 May 2026 the price tolerance is 2% of line value.");  // the passage itself
   await expect(review).toContainText("Replace the current rule");
   await expect(review).toContainText("Price tolerance is 1% of line value.");
+  // Why this change has the approvals it has (ADR-120): an owner said only the wording changes.
+  const routing = review.getByLabel("How this change is approved");
+  await expect(routing).toContainText("A wording-only fix. The \"Meaning changes\" chain doesn't apply to these, so your review is the only approval.");
+  await expect(routing).toContainText("Asha Mehta said only the wording changes.");
   const approve = review.getByRole("button", { name: "Approve" });
   await expect(approve).toBeDisabled();  // a reason is required
   await review.getByLabel(/Why/).fill("Memo from the AP Controller confirms it.");
@@ -157,10 +161,11 @@ test("a date with two readings must be checked before it is sent for review", as
   await card.getByLabel(/Note for the reviewer/).fill("Client confirmed in the channel.");
   await expect(card.getByRole("button", { name: "Send for review" })).toBeDisabled();
   await card.getByLabel("I have checked the effective date").check();
+  await card.getByLabel(/Only the wording changes/).check();
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/proposals/prop-2/candidate")),
     card.getByRole("button", { name: "Send for review" }).click()]);
   const staged = (await calls(page)).find((c) => c.path.endsWith("/proposals/prop-2/candidate"));
-  expect(staged?.body).toMatchObject({ claim_id: "claim-tol", valid_from_date: "2026-12-07" });
+  expect(staged?.body).toMatchObject({ claim_id: "claim-tol", valid_from_date: "2026-12-07", wording_only: true });
 });
 
 test("an approver reads the change and the chain, then approves their step", async ({ page }) => {

@@ -145,6 +145,9 @@ const preview = (id) => id === "cand-3" ? matches : ({
   policy: id === "cand-1" ? { allowed: true, requires: "any_reviewer", risk: "normal", reasons: [] }
     : { allowed: false, requires: "topic_owner", risk: "high", reasons: ["Vendor bank details is a high-risk topic owned by priya."] },
   ...(id === "cand-2" ? { chain: chain(true) } : {}),
+  routing: id === "cand-1"
+    ? { change_size: "wording", declared_by: "owner", declared_by_name: "Asha Mehta", chain_id: "ch-n", chain_name: "Meaning changes", risk: "normal", routed: "not_applicable" }
+    : { change_size: "change", declared_by: null, chain_id: "ch-1", chain_name: "Client sign-off", risk: "high", routed: "chain" },
 });
 
 const citation = (n, statement, citationLabel, title) => ({
@@ -463,7 +466,8 @@ createServer(async (req, res) => {
   if (chainRoute) {
     const b = JSON.parse(body);
     state.chains = state.chains.filter((c) => c.risk !== chainRoute[1]);
-    if (!chainRoute[2]) state.chains.push({ chain_id: `ch-${calls.length}`, risk: chainRoute[1], name: b.name, created_by: "owner", created_at: "2026-12-05T09:00:00+00:00", steps: b.steps });
+    if (!chainRoute[2]) state.chains.push({ chain_id: `ch-${calls.length}`, risk: chainRoute[1], name: b.name, created_by: "owner", created_at: "2026-12-05T09:00:00+00:00", steps: b.steps,
+      applies_to: b.applies_to });
     return send(res, 200, { chain_id: chainRoute[2] ? null : `ch-${calls.length}` });
   }
   if (p === `${W}/governance/approvals`) return send(res, 200, { approvals: state.approvals });
