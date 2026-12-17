@@ -513,3 +513,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Bug fixed: mapping a proposal onto a rule already in force never recorded which version it replaced, so publishing hit the "versions of a rule can't overlap" constraint and failed. Staging now records the version in force on the start date. Regression test added.
 - Tested: chains applying to some sizes only, wording-only routing and the reviewer's view, refusals (new rule, value, kind) with nothing assigned, the staging fix end to end (PostgreSQL); Playwright for the chain editor, the stage form and the routing note.
 - Not done: routing by who proposed the change (seniority); "My proposals" for the proposer is next (M49).
+
+## 2026-12-17 — M48b a wording-only declaration is checked, not trusted (branch `m48b/wording-check`)
+
+- Before, "only the wording changes" was refused only when the typed value, kind or end date changed, so "over ₹5 lakh" to "under ₹5 lakh" (same value) could skip a chain on the owner's word. Now `domain/wording.py` compares the meaning-bearing words of the current and new statements: numbers and number words, amounts and units, comparisons, negations and exceptions, obligations, "and"/"or", acronyms and names. Any difference refuses the declaration and names it (`"over" becomes "under"`). Spelling fixes, punctuation and word order pass.
+- High-risk chains always cover wording-only fixes; the setting is locked in Setup and refused by the API.
+- Tested: 17 meaning changes refused with the right reason and 10 wording fixes allowed (unit), "over" to "under" end to end and the high-risk lock (PostgreSQL), Playwright for the locked checkbox.
+- Known limit: a meaning change in ordinary words ("goods" to "services") passes the check; the final reviewer, always a different person, is told to compare and reject.

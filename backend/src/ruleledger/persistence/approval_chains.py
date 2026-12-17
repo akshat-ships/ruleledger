@@ -16,6 +16,7 @@ from ruleledger.domain import approval_chain as rules
 from ruleledger.domain import dates
 from ruleledger.domain.review_targets import add_working_days
 from ruleledger.domain.temporal import utc_instant
+from ruleledger.domain.wording import meaning_difference
 from ruleledger.persistence import people
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.publication import PublicationRejected, _review_snapshot
@@ -56,6 +57,8 @@ def define_chain(connection, *, organization_id, workspace_id, identity, risk, n
     if not isinstance(applies_to, (list, tuple)) or not applies_to or not set(applies_to) <= set(SIZES):
         raise ChainUnavailable('Choose which changes the chain applies to')
     applies_to = [size for size in SIZES if size in applies_to]
+    if risk == 'high' and 'wording' not in applies_to:  # no shortcut on payments or bank details, whatever is declared
+        raise ChainUnavailable('A high-risk chain always applies to wording-only fixes')
     try:
         sources = {str(s['name']).strip(): s.get('members_from', 'fixed') for s in steps}
         wanted = {str(s['name']).strip(): int(s.get('required', 1)) for s in steps}
@@ -210,18 +213,18 @@ def change_size(cur, scope, candidate_id, *, wording_only=False):
     """What kind of change this is (ADR-120). Only the owner can say a change is wording-only: the words can change the
     meaning while every number stays the same ("over" to "under"), so it is never inferred. The claim is refused when
     the rule's kind, typed value or end date differs from its current version, and the final reviewer sees it."""
-    cur.execute("""SELECT c.kind,c.typed_value,c.valid_to,c.claim_id,c.replaces_version_id FROM candidates c
+    cur.execute("""SELECT c.kind,c.typed_value,c.valid_to,c.claim_id,c.replaces_version_id,c.statement FROM candidates c
         WHERE c.organization_id=%s AND c.workspace_id=%s AND c.id=%s""", (*scope, candidate_id))
-    kind, typed, valid_to, claim_id, target = cur.fetchone()
+    kind, typed, valid_to, claim_id, target, statement = cur.fetchone()
     if kind == 'retirement':
         if wording_only:
             raise NotWordingOnly('A retirement ends a rule; it is not a wording change')
         return 'retirement'
     if target is not None:
-        cur.execute("""SELECT kind,typed_value,valid_to FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND id=%s""",
+        cur.execute("""SELECT kind,typed_value,valid_to,statement FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND id=%s""",
                     (*scope, target))
     else:  # the version in force now; without one this is a new rule
-        cur.execute("""SELECT kind,typed_value,valid_to FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND claim_id=%s
+        cur.execute("""SELECT kind,typed_value,valid_to,statement FROM claim_versions WHERE organization_id=%s AND workspace_id=%s AND claim_id=%s
             AND retracted_at IS NULL AND valid_from<=statement_timestamp() AND (valid_to IS NULL OR valid_to>statement_timestamp())
             ORDER BY valid_from DESC LIMIT 1""", (*scope, claim_id))
     current = cur.fetchone()
@@ -237,6 +240,9 @@ def change_size(cur, scope, candidate_id, *, wording_only=False):
         raise NotWordingOnly('Not only the wording: the value changes')
     if current[2] != valid_to:
         raise NotWordingOnly('Not only the wording: the end date changes')
+    difference = meaning_difference(current[3], statement)
+    if difference:  # a number, comparison, negation, obligation, acronym or name differs (M48b)
+        raise NotWordingOnly(f'Not only the wording: {difference}')
     return 'wording'
 
 
