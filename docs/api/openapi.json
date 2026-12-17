@@ -157,6 +157,60 @@
     "title": "Assignment",
     "type": "object"
    },
+   "BaselineRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "basis": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Basis",
+      "type": "string"
+     },
+     "before": {
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Before",
+      "type": "number"
+     },
+     "measured_on": {
+      "format": "date",
+      "title": "Measured On",
+      "type": "string"
+     },
+     "now_measured_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Now Measured On"
+     },
+     "now_value": {
+      "anyOf": [
+       {
+        "maximum": 100000.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Now Value"
+     }
+    },
+    "required": [
+     "before",
+     "basis",
+     "measured_on"
+    ],
+    "title": "BaselineRequest",
+    "type": "object"
+   },
    "CandidateRequest": {
     "additionalProperties": false,
     "properties": {
@@ -6508,6 +6562,128 @@
      }
     ],
     "summary": "Upload Decision"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/value": {
+   "get": {
+    "description": "Owner: the funnel, the outcomes and the pilot baseline compared with now (M50).",
+    "operationId": "value_page_v1_workspaces__workspace_id__governance_value_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "default": 90,
+       "maximum": 366,
+       "minimum": 1,
+       "title": "Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Value Page"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/value/baselines/{metric}": {
+   "put": {
+    "operationId": "value_baseline_v1_workspaces__workspace_id__governance_value_baselines__metric__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "metric",
+      "required": true,
+      "schema": {
+       "enum": [
+        "lookup_minutes",
+        "expert_questions_per_week",
+        "decision_to_live_days",
+        "rework_per_month"
+       ],
+       "title": "Metric",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BaselineRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Value Baseline"
    }
   },
   "/v1/workspaces/{workspace_id}/me": {

@@ -1485,6 +1485,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/governance/value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Value Page
+         * @description Owner: the funnel, the outcomes and the pilot baseline compared with now (M50).
+         */
+        get: operations["value_page_v1_workspaces__workspace_id__governance_value_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/governance/value/baselines/{metric}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Value Baseline */
+        put: operations["value_baseline_v1_workspaces__workspace_id__governance_value_baselines__metric__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/me": {
         parameters: {
             query?: never;
@@ -1654,6 +1691,22 @@ export interface components {
              * @default false
              */
             wording_only: boolean;
+        };
+        /** BaselineRequest */
+        BaselineRequest: {
+            /** Basis */
+            basis: string;
+            /** Before */
+            before: number;
+            /**
+             * Measured On
+             * Format: date
+             */
+            measured_on: string;
+            /** Now Measured On */
+            now_measured_on?: string | null;
+            /** Now Value */
+            now_value?: number | null;
         };
         /** CandidateRequest */
         CandidateRequest: {
@@ -5255,6 +5308,75 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UploadReviewDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    value_page_v1_workspaces__workspace_id__governance_value_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    value_baseline_v1_workspaces__workspace_id__governance_value_baselines__metric__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                metric: "lookup_minutes" | "expert_questions_per_week" | "decision_to_live_days" | "rework_per_month";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BaselineRequest"];
             };
         };
         responses: {

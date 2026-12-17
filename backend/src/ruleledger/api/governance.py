@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import answer_trust, approval_chains, my_proposals, people, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
+from ruleledger.persistence import answer_trust, approval_chains, my_proposals, people, value, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -144,6 +144,14 @@ class ChainStep(Body):
     share_evidence: StrictBool=False
     # Who approves: these people ('fixed'), or from the organisation, with `members` as the fallback (M38).
     members_from: Literal['fixed','manager','skip_manager','department']='fixed'
+
+
+class BaselineRequest(Body):
+    before: Annotated[float,Field(ge=0,le=100000)]
+    basis: Annotated[str,Field(min_length=1,max_length=500)]
+    measured_on: date
+    now_value: Annotated[float,Field(ge=0,le=100000)]|None=None
+    now_measured_on: date|None=None
 
 
 class ChainRequest(Body):
@@ -399,6 +407,17 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     @router.get('/answer-trust')
     def answer_trust_report(workspace_id:str,days:Annotated[int,Query(ge=1,le=366)]=90,identity=Depends(verified_identity)):
         return invoke(answer_trust.answer_trust,workspace_id,identity,days=days)
+
+    @router.get('/value')
+    def value_page(workspace_id:str,days:Annotated[int,Query(ge=1,le=366)]=90,identity=Depends(verified_identity)):
+        """Owner: the funnel, the outcomes and the pilot baseline compared with now (M50)."""
+        return invoke(value.value_report,workspace_id,identity,days=days)
+
+    @router.put('/value/baselines/{metric}')
+    def value_baseline(workspace_id:str,metric:Literal['lookup_minutes','expert_questions_per_week','decision_to_live_days','rework_per_month'],
+                       body:BaselineRequest,identity=Depends(verified_identity)):
+        return invoke(value.set_baseline,workspace_id,identity,metric=metric,before=body.before,basis=body.basis,measured_on=body.measured_on,
+                      now_value=body.now_value,now_measured_on=body.now_measured_on)
 
     @router.get('/lead-times')
     def lead_times(workspace_id:str,days:Annotated[int,Query(ge=1,le=366)]=90,identity=Depends(verified_identity)):

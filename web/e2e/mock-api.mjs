@@ -598,6 +598,28 @@ createServer(async (req, res) => {
     { key: "what_to_do", label: "What to do", ask: "What should someone do when they see it?", required: true },
     { key: "evidence", label: "How you know", ask: "How do you know, and since when?", required: false }] });
   if (p === `${W}/capture/know-how`) return send(res, 201, { submission_id: "s-1", status: "waiting for owner" });
+  if (p === `${W}/governance/value`) return send(res, 200, { days: 90, since: "2026-09-18T00:00:00Z", until: "2026-12-17T00:00:00Z",
+    funnel: { messages_read: 1240, documents_read: 18, set_aside_as_noise: 860, possible_changes: 96, questions_in_chat: 140, proposals_found: 64,
+      sent_for_review: 31, approved_live: 22, not_approved: 3, conflicts_flagged: 2, outdated_flagged: 1 },
+    outcomes: { answered_from_rules: 212, not_covered: 31, sent_to_experts: 32, rated_helpful: 58, rated_not_right: 9, helpful_share: 0.866,
+      published_with_timeline: 22, decision_to_live_hours_median: 30.5, live_within_one_day: 0.41 },
+    comparison: [
+      { metric: "lookup_minutes", label: "Minutes to find the current rule", before: 12, basis: "Timed 20 lookups", measured_on: "2026-09-10", now: null,
+        now_source: null, now_measured_on: null, change: null, now_note: "Not measured inside Ruleledger: answers do not record how long a person spent looking.",
+        estimate: { hours_saved: 42.4, formula: "questions answered from the rules × your minutes per lookup ÷ 60" } },
+      { metric: "expert_questions_per_week", label: "Questions sent to an expert each week", before: 10, basis: "Counted for two weeks", measured_on: "2026-09-10",
+        now: 2.5, now_source: "ruleledger", now_measured_on: null, change: -7.5 },
+      { metric: "decision_to_live_days", label: "Days from a decision to the SOP being updated", before: null, basis: null, measured_on: null, now: 1.27,
+        now_source: "ruleledger", now_measured_on: null, change: null },
+      ...(state.rework ? [state.rework] : [{ metric: "rework_per_month", label: "Items reworked each month because an outdated rule was followed", before: null, basis: null,
+        measured_on: null, now: null, now_source: null, now_measured_on: null, change: null }])] });
+  if (p === `${W}/governance/value/baselines/rework_per_month`) {
+    const b = JSON.parse(body);
+    state.rework = { metric: "rework_per_month", label: "Items reworked each month because an outdated rule was followed", before: b.before, basis: b.basis,
+      measured_on: b.measured_on, now: b.now_value ?? null, now_source: b.now_value !== undefined ? "owner" : null, now_measured_on: b.now_measured_on ?? null,
+      change: b.now_value !== undefined ? b.now_value - b.before : null };
+    return send(res, 200, { metric: "rework_per_month" });
+  }
   if (p === `${W}/governance/my-proposals`) return send(res, 200, { days: 90, changes: [
       { candidate_id: "c-own", statement: "GRN must be matched before payment.", retirement: false, size: "change", proposed_at: "2026-12-10T09:00:00Z",
         stage: "in_approval", step: "Team lead", waiting_on: ["Priya Raman"], due_at: "2026-12-18T12:30:00Z", reason: null, at: null }],

@@ -669,3 +669,35 @@ export interface SentItem {
 }
 
 export interface MyProposals { days: number; sent: SentItem[]; changes: ProposalChange[] }
+
+/** M50: the Value page. */
+export type ValueMetric = "lookup_minutes" | "expert_questions_per_week" | "decision_to_live_days" | "rework_per_month";
+
+export interface ValueComparison {
+  metric: ValueMetric;
+  label: string;
+  before: number | null;
+  basis: string | null;
+  measured_on: string | null;
+  now: number | null;
+  now_source: "ruleledger" | "owner" | null;
+  now_measured_on: string | null;
+  change: number | null;
+  now_note?: string;
+  estimate?: { hours_saved: number; formula: string };
+}
+
+export interface ValueReport {
+  days: number;
+  since: string;
+  until: string;
+  funnel: {
+    messages_read: number; documents_read: number; set_aside_as_noise: number; possible_changes: number; questions_in_chat: number;
+    proposals_found: number; sent_for_review: number; approved_live: number; not_approved: number; conflicts_flagged: number; outdated_flagged: number;
+  };
+  outcomes: {
+    answered_from_rules: number; not_covered: number; sent_to_experts: number; rated_helpful: number; rated_not_right: number;
+    helpful_share: number | null; published_with_timeline: number; decision_to_live_hours_median: number | null; live_within_one_day: number | null;
+  };
+  comparison: ValueComparison[];
+}
