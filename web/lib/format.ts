@@ -130,3 +130,8 @@ export function locatorLabel(locator: string | null | undefined): string {
   }
   return out.join(", ") || locator;
 }
+
+/** A person as people recognise them: their directory name, or the internal ID when the directory doesn't know them. */
+export function personLabel(name: string | null | undefined, id: string | null | undefined): string {
+  return (name && name.trim()) || id || "someone";
+}

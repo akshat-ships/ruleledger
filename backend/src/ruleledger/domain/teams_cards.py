@@ -105,6 +105,9 @@ def answer_activity(card: dict, *, job_id: str, app_url: str, detail: str) -> di
     return _activity(slim, [open_app, *feedback], _clip(card.get('rule_text'), 150))
 
 
+_ROLE = {'owner': 'Process owner', 'reviewer': 'Reviewer', 'employee': 'Employee'}
+
+
 def not_covered_activity(not_covered: dict, *, job_id: str, app_url: str, reviewers: list[dict]) -> dict:
     """No approved rule covers it. Offer to send the question to an expert, with explicit consent."""
     route = (not_covered or {}).get('route') or {}
@@ -112,7 +115,8 @@ def not_covered_activity(not_covered: dict, *, job_id: str, app_url: str, review
             {'type': 'TextBlock', 'text': f"Ask {route['role']} ({route.get('reason', '')})." if route.get('role') else 'You can ask an expert.',
              'wrap': True, 'isSubtle': True}]
     actions = [{'type': 'Action.OpenUrl', 'title': 'Open in Ruleledger', 'url': app_link(app_url, job_id)}]
-    choices = [{'title': _clip(f"{r['reviewer_id']} · {r['role']}", 100), 'value': r['reviewer_id']} for r in reviewers[:20]]
+    choices = [{'title': _clip(' · '.join(x for x in (r.get('name') or r['reviewer_id'], r.get('department') or _ROLE.get(r['role'], r['role'])) if x), 100),
+                'value': r['reviewer_id']} for r in reviewers[:20]]
     if choices:
         body += [{'type': 'Input.ChoiceSet', 'id': 'reviewer_id', 'label': 'Expert', 'style': 'compact', 'isRequired': True,
                   'errorMessage': 'Choose an expert', 'choices': choices},

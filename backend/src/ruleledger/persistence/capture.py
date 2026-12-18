@@ -120,8 +120,9 @@ def list_submissions(connection, *, organization_id, workspace_id, identity, sta
         _actor(cur, scope, identity, ('owner',))
         cur.execute('''SELECT id,kind,job_id,author_id,title,payload,submitted_at,upload_id FROM knowledge_submissions
             WHERE organization_id=%s AND workspace_id=%s AND status=%s ORDER BY submitted_at,id LIMIT 200''', (*scope, status))
-        return [dict(submission_id=i, kind=k, job_id=j, author_id=a, title=t, messages=_preview(k, p),
-                     submitted_at=s, upload_id=u) for i, k, j, a, t, p, s, u in cur.fetchall()]
+        from ruleledger.persistence.people import name_fields
+        return name_fields(cur, organization_id, workspace_id, [dict(submission_id=i, kind=k, job_id=j, author_id=a, title=t, messages=_preview(k, p),
+                           submitted_at=s, upload_id=u) for i, k, j, a, t, p, s, u in cur.fetchall()], 'author_id')
 
 
 def _preview(kind, payload):
@@ -202,7 +203,9 @@ def my_escalations(connection, *, organization_id, workspace_id, identity):
             LEFT JOIN knowledge_submissions s ON (s.organization_id,s.workspace_id,s.kind,s.job_id)=(q.organization_id,q.workspace_id,'expert_reply',q.job_id)
             WHERE q.organization_id=%s AND q.workspace_id=%s AND j.principal_id=%s AND j.issuer=%s AND j.subject=%s
             ORDER BY q.assigned_at DESC LIMIT 100''', (*scope, me, identity.issuer, identity.subject))
-        return [dict(job_id=j, question=question, expert_id=expert, review_status=status, escalated_at=at,
-                     reply='none' if reply is None else {'pending': 'waiting for owner', 'accepted': 'being reviewed into the knowledge base',
-                                                          'rejected': 'not taken in'}[reply])
-                for j, question, expert, status, at, reply in cur.fetchall()]
+        from ruleledger.persistence.people import name_fields
+        return name_fields(cur, organization_id, workspace_id, [
+            dict(job_id=j, question=question, expert_id=expert, review_status=status, escalated_at=at,
+                 reply='none' if reply is None else {'pending': 'waiting for owner', 'accepted': 'being reviewed into the knowledge base',
+                                                      'rejected': 'not taken in'}[reply])
+            for j, question, expert, status, at, reply in cur.fetchall()], 'expert_id')

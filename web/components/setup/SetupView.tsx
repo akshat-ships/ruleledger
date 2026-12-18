@@ -10,6 +10,7 @@ import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
+import { personLabel } from "@/lib/format";
 import type { Applicability, Entity, Setup, SetupTopic, Suggestion } from "@/lib/types";
 
 const ROLE_NAME = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
@@ -75,8 +76,8 @@ function TopicRow({ topic, people, reload }: { topic: SetupTopic; people: Setup[
         )}
         {topic.owners.map((o) => (
           <li key={o.principal_id + scopeText(o.applicability)} className="flex items-center gap-1 rounded bg-fill py-1 pl-2.5 pr-1 text-xs text-ink">
-            {o.principal_id} · {scopeText(o.applicability)}
-            <button type="button" aria-label={`Remove ${o.principal_id} as owner (${scopeText(o.applicability)})`} disabled={busy}
+            {personLabel(o.principal_name, o.principal_id)} · {scopeText(o.applicability)}
+            <button type="button" aria-label={`Remove ${personLabel(o.principal_name, o.principal_id)} as owner (${scopeText(o.applicability)})`} disabled={busy}
               className="rounded p-1 text-muted hover:bg-surface hover:text-ink"
               onClick={() => save(() => owner({ principal_id: o.principal_id, applicability: o.applicability, active: false }), "Owner removed")}>
               <X className="h-3 w-3" aria-hidden />
@@ -96,7 +97,7 @@ function TopicRow({ topic, people, reload }: { topic: SetupTopic; people: Setup[
           </div>
           <div className="space-y-2">
             <Select label="Add an owner" value={person} onChange={setPerson} placeholder="Choose a person"
-              options={people.filter((p) => p.role !== "employee").map((p) => ({ value: p.principal_id, label: `${p.principal_id} · ${ROLE_NAME[p.role as keyof typeof ROLE_NAME] ?? p.role}` }))} />
+              options={people.filter((p) => p.role !== "employee").map((p) => ({ value: p.principal_id, label: `${personLabel(p.principal_name, p.principal_id)} · ${ROLE_NAME[p.role as keyof typeof ROLE_NAME] ?? p.role}` }))} />
             <Select label="For" value={scope} onChange={setScope}
               options={[{ value: "*", label: "The whole topic" }, { value: "general", label: "Only the general rule" }, { value: "client", label: "One client" }]} />
             {scope === "client" && <TextInput label="Client" value={client} onChange={setClient} required />}
@@ -144,33 +145,79 @@ function Deadlines({ setup, reload }: { setup: Setup; reload: () => void }) {
 
 /* ---------------------------------------------------------------- people and contacts */
 
-function Person({ member, reload }: { member: Setup["members"][number]; reload: () => void }) {
+function PersonRow({ member, editing, onEdit, reload }: {
+  member: Setup["members"][number]; editing: boolean; onEdit: (open: boolean) => void; reload: () => void;
+}) {
   const [email, setEmail] = useState("");
   const { error, busy, save } = useSave(reload);
   const current = member.contacts.find((c) => c.channel === "email");
+  const label = personLabel(member.principal_name, member.principal_id);
   return (
-    <Card as="li" className="space-y-2 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-ink">{member.principal_id}</p>
-        <Pill>{ROLE_NAME[member.role as keyof typeof ROLE_NAME] ?? member.role}</Pill>
-      </div>
-      <p className="text-xs text-muted">{current ? `Email on file: ${current.address}` : "No email on file: rule changes reach them only in Ruleledger."}</p>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-[220px] flex-1"><TextInput label={current ? "Replace email" : "Email"} type="email" value={email} onChange={setEmail} maxLength={320} /></div>
-        <Button busy={busy} disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
-          onClick={() => save(() => api(`/governance/contacts/${encodeURIComponent(member.principal_id)}`, { method: "PUT", body: { channel: "email", address: email.trim() } }),
-            "Email saved").then((ok) => ok && setEmail(""))}>Save</Button>
-      </div>
-      {error && <ErrorNote message={error} />}
-    </Card>
+    <>
+      <tr className="block border-b border-hairline px-4 py-3 last:border-0 md:table-row md:p-0">
+        <td className="block md:table-cell md:px-4 md:py-3 md:align-middle">
+          <p className="text-sm font-medium text-ink">{label}</p>
+          {member.principal_name && <p className="font-mono text-[12px] text-muted">{member.principal_id}</p>}
+        </td>
+        <td className="block text-sm text-ink md:table-cell md:px-4 md:py-3 md:align-middle">{ROLE_NAME[member.role as keyof typeof ROLE_NAME] ?? member.role}</td>
+        <td className="mt-1 block text-sm md:mt-0 md:table-cell md:px-4 md:py-3 md:align-middle">
+          {current ? <span className="font-mono text-[12px] text-ink">{current.address}</span> : <span className="text-muted">None: changes reach them only in Ruleledger</span>}
+        </td>
+        <td className="mt-2 block md:mt-0 md:table-cell md:px-4 md:py-3 md:text-right md:align-middle">
+          <Button aria-expanded={editing} aria-label={editing ? `Cancel email change for ${label}` : `${current ? "Replace" : "Add"} email for ${label}`} onClick={() => onEdit(!editing)}>
+            {editing ? "Cancel" : current ? "Replace email" : "Add email"}
+          </Button>
+        </td>
+      </tr>
+      {editing && (
+        <tr className="block border-b border-hairline bg-fill/50 last:border-0 md:table-row">
+          <td colSpan={4} className="block px-4 py-3 md:table-cell">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[220px] flex-1"><TextInput label={`Email for ${label}`} type="email" value={email} onChange={setEmail} maxLength={320} /></div>
+              <Button variant="primary" busy={busy} disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
+                onClick={() => save(() => api(`/governance/contacts/${encodeURIComponent(member.principal_id)}`, { method: "PUT", body: { channel: "email", address: email.trim() } }),
+                  "Email saved").then((ok) => { if (ok) { setEmail(""); onEdit(false); } })}>Save email</Button>
+            </div>
+            {error && <div className="mt-2"><ErrorNote message={error} /></div>}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
 function People({ setup, reload }: { setup: Setup; reload: () => void }) {
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const q = query.trim().toLowerCase();
+  const shown = setup.members.filter((m) => !q || `${m.principal_name ?? ""} ${m.principal_id}`.toLowerCase().includes(q));
+  const missing = setup.members.filter((m) => !m.contacts.some((c) => c.channel === "email")).length;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">Addresses are shown partly hidden. They are used only to tell people a rule they follow has changed; the message never contains the rule itself.</p>
-      <ul className="space-y-2">{setup.members.map((m) => <Person key={m.principal_id} member={m} reload={reload} />)}</ul>
+      <p className="text-sm text-muted">
+        Addresses are shown partly hidden. They are used only to tell people a rule they follow has changed; the message never contains the rule itself.
+        {missing > 0 && ` ${missing} of ${setup.members.length} have no email on file.`}
+      </p>
+      {setup.members.length > 8 && <div className="max-w-sm"><TextInput label="Find a person" value={query} onChange={setQuery} maxLength={200} /></div>}
+      <Card className="overflow-hidden">
+        <table className="block w-full text-left md:table">
+          <thead className="hidden md:table-header-group">
+            <tr className="border-b border-hairline text-[12px] font-semibold text-muted">
+              <th scope="col" className="px-4 py-2 font-semibold">Person</th>
+              <th scope="col" className="px-4 py-2 font-semibold">Role</th>
+              <th scope="col" className="px-4 py-2 font-semibold">Email on file</th>
+              <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody className="block md:table-row-group">
+            {shown.map((m) => (
+              <PersonRow key={m.principal_id} member={m} editing={editing === m.principal_id}
+                onEdit={(open) => setEditing(open ? m.principal_id : null)} reload={reload} />
+            ))}
+          </tbody>
+        </table>
+        {shown.length === 0 && <p className="px-4 py-6 text-sm text-muted">Nobody matches “{query.trim()}”.</p>}
+      </Card>
     </div>
   );
 }

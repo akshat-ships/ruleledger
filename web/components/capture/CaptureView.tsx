@@ -8,7 +8,7 @@ import { MyProposals } from "@/components/capture/MyProposals";
 import { Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, personLabel } from "@/lib/format";
 import type { CaptureQuestion, Escalated } from "@/lib/types";
 
 const REPLY_LABEL: Record<string, string> = {
@@ -33,7 +33,7 @@ function MyQuestions() {
           {items?.map((q) => (
             <li key={q.job_id} className="rounded-lg border border-hairline bg-surface p-3">
               <p className="text-sm text-ink">{q.question}</p>
-              <p className="mt-1 font-mono text-[12px] text-muted">to {q.expert_id} · {fmtDate(q.escalated_at)}</p>
+              <p className="mt-1 font-mono text-[12px] text-muted">to {personLabel(q.expert_name, q.expert_id)} · {fmtDate(q.escalated_at)}</p>
               <p className="mt-1 text-xs text-ink">{q.review_status === "dismissed" ? "Closed by the expert" : REPLY_LABEL[q.reply] ?? q.reply}</p>
             </li>
           ))}

@@ -88,8 +88,10 @@ def list_admin_reviews(connection, *, organization_id,workspace_id,identity,admi
             (SELECT 1 FROM connector_admin_reviews d WHERE (d.organization_id,d.workspace_id,d.request_id)=(r.organization_id,r.workspace_id,r.id))
             ORDER BY r.requested_at,r.id LIMIT 100''',(organization_id,workspace_id,actor))
         # The approving administrator sees the whole scope, including a mailbox's sender filter (M47).
-        return {'enabled':True,'requests':[dict(zip(('request_id','collection_id','requested_by','requested_at','provider','label'),row[:6]),
-                                                sender_domains=list(row[6]) if row[6] is not None else None) for row in cur.fetchall()]}
+        rows=[dict(zip(('request_id','collection_id','requested_by','requested_at','provider','label'),row[:6]),
+                   sender_domains=list(row[6]) if row[6] is not None else None) for row in cur.fetchall()]
+        from ruleledger.persistence.people import name_fields
+        return {'enabled':True,'requests':name_fields(cur,organization_id,workspace_id,rows,'requested_by')}
 
 
 def decide_admin_review(connection, *, organization_id,workspace_id,identity,admin_subjects,admin_issuer,request_id,approved,

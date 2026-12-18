@@ -12,7 +12,7 @@ import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ScanNote } from "@/components/ui/ScanNote";
 import { ApiError, api, download } from "@/lib/client";
-import { cx, fmtDate, fmtDateTime, locatorLabel } from "@/lib/format";
+import { cx, fmtDate, fmtDateTime, locatorLabel, personLabel } from "@/lib/format";
 import type { Action, ApprovalAlert, CandidatePreview, ChangeRouting, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Submission, UploadPreview } from "@/lib/types";
 
 const KIND_LABEL: Record<string, string> = {
@@ -687,7 +687,7 @@ function Submissions() {
               {m}
             </p>
           ))}
-          <p className="font-mono text-[12px] text-muted">from {s.author_id} · {fmtDate(s.submitted_at)}</p>
+          <p className="font-mono text-[12px] text-muted">from {personLabel(s.author_name, s.author_id)} · {fmtDate(s.submitted_at)}</p>
           <TextArea label="Why" value={notes[s.submission_id] ?? ""} onChange={(v) => setNotes({ ...notes, [s.submission_id]: v })} rows={2} required
             hint="Taking it in sends it through screening and review like any document; nothing changes the rules yet." />
           <div className="flex gap-2">
@@ -753,7 +753,10 @@ function QueueList({ items }: { items: QueueItem[] }) {
     <Card className="overflow-hidden">
       {items.map((q) => (
         <div key={q.candidate_id} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-sm last:border-0">
-          <span className="text-ink">{q.reviewer_id}{!q.reviewer_allowed && <span className="text-correction"> · cannot approve: needs {REQUIRES_LABEL[q.requires] ?? "another reviewer"}</span>}</span>
+          <span className="min-w-0">
+            <span className="block font-medium text-ink">{q.topic && q.rule ? `${q.topic}: ${q.rule}` : "A proposed rule change"}</span>
+            <span className="block text-muted">With {personLabel(q.reviewer_name, q.reviewer_id)}{!q.reviewer_allowed && <span className="text-correction"> · cannot approve: needs {REQUIRES_LABEL[q.requires] ?? "another reviewer"}</span>}</span>
+          </span>
           <span className="flex items-center gap-2">
             {q.risk === "high" && <Pill>High risk</Pill>}
             {q.overdue ? <Pill icon={Timer}>Overdue</Pill> : <span className="font-mono text-[12px] text-muted">due {fmtDate(q.due_at)}</span>}

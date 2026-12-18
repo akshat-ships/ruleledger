@@ -189,6 +189,9 @@ def escalate_question(connection, *, organization_id,workspace_id,identity,job_i
             VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING job_id''',(*scope,job_id,reviewer_id,actor))
         if not cur.fetchone():
             raise PublicationRejected('Question already assigned')
+        from ruleledger.persistence.people import names
+        # The expert as the asker knows them (M52), for the confirmation; the ID if the directory doesn't know them.
+        return {'reviewer_id':reviewer_id,'reviewer_name':names(cur,organization_id,workspace_id,{reviewer_id}).get(reviewer_id)}
 
 
 def _question(cur,scope,identity,job_id):

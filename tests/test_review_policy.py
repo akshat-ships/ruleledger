@@ -183,7 +183,7 @@ class PolicyDatabaseTests(unittest.TestCase):
         topics = {t['label']: t for t in view['topics']}
         self.assertEqual((topics['Price tolerance']['risk'], topics['Price tolerance']['risk_basis'], topics['Price tolerance']['rationale']),
                          ('high', 'set by an owner', 'Client money'))
-        self.assertEqual(topics['Price tolerance']['owners'], [{'principal_id': 'priya', 'applicability': {'client': 'Northwind'}}])
+        self.assertEqual(topics['Price tolerance']['owners'], [{'principal_id': 'priya', 'applicability': {'client': 'Northwind'}, 'principal_name': None}])  # not in the directory
         self.assertEqual((topics['Vendor bank details']['risk'], topics['Vendor bank details']['owners']), ('high', []))  # default; revoked owner gone
         self.assertIn('default for', topics['Vendor bank details']['risk_basis'])
         self.assertEqual(view['review_targets'], {'high_risk_days': 1, 'normal_days': 4})

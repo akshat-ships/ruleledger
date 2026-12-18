@@ -193,13 +193,15 @@ def list_connections(connection, *, organization_id, workspace_id, identity):
             WHERE r.organization_id=%s AND c.workspace_id=%s AND t.decided_at>statement_timestamp()-interval '30 days'
             GROUP BY r.connection_id""", (organization_id, workspace_id))
         sorted_ = {cid: dict(kept=k, questions=q, discussion=d, dropped=n) for cid, k, q, d, n in cur.fetchall()}
+        from ruleledger.persistence.people import names
+        who = names(cur, organization_id, workspace_id, {r['requested_by'] for r in requests})
     out = []
     for r in requests:
         label, sources, paused_at, readers, domains = extra.get(r['request_id'], (None, 0, None, None, None))
         h = live.get(r['connection_id']) or {}
         last_change, week = seen.get(r['connection_id'], (None, 0))
         out.append(dict(request_id=r['request_id'], provider=r['provider'], kind=KINDS.get(r['provider'], r['provider']),
-                        label=label or KINDS.get(r['provider'], r['provider']), status=r['status'], requested_by=r['requested_by'],
+                        label=label or KINDS.get(r['provider'], r['provider']), status=r['status'], requested_by=r['requested_by'], requested_by_name=who.get(r['requested_by']),
                         requested_at=r['requested_at'], reviewed_at=r['reviewed_at'], sources=sources,
                         last_sync_at=h.get('last_sync_at'), failures=(h.get('sync_failures') or 0) + (h.get('refresh_failures') or 0),
                         last_error=h.get('last_error'), blocked_until=h.get('blocked_until'), paused_at=paused_at,

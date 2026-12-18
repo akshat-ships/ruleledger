@@ -8,7 +8,7 @@ import { PageColumns } from "@/components/shell/PageColumns";
 import { Tabs } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, personLabel } from "@/lib/format";
 import type { AcknowledgementReport, Change, MyNotification } from "@/lib/types";
 
 function Seen({ changeId }: { changeId: string }) {
@@ -78,7 +78,7 @@ function ChangeCard({ change, owner, onAcknowledged }: { change: Change; owner: 
       <p className="mt-2 font-mono text-[12px] text-muted">
         {change.kind === "retired" && change.effective_to
           ? `no longer applies from ${fmtDate(change.effective_to)}`
-          : `effective ${fmtDate(change.effective_from)}${change.effective_to ? ` – ${fmtDate(change.effective_to)}` : ""}`} · approved by {change.approved_by} · published {fmtDate(change.published_at)}
+          : `effective ${fmtDate(change.effective_from)}${change.effective_to ? ` – ${fmtDate(change.effective_to)}` : ""}`} · approved by {personLabel(change.approved_by_name, change.approved_by)} · published {fmtDate(change.published_at)}
       </p>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         {change.acknowledged_at ? (

@@ -171,11 +171,12 @@ def teams_router(settings, binding: TeamsBinding, *, answer_connection_factory, 
             return reply(activity, teams_cards.text_activity('Choose an expert first.'))
         try:
             with governance_connection_factory(settings) as conn:
-                escalate_question(conn, organization_id=org, workspace_id=workspace, identity=identity, job_id=job_id, reviewer_id=reviewer, consent=True)
+                sent = escalate_question(conn, organization_id=org, workspace_id=workspace, identity=identity, job_id=job_id, reviewer_id=reviewer, consent=True)
+            shown = (sent.get('reviewer_name') if isinstance(sent, dict) else None) or reviewer
         except (PublicationRejected, ValueError):
             return reply(activity, teams_cards.text_activity("I couldn't send that. It may already be with an expert, or they can't take it."))
         return reply(activity, teams_cards.text_activity(
-            f"Sent to {reviewer}. Their answer goes to the process owner for review before it becomes a rule; you can follow it under Capture in Ruleledger."))
+            f"Sent to {shown}. Their answer goes to the process owner for review before it becomes a rule; you can follow it under Capture in Ruleledger."))
 
     def handle_send(activity, identity):
         """"Send to Ruleledger" on a message: it becomes a submission the process owner accepts or rejects (ADR-117)."""

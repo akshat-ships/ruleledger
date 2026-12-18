@@ -210,7 +210,7 @@ class CardTests(unittest.TestCase):
         card = not_covered_activity({'route': {'role': 'AP Controller', 'reason': 'owns this topic'}}, job_id='j', app_url='https://x.example',
                                     reviewers=[{'reviewer_id': 'priya', 'role': 'reviewer'}])['attachments'][0]['content']
         inputs = {b['id']: b for b in card['body'] if b['type'].startswith('Input.')}
-        self.assertEqual(inputs['reviewer_id']['choices'], [{'title': 'priya · reviewer', 'value': 'priya'}])
+        self.assertEqual(inputs['reviewer_id']['choices'], [{'title': 'priya · Reviewer', 'value': 'priya'}])
         self.assertEqual((inputs['consent']['value'], inputs['consent']['valueOn']), ('false', 'true'))  # off until the user switches it on
         self.assertEqual(card['actions'][0]['data'], {'action': 'escalate', 'job_id': 'j'})
         empty = not_covered_activity({'route': None}, job_id='j', app_url='https://x.example', reviewers=[])['attachments'][0]['content']
@@ -332,6 +332,9 @@ class EndpointTests(unittest.TestCase):
             self.post(activity(text=None, value={'action': 'escalate', 'job_id': 'job-1', 'reviewer_id': 'priya', 'consent': 'true'}))
         self.assertEqual((escalate.call_args.kwargs['reviewer_id'], escalate.call_args.kwargs['consent']), ('priya', True))
         self.assertIn('Sent to priya', self.replies()[-1]['text'])
+        with patch('ruleledger.api.teams.escalate_question', return_value={'reviewer_id': 'priya', 'reviewer_name': 'Priya Shah'}):
+            self.post(activity(text=None, value={'action': 'escalate', 'job_id': 'job-2', 'reviewer_id': 'priya', 'consent': 'true'}))
+        self.assertIn('Sent to Priya Shah.', self.replies()[-1]['text'])
 
 
     def channel(self, **overrides):

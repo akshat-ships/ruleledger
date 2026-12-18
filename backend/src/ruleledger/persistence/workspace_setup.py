@@ -50,5 +50,7 @@ def workspace_setup(connection, *, organization_id, workspace_id, identity):
             member = members.setdefault(principal, {'principal_id': principal, 'role': role, 'contacts': []})
             if channel:
                 member['contacts'].append({'channel': channel, 'address': _mask(channel, address)})
+        from ruleledger.persistence.people import name_fields
+        name_fields(cur, organization_id, workspace_id, list(members.values()) + [o for t in out_topics for o in t['owners']], 'principal_id')
     return {'topics': out_topics, 'review_targets': {'high_risk_days': targets['high'], 'normal_days': targets['normal']},
             'members': list(members.values())}

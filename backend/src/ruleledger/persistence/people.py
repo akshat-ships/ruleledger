@@ -36,6 +36,17 @@ def names(cur, organization_id, workspace_id, principals) -> dict:
     return out
 
 
+def name_fields(cur, organization_id, workspace_id, rows, *fields):
+    """Add `<field>_name` next to each principal field (`author_id` -> `author_name`, `requested_by` ->
+    `requested_by_name`): the name people recognise, or None when the directory doesn't know them (show the ID then)."""
+    found = names(cur, organization_id, workspace_id, {r.get(f) for r in rows for f in fields})
+    for row in rows:
+        for f in fields:
+            if f in row:
+                row[(f[:-3] if f.endswith('_id') else f) + '_name'] = found.get(row[f]) if row[f] is not None else None
+    return rows
+
+
 _APPROVERS = """SELECT m.principal_id FROM workspace_memberships m JOIN principals p ON (p.organization_id,p.id)=(m.organization_id,m.principal_id)
     WHERE m.organization_id=%s AND m.workspace_id=%s AND m.principal_id=ANY(%s) AND m.active AND p.active AND m.role IN ('owner','reviewer')"""
 

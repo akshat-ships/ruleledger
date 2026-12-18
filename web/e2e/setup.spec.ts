@@ -16,7 +16,7 @@ test.afterAll(async ({ request }) => { await request.get(`${MOCK}/__reset`); });
 test("topic risk and scoped owners", async ({ page }) => {
   await page.goto("/setup");
   const price = page.getByRole("listitem").filter({ has: page.getByText("Price tolerance", { exact: true }) });
-  await expect(price.getByRole("list", { name: "Owners of Price tolerance" })).toContainText("priya · client: Northwind");
+  await expect(price.getByRole("list", { name: "Owners of Price tolerance" })).toContainText("Priya Raman · client: Northwind");
   await price.getByRole("button", { name: "Change" }).click();
   await price.getByLabel("Risk").selectOption("high");
   await price.getByLabel(/Why/).fill("Client money");
@@ -29,7 +29,7 @@ test("topic risk and scoped owners", async ({ page }) => {
   await Promise.all([saved(page, "/topic-owners"), price.getByRole("button", { name: "Add owner" }).click()]);
   expect((await last(page, "/topic-owners"))?.body).toEqual({ topic: "Price tolerance", principal_id: "ravi", applicability: {} });
   await expect(price).toContainText("ravi · general rule only");
-  await Promise.all([saved(page, "/topic-owners"), price.getByRole("button", { name: "Remove priya as owner (client: Northwind)" }).click()]);
+  await Promise.all([saved(page, "/topic-owners"), price.getByRole("button", { name: "Remove Priya Raman as owner (client: Northwind)" }).click()]);
   expect((await last(page, "/topic-owners"))?.body).toEqual({ topic: "Price tolerance", principal_id: "priya", applicability: { client: "Northwind" }, active: false });
 });
 
@@ -44,14 +44,18 @@ test("review deadlines and contact emails", async ({ page }) => {
   expect((await last(page, "/review-targets"))?.body).toEqual({ high_risk_days: 1, normal_days: 5 });
 
   await page.getByRole("tab", { name: "People" }).click();
-  const priya = page.getByRole("listitem").filter({ hasText: "Email on file: p***@contoso.example" });
-  await expect(priya).toBeVisible();
-  const ravi = page.getByRole("listitem").filter({ hasText: "ravi" });
-  await expect(ravi).toContainText("No email on file");
-  await ravi.getByLabel("Email").fill("ravi@contoso.example");
-  await Promise.all([saved(page, "/contacts/ravi"), ravi.getByRole("button", { name: "Save" }).click()]);
+  const priya = page.getByRole("row").filter({ hasText: "Priya Raman" });
+  await expect(priya).toContainText("p***@contoso.example");
+  await expect(priya).toContainText("priya");  // the ID under the name, for admins matching records
+  await expect(page.getByText("3 of 4 have no email on file", { exact: false })).toBeVisible();
+  const ravi = page.getByRole("row").filter({ hasText: "ravi" });
+  await expect(ravi).toContainText("None: changes reach them only in Ruleledger");
+  await ravi.getByRole("button", { name: "Add email for ravi" }).click();
+  await page.getByLabel("Email for ravi", { exact: true }).fill("ravi@contoso.example");
+  await Promise.all([saved(page, "/contacts/ravi"), page.getByRole("button", { name: "Save email" }).click()]);
   expect((await last(page, "/contacts/ravi"))?.body).toEqual({ channel: "email", address: "ravi@contoso.example" });
-  await expect(ravi).toContainText("Email on file: r***@contoso.example");
+  await expect(page.getByRole("row").filter({ hasText: "ravi" }).first()).toContainText("r***@contoso.example");
+  await expect(page.getByLabel("Email for ravi", { exact: true })).toHaveCount(0);  // the editor closes once saved
 });
 
 test("client names, merging duplicates and catalogue suggestions", async ({ page }) => {

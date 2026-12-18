@@ -77,8 +77,13 @@ def _change(cur, scope, publication_id):
                 version_id=version_id, statement=statement, effective_from=valid_from, effective_to=valid_to,
                 previous_version_id=previous_id, previous_statement=previous, previous_from=previous_from, previous_to=previous_to,
                 kind='retired' if candidate_kind == 'retirement' else 'new' if previous_id is None else 'changed',
-                approved_by=approved_by, published_at=recorded_at,
+                approved_by=approved_by, approved_by_name=_name(cur, scope, approved_by), published_at=recorded_at,
                 risk=_risk(cur, scope, topic_id, topic))
+
+
+def _name(cur, scope, principal):
+    from ruleledger.persistence.people import names
+    return names(cur, scope[0], scope[1], {principal}).get(principal)
 
 
 def _visible(cur, scope, principal, change):
