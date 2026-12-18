@@ -1,6 +1,6 @@
 /**
  * Operator sign-in for the console. Operators are listed in CONSOLE_OPERATORS as `email=scrypt$...` pairs separated
- * by commas; the hash comes from `npm run hash-password`, which reads the password from a hidden prompt, so no
+ * by commas; the hash comes from `npm run make-operator`, which reads the password from a hidden prompt, so no
  * password is ever typed into a file, a chat or a terminal history. A session is a signed cookie that names the
  * operator and its expiry; it stops working when the operator is removed from the list or SESSION_SECRET changes.
  */

@@ -16,7 +16,7 @@ access requests from the form, onboarding progress, and the console's audit trai
 1. **Database.** Create a free Neon project (region: Singapore or Mumbai if offered). Copy its connection string.
 2. **Tables.** On your Mac, from `site/`: `npm ci`, then `DATABASE_URL='<connection string>' npm run db:migrate`.
    Running it again later is harmless.
-3. **Your operator login.** `npm run hash-password -- you@yourcompany.com`. It asks for a password twice without
+3. **Your operator login.** `npm run make-operator -- you@yourcompany.com`. It asks for a password twice without
    showing it and prints one line, `you@...=scrypt$...`. That line is safe to paste into Vercel; the password isn't
    in it.
 4. **Vercel project.** New project from the GitHub repo, **Root Directory: `site`**. Environment variables

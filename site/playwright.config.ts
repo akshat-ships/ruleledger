@@ -1,10 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { randomBytes } from "node:crypto";
+
 import { hashPassword } from "./lib/auth.ts";
 
 const executablePath = process.env.CHROME_PATH; // a local Chrome when Playwright's own browser is not installed
-// A throwaway operator for the tests only; the real ones come from Vercel settings.
-export const OPERATOR = { email: "operator@rule.example", password: "e2e only password, not used anywhere else" };
+// A throwaway operator and session key, made fresh for each run (the test workers inherit them through the
+// environment); the real ones come from Vercel settings.
+process.env.SITE_E2E_OPERATOR_KEY ??= randomBytes(24).toString("base64url");
+process.env.SITE_E2E_SESSION_KEY ??= randomBytes(32).toString("base64url");
+export const OPERATOR = { email: "operator@rule.example", password: process.env.SITE_E2E_OPERATOR_KEY };
 const DATABASE_URL = process.env.SITE_TEST_DATABASE_URL ?? "postgresql://ruleledger_test:x@127.0.0.1:55432/site_test";
 
 export default defineConfig({
@@ -24,7 +29,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       DATABASE_URL,
-      SESSION_SECRET: "e2e-only-session-secret-0123456789abcdef",
+      SESSION_SECRET: process.env.SITE_E2E_SESSION_KEY,
       CONSOLE_OPERATORS: `${OPERATOR.email}=${hashPassword(OPERATOR.password)}`,
       NEXT_PUBLIC_CONTACT_EMAIL: "hello@rule.example",
       NEXT_TELEMETRY_DISABLED: "1",

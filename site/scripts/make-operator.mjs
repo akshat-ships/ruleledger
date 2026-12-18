@@ -1,11 +1,11 @@
 // Prints a CONSOLE_OPERATORS entry for one operator. The password is read from a hidden prompt (never echoed, never in
-// shell history) and only its scrypt hash is printed. Usage: npm run hash-password -- you@company.com
+// shell history) and only its scrypt hash is printed. Usage: npm run make-operator -- you@company.com
 import { randomBytes, scryptSync } from "node:crypto";
 import { stdin, stdout } from "node:process";
 
 const email = (process.argv[2] ?? "").trim().toLowerCase();
 if (!email.includes("@")) {
-  console.error("Usage: npm run hash-password -- you@company.com");
+  console.error("Usage: npm run make-operator -- you@company.com");
   process.exit(1);
 }
 

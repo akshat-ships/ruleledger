@@ -13,14 +13,15 @@ export async function POST(req: Request) {
   let body: { email?: unknown; password?: unknown };
   try { body = JSON.parse((await req.text()).slice(0, 2000)); } catch { return Response.json({ error: "Not JSON" }, { status: 400 }); }
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase().slice(0, 254) : "";
-  const password = typeof body.password === "string" ? body.password.slice(0, 200) : "";
+  const attempt = body.password;
+  const given = typeof attempt === "string" ? attempt.slice(0, 200) : "";
   const tag = addressTag(await clientAddress());
   if (await signInBlocked(email, tag)) {
     return Response.json({ error: "Too many failed attempts. Wait 15 minutes and try again." }, { status: 429 });
   }
   const stored = operators().get(email);
   // Always run one scrypt, so a wrong email takes as long as a wrong password.
-  const ok = verifyPassword(password, stored ?? DUMMY) && stored !== undefined;
+  const ok = verifyPassword(given, stored ?? DUMMY) && stored !== undefined;
   await recordSignIn(email, tag, ok);
   if (!ok) return Response.json({ error: "That email and password don't match an operator." }, { status: 401 });
   (await cookies()).set(SESSION_COOKIE, issueSession(email), {
