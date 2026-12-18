@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    @apply bg-canvas text-ink antialiased;
+    font-feature-settings: "kern";
+  }
+  body {
+    @apply min-h-screen bg-canvas font-sans text-[15px] leading-6 text-ink;
+  }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-accent;
+  }
+  ::selection {
+    @apply bg-accent-tint text-ink;
+  }
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* A short label above a heading: quiet, sentence case. */
+  .eyebrow {
+    @apply font-sans text-[13px] font-medium text-muted;
+  }
+  /* The ledger: ruled lines under rule text, one line per 28px. */
+  .ruled {
+    background-image: repeating-linear-gradient(to bottom, transparent 0 27px, rgb(var(--c-rule) / 1) 27px 28px);
+    background-origin: content-box;
+  }
+}
