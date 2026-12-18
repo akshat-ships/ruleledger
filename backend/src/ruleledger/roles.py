@@ -17,7 +17,8 @@ WORKER_TABLES = ('source_resources', 'source_revisions', 'workspace_sources', 'r
                  'connector_changes', 'connector_schedules', 'revision_access_grants', 'inference_budgets', 'inference_usage', 'answer_jobs',
                  'claim_embeddings', 'revision_metadata', 'source_version_proposals', 'knowledge_findings', 'capability_calculations',
                  'message_triage', 'notifications', 'change_fanout', 'document_edit_drafts', 'edit_draft_scans', 'candidate_step_alerts',
-                 'approval_links', 'extraction_drops', 'teams_meetings', 'proposal_updates')
+                 'approval_links', 'extraction_drops', 'teams_meetings', 'proposal_updates',
+                 'connector_attachments')
 WORKER_READ = ('extraction_policies', 'source_authority', 'claim_catalog', 'workspace_capabilities', 'capability_bindings', 'entities',
                'entity_aliases', 'change_subscriptions', 'topic_policies', 'knowledge_topics', 'publications', 'claim_versions',
                'version_evidence', 'principal_contacts', 'notification_preferences', 'workspaces', 'candidates', 'approval_chains',

@@ -557,3 +557,10 @@ One entry per merged module of the complete product plan (docs/product/COMPLETE_
 - Bug found while testing: the web proxy refuses a POST without a JSON body, so "mark seen" sends `{}`.
 - Not done: corroboration (evidence attached to an existing rule) sends no update; nobody hears when extraction finds no rule in what they sent.
 - Tested: each event reaches the right people and not the decider; no rule text, content or reason in any message; the rule unnamed after access is revoked; people who left get nothing; in-app people get no e-mail; digest people get it in their digest; seen and unseen; idempotent recording (PostgreSQL). Playwright: the badge on desktop and phone, the e-mail link opening the list, marks and clearing. Full suite 756, bare-Python job, bandit, OpenAPI types.
+
+## 2026-12-18 — M54 attachments from connected mailboxes (branch `m54/mailbox-attachments`)
+
+- Email from a connected mailbox now brings its attachments in: each readable PDF, Word, Excel, PowerPoint, CSV or image (up to ten, signature-checked) becomes its own source with exactly the email's readers and lifetime. Access is renewed and revoked with the email's (sync, refresh, disconnect, consent withdrawal), and an attachment is marked deleted when the email is deleted, moved or edited to drop it. Named by its cleaned file name in the source list and, when the document has no title, in citations (ADR-124, migration 0086). Before this, only the email text was read and the attached SOP itself was dropped.
+- The forwarding-address docs said attachments were "listed, not parsed"; they have been taken in since M22. The code was right; the docs were wrong.
+- Not done: attachments in Teams messages (they are SharePoint/OneDrive links needing file access; a connected document library covers them), inline images, attached emails within emails.
+- Tested: only readable, genuine files are taken in; readers follow the email's; an edit dropping an attachment, a deletion, lost access on refresh, and disconnecting each remove access; non-email items and email without attachments add nothing; names cleaned (PostgreSQL). Full suite 761, bare-Python job, bandit.

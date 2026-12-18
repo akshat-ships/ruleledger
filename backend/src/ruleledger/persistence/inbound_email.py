@@ -46,6 +46,17 @@ _MAGIC = {'application/pdf': (b'%PDF-',), 'image/png': (b'\x89PNG\r\n\x1a\n',), 
 
 def attachments(payload: bytes) -> list[tuple[str, bytes]]:
     """Readable attachments of a message: (media type, content), at most ten, each checked against its format."""
+    return [(media, content) for _, media, content in named_attachments(payload)]
+
+
+def _display_name(raw: str) -> str | None:
+    """The file name as people saw it, without folders or control characters; None when there isn't a usable one."""
+    name = re.sub(r'[\x00-\x1f\x7f]', '', raw or '').replace('\\', '/').rsplit('/', 1)[-1].strip()
+    return name[:200] or None
+
+
+def named_attachments(payload: bytes) -> list[tuple[str | None, str, bytes]]:
+    """Readable attachments of a message: (file name, media type, content), at most ten, each checked against its format."""
     found = []
     try:
         message = message_from_bytes(payload, policy=policy.default)
@@ -55,6 +66,7 @@ def attachments(payload: bytes) -> list[tuple[str, bytes]]:
     for part in parts:
         if len(found) >= MAX_ATTACHMENTS:
             break
+        shown = _display_name(part.get_filename() or '')
         name = (part.get_filename() or '').lower()
         declared = part.get_content_type()
         media = ATTACHMENT_TYPES.get(declared) or ATTACHMENT_TYPES.get('.' + name.rsplit('.', 1)[-1] if '.' in name else '')
@@ -75,7 +87,7 @@ def attachments(payload: bytes) -> list[tuple[str, bytes]]:
                 content.decode('utf-8')
             except UnicodeDecodeError:
                 continue
-        found.append((media, content))
+        found.append((shown, media, content))
     return found
 
 
