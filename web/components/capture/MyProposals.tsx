@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Empty, ErrorNote, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
+import { SEEN_EVENT } from "@/lib/updates";
 import type { MyProposals as Data, ProposalChange, SentItem } from "@/lib/types";
 
 const KIND = {
@@ -37,6 +38,15 @@ const STAGE_PILL: Record<ProposalChange["stage"], { label: string; tone: "neutra
   not_approved: { label: "Not approved", tone: "struck" },
 };
 
+/** Marks an item whose news the person hasn't seen before this visit. */
+function NewMark() {
+  return (
+    <span className="inline-flex items-center gap-1 align-middle text-xs font-semibold text-signal-ink">
+      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-signal" />Updated
+    </span>
+  );
+}
+
 function Change({ c }: { c: ProposalChange }) {
   const pill = STAGE_PILL[c.stage];
   return (
@@ -46,7 +56,7 @@ function Change({ c }: { c: ProposalChange }) {
           {c.statement ?? "A change to a rule. You can't open its source, so its wording isn't shown."}
           {c.retirement && c.statement ? " (retire this rule)" : ""}
         </p>
-        <Pill tone={pill.tone}>{pill.label}</Pill>
+        <span className="flex items-center gap-1.5">{c.new && <NewMark />}<Pill tone={pill.tone}>{pill.label}</Pill></span>
       </div>
       <p className="text-xs text-muted">{stageText(c)}</p>
     </li>
@@ -74,7 +84,7 @@ function Sent({ item }: { item: SentItem }) {
       <div className="flex items-start gap-2">
         <kind.icon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="break-words text-sm font-medium text-ink">{item.title}</p>
+          <p className="break-words text-sm font-medium text-ink">{item.title}{item.new && <> <NewMark /></>}</p>
           <p className="text-xs text-muted">{kind.label} · sent {fmtDate(item.sent_at)}</p>
         </div>
       </div>
@@ -94,8 +104,11 @@ export function MyProposals() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<Data>("/governance/my-proposals").then((d) => { setError(""); setData(d); },
-      (e) => setError(e instanceof ApiError ? e.message : "Could not load what you sent."));
+    api<Data>("/governance/my-proposals").then((d) => {
+      setError(""); setData(d);
+      // Looking at the list is seeing the news: clear it (the marks stay for this visit) and the badge with it.
+      if (d.unseen) api("/governance/my-proposals/seen", { method: "POST", body: {} }).then(() => window.dispatchEvent(new Event(SEEN_EVENT)), () => undefined);
+    }, (e) => setError(e instanceof ApiError ? e.message : "Could not load what you sent."));
   }, []);
   useEffect(load, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
@@ -109,7 +122,9 @@ export function MyProposals() {
   }
   return (
     <div className="space-y-6">
-      <p className="text-sm text-muted">The last {data.days} days. Each item shows where it is and who has it now.</p>
+      <p className="text-sm text-muted">The last {data.days} days. Each item shows where it is and who has it now.
+        {data.unseen ? ` ${data.unseen} ${data.unseen === 1 ? "has" : "have"} been updated since you last looked.` : ""}
+        {" "}You also hear by email or Teams when something is decided, unless you chose to see updates here only.</p>
       {data.sent.length > 0 && (
         <section className="space-y-3">
           <SectionLabel icon={Inbox} count={data.sent.length}>What you sent in</SectionLabel>

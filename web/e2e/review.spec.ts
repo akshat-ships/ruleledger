@@ -129,6 +129,30 @@ test("what you sent: each item and each change followed to where it is", async (
   await expect(page.getByRole("list", { name: "Changes you put forward" })).toContainText("In approval at Team lead: waiting on Priya Raman, due 18 Dec 2026.");
 });
 
+test("news on what you sent: badge on Capture, the email link opens the list, marks stay for the visit and the badge clears", async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  await page.request.get(`${MOCK}/__unseen?n=2`);
+  await page.goto("/changes");
+  if (phone) {
+    await page.getByRole("button", { name: "Open menu, 2 updates on what you sent" }).click();
+    await expect(page.getByRole("link", { name: "Capture, 2 updates on what you sent" })).toBeVisible();
+  } else {
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Capture, 2 updates on what you sent" })).toBeVisible();
+  }
+  await page.goto("/capture?tab=sent");  // where an update's "Open in Ruleledger" goes
+  const sent = page.getByRole("list", { name: "What you sent in" });
+  await expect(page.getByText("2 have been updated since you last looked.")).toBeVisible();
+  await expect(sent.getByRole("listitem").filter({ hasText: "thanks all" })).toContainText("Updated");
+  const changes = sent.getByRole("listitem").filter({ hasText: "Northwind: tolerance 3% from Monday" }).first().getByRole("list", { name: /Changes from/ });
+  await expect(changes.getByRole("listitem").filter({ hasText: "is 9%" })).toContainText("Updated");
+  await expect(changes.getByRole("listitem").filter({ hasText: "is 3%" })).not.toContainText("Updated");
+  await expect.poll(async () => (await calls(page)).some((c) => c.method === "POST" && c.path.endsWith("/my-proposals/seen"))).toBe(true);
+  await expect(page.getByRole("button", { name: phone ? "Open menu" : /./, exact: phone }).first()).toBeVisible();
+  if (!phone) await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Capture", exact: true })).toBeVisible();  // badge cleared
+  await page.reload();
+  await expect(page.getByRole("list", { name: "What you sent in" }).getByRole("listitem").filter({ hasText: "thanks all" })).not.toContainText("Updated");
+});
+
 test("capture: required answers, sent to the owner, and my escalated questions", async ({ page }) => {
   await page.goto("/capture");
   const send = page.getByRole("button", { name: "Send to the process owner" });

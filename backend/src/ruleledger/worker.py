@@ -159,13 +159,14 @@ class Worker:
             if not c.notification_senders or not c.app_url:
                 return False  # no channel configured: notifications stay in the app
             done=delivery.deliver_notifications(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
+            updates=delivery.deliver_proposal_updates(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
             digests=delivery.send_digests(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20)
             teams_route=None  # not `teams`: that name is the module the 'teams' stage uses
             if c.teams_client is not None and c.teams_tenant_id:
                 from ruleledger.persistence.teams_channels import teams_issuer
                 teams_route=dict(client=c.teams_client,issuer=teams_issuer(c.teams_tenant_id),detail=c.teams_answer_detail)
             alerts=approval_delivery.deliver_alerts(connection,org,senders=c.notification_senders,app_url=c.app_url,limit=20,teams=teams_route)
-            return bool(done['sent'] or done['suppressed'] or digests or alerts)
+            return bool(done['sent'] or done['suppressed'] or updates['sent'] or updates['suppressed'] or digests or alerts)
         raise ValueError('Unknown worker stage')
 
     def pass_once(self,stop=None):

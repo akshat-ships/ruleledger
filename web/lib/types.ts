@@ -666,6 +666,7 @@ export interface ProposalChange {
   due_at: string | null;
   reason: string | null;
   at: string | null;
+  new?: boolean;  // has news the person hasn't looked at yet
 }
 
 export interface SentItem {
@@ -680,9 +681,10 @@ export interface SentItem {
   note: string | null;
   found_waiting: number;
   changes: ProposalChange[];
+  new?: boolean;
 }
 
-export interface MyProposals { days: number; sent: SentItem[]; changes: ProposalChange[] }
+export interface MyProposals { days: number; sent: SentItem[]; changes: ProposalChange[]; unseen?: number }
 
 /** M50: the Value page. */
 export type ValueMetric = "lookup_minutes" | "expert_questions_per_week" | "decision_to_live_days" | "rework_per_month";

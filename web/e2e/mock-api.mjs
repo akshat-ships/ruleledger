@@ -102,6 +102,7 @@ const fresh = () => ({
   entities: [{ id: "e1", canonical_name: "Northwind Infrastructure", aliases: ["NW Infra", "Northwind Infrastructure"] },
     { id: "e2", canonical_name: "Northwind Infra Ltd", aliases: ["Northwind Infra Ltd"] }],
   directory: { synced: false, runs: [], groups: [] },
+  unseen: 0,  // items with news the person hasn't looked at (M53); set with /__unseen?n=
 });
 let state = fresh();
 
@@ -195,6 +196,7 @@ createServer(async (req, res) => {
   const url = new URL(req.url, "http://mock");
   if (url.pathname === "/__calls") return send(res, 200, calls);
   if (url.pathname === "/__impact") { state.impactRules = Number(url.searchParams.get("rules")); return send(res, 200, {}); }  // rules published meanwhile
+  if (url.pathname === "/__unseen") { state.unseen = Number(url.searchParams.get("n")); return send(res, 200, {}); }
   if (url.pathname === "/__reset") { decided.clear(); role = "owner"; calls.length = 0; state = fresh(); return send(res, 200, {}); }
   if (url.pathname === "/__role") { role = url.searchParams.get("role") ?? "owner"; return send(res, 200, { role }); }
   const raw = [];
@@ -620,20 +622,22 @@ createServer(async (req, res) => {
       change: b.now_value !== undefined ? b.now_value - b.before : null };
     return send(res, 200, { metric: "rework_per_month" });
   }
-  if (p === `${W}/governance/my-proposals`) return send(res, 200, { days: 90, changes: [
+  if (p === `${W}/governance/my-proposals/unseen`) return send(res, 200, { unseen: state.unseen });
+  if (p === `${W}/governance/my-proposals/seen` && req.method === "POST") { const seen = state.unseen; state.unseen = 0; return send(res, 200, { seen }); }
+  if (p === `${W}/governance/my-proposals`) return send(res, 200, { days: 90, unseen: state.unseen, changes: [
       { candidate_id: "c-own", statement: "GRN must be matched before payment.", retirement: false, size: "change", proposed_at: "2026-12-10T09:00:00Z",
         stage: "in_approval", step: "Team lead", waiting_on: ["Priya Raman"], due_at: "2026-12-18T12:30:00Z", reason: null, at: null }],
     sent: [
       { id: "fwd-1", kind: "message", title: "From Teams: Northwind: tolerance 3% from Monday", sent_at: "2026-12-16T10:20:00Z", status: "read",
-        decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-16T11:00:00Z", note: null, found_waiting: 1, changes: [
+        decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-16T11:00:00Z", note: null, found_waiting: 1, new: state.unseen > 0, changes: [
           { candidate_id: "c1", statement: "Northwind price tolerance is 3%.", retirement: false, size: "change", proposed_at: "2026-12-16T12:00:00Z",
             stage: "published", waiting_on: [], due_at: null, reason: null, at: "2026-12-17T09:00:00Z" },
           { candidate_id: "c2", statement: "Northwind price tolerance is 9%.", retirement: false, size: "change", proposed_at: "2026-12-16T12:00:00Z",
-            stage: "not_approved", waiting_on: [], due_at: null, reason: "The memo says 3%, not 9%.", at: "2026-12-17T10:00:00Z" },
+            stage: "not_approved", waiting_on: [], due_at: null, reason: "The memo says 3%, not 9%.", at: "2026-12-17T10:00:00Z", new: state.unseen > 0 },
           { candidate_id: "c3", statement: null, retirement: false, size: null, proposed_at: "2026-12-16T12:00:00Z",
             stage: "final_review", waiting_on: ["Ravi Kumar"], due_at: null, reason: null, at: null }] },
       { id: "fwd-2", kind: "message", title: "From Teams: thanks all", sent_at: "2026-12-15T10:20:00Z", status: "not_taken",
-        decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-15T11:00:00Z", note: "Not a rule", found_waiting: 0, changes: [] },
+        decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-15T11:00:00Z", note: "Not a rule", found_waiting: 0, new: state.unseen > 0, changes: [] },
       { id: "mtg-1", kind: "meeting", title: "Meeting: Northwind weekly", sent_at: "2026-12-14T10:20:00Z", status: "waiting_owner",
         decided_by: null, decided_at: null, note: null, found_waiting: 0, changes: [] }] });
   if (p === `${W}/questions/escalated`) return send(res, 200, { questions: [{ job_id: "j", question: "Is TDS deducted on Contoso freight?", expert_id: "priya", expert_name: "Priya Raman",

@@ -4928,6 +4928,91 @@
     "summary": "My Proposals List"
    }
   },
+  "/v1/workspaces/{workspace_id}/governance/my-proposals/seen": {
+   "post": {
+    "operationId": "my_proposals_seen_v1_workspaces__workspace_id__governance_my_proposals_seen_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "My Proposals Seen"
+   }
+  },
+  "/v1/workspaces/{workspace_id}/governance/my-proposals/unseen": {
+   "get": {
+    "description": "How many of my items have news I haven't looked at (M53), for the Capture badge.",
+    "operationId": "my_proposals_unseen_v1_workspaces__workspace_id__governance_my_proposals_unseen_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "workspace_id",
+      "required": true,
+      "schema": {
+       "title": "Workspace Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "My Proposals Unseen"
+   }
+  },
   "/v1/workspaces/{workspace_id}/governance/pending": {
    "get": {
     "operationId": "pending_v1_workspaces__workspace_id__governance_pending_get",

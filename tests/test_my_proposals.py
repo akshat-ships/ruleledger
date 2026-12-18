@@ -85,7 +85,7 @@ class MyProposalsTests(ChangeFixture, unittest.TestCase):
         from ruleledger.persistence.my_proposals import my_proposals
         from ruleledger.persistence.publication import PublicationRejected
         self.forward('ravi', 'Kestrel: two approvals above 2 lakh', 'teams:1')
-        self.assertEqual(self.mine('meena'), dict(days=90, sent=[], changes=[]))
+        self.assertEqual(self.mine('meena'), dict(days=90, sent=[], changes=[], unseen=0))
         with self.assertRaises(PublicationRejected):
             my_proposals(self.db, **self.scope, identity=IdentityReference('https://id.example', 'stranger'))
 

@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { cx } from "@/lib/format";
+import { useUnseen } from "@/lib/updates";
 
 import { Wordmark } from "./Logo";
 import { isPublicPath, useMe } from "./Me";
@@ -47,25 +48,35 @@ function initials(name: string) {
 }
 
 /** Teams-style rail item: icon over a short label, a navy bar marks the current page. */
-function RailLink({ href, label, short, icon: Icon, current }: NavItem & { current: boolean }) {
+/** A count of news on a page's own items, shown on its link. */
+function Badge({ count }: { count: number }) {
+  if (!count) return null;
+  return <span aria-hidden className="absolute right-3 top-1.5 min-w-[16px] rounded-full bg-signal-tint px-1 text-center text-[10px] font-bold leading-4 text-signal-ink ring-1 ring-signal">{count > 9 ? "9+" : count}</span>;
+}
+
+const withNews = (label: string, count: number) => (count ? `${label}, ${count} ${count === 1 ? "update" : "updates"} on what you sent` : label);
+
+function RailLink({ href, label, short, icon: Icon, current, news = 0 }: NavItem & { current: boolean; news?: number }) {
   return (
-    <Link href={href} aria-current={current ? "page" : undefined} aria-label={short ? label : undefined}
+    <Link href={href} aria-current={current ? "page" : undefined} aria-label={short || news ? withNews(label, news) : undefined}
       className={cx("relative flex w-full flex-col items-center gap-1 rounded-md px-1 py-2.5 text-[11px] leading-none",
         current ? "font-semibold text-accent" : "text-muted hover:bg-fill hover:text-ink")}>
       {current && <span aria-hidden className="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r bg-accent" />}
       <Icon className="h-5 w-5" strokeWidth={current ? 2 : 1.6} aria-hidden />
       {short ?? label}
+      <Badge count={news} />
     </Link>
   );
 }
 
-function MenuLink({ href, label, icon: Icon, current, onClick }: NavItem & { current: boolean; onClick?: () => void }) {
+function MenuLink({ href, label, icon: Icon, current, onClick, news = 0 }: NavItem & { current: boolean; onClick?: () => void; news?: number }) {
   return (
-    <Link href={href} onClick={onClick} aria-current={current ? "page" : undefined}
+    <Link href={href} onClick={onClick} aria-current={current ? "page" : undefined} aria-label={news ? withNews(label, news) : undefined}
       className={cx("flex items-center gap-3 rounded-md px-3 py-2.5 text-[14px] font-medium",
         current ? "bg-accent-tint text-accent" : "text-muted hover:bg-fill hover:text-ink")}>
       <Icon className="h-[18px] w-[18px]" aria-hidden />
       {label}
+      {news > 0 && <span aria-hidden className="ml-auto min-w-[18px] rounded-full bg-signal-tint px-1.5 text-center text-[11px] font-bold leading-[18px] text-signal-ink ring-1 ring-signal">{news > 9 ? "9+" : news}</span>}
     </Link>
   );
 }
@@ -120,6 +131,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Moving to another page closes the menus.
   const [shownPath, setShownPath] = useState(pathname);
   if (shownPath !== pathname) { setShownPath(pathname); setAccount(false); setOpen(false); }
+  const news = useUnseen(pathname, !isPublicPath(pathname));
   if (isPublicPath(pathname)) return <>{children}</>;
   const items = NAV.filter((item) => (item.admin ? admin : !item.roles || (me && item.roles.includes(me.role))));
   const role = me ? ROLE_LABEL[me.role] : "";
@@ -132,9 +144,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
 
       <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 bg-brand px-3 text-brand-on md:gap-5 md:px-4">
-        <button type="button" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen(!open)}
-          className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-brand-raised focus-visible:outline-brand-on md:hidden">
+        <button type="button" aria-label={open ? "Close menu" : news ? `Open menu, ${news} ${news === 1 ? "update" : "updates"} on what you sent` : "Open menu"} aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen(!open)}
+          className="relative flex h-9 w-9 items-center justify-center rounded-md hover:bg-brand-raised focus-visible:outline-brand-on md:hidden">
           {open ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
+          {!open && news > 0 && <span aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-signal ring-2 ring-brand" />}
         </button>
         <Link href="/" aria-label="Ruleledger home" className="rounded-md focus-visible:outline-brand-on"><Wordmark onBrand /></Link>
         <div className="flex min-w-0 flex-1 justify-center"><AskBox pathname={pathname} /></div>
@@ -162,7 +175,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {open && (
         <div id="mobile-menu" className="space-y-0.5 border-b border-hairline bg-surface px-3 pb-3 pt-2 md:hidden">
-          {items.map((item) => <MenuLink key={item.href} {...item} current={active(pathname, item.href)} onClick={() => setOpen(false)} />)}
+          {items.map((item) => <MenuLink key={item.href} {...item} current={active(pathname, item.href)} onClick={() => setOpen(false)} news={item.href === "/capture" ? news : 0} />)}
           <div className="mt-2 border-t border-hairline px-3 pt-3">
             {me && <p className="text-[13px] text-muted">{name}, {role}</p>}
             <div className="mt-2 max-w-[12rem]"><ThemeChoice /></div>
@@ -176,7 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-h-0 flex-1">
         <nav aria-label="Main" className="sticky top-12 hidden h-[calc(100vh-3rem)] w-[76px] shrink-0 flex-col items-center gap-0.5 border-r border-hairline bg-surface px-1.5 py-2 md:flex">
-          {items.filter((item) => !item.admin).map((item) => <RailLink key={item.href} {...item} current={active(pathname, item.href)} />)}
+          {items.filter((item) => !item.admin).map((item) => <RailLink key={item.href} {...item} current={active(pathname, item.href)} news={item.href === "/capture" ? news : 0} />)}
           <div className="mt-auto w-full">
             {items.filter((item) => item.admin).map((item) => <RailLink key={item.href} {...item} current={active(pathname, item.href)} />)}
           </div>
