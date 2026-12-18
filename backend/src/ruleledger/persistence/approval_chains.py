@@ -423,6 +423,8 @@ def record_vote(cur, scope, loaded, candidate_id, actor, step, approve, rational
         row = cur.fetchone()
         if row is not None:
             _event(cur, scope, candidate_id, actor, row[0], 'rejected', f'Rejected at "{step}": {rationale.strip()}'[:2000], digest)
+            from ruleledger.persistence import proposal_updates
+            proposal_updates.change_decided(cur, scope, candidate_id, actor, False)
     audit(cur, scope, actor=actor, action='approval_vote', subject_type='candidate', subject_id=candidate_id,
           step=step, approve=approve, chain_status=after, via=via)
     return after

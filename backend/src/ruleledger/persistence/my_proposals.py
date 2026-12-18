@@ -43,7 +43,16 @@ def my_proposals(connection, *, organization_id, workspace_id, identity, now=Non
         names = people.names(cur, organization_id, workspace_id, named)
         for item in sent + changes:
             _name(item, names)
-        return dict(days=DAYS, sent=sent, changes=changes)
+        # What changed since they last looked (M53): the item itself, or a change made from it, has an unseen update.
+        from ruleledger.persistence.proposal_updates import unseen
+        fresh = unseen(cur, scope, me)
+        for item in sent:
+            for change in item['changes']:
+                change['new'] = change['candidate_id'] in fresh
+            item['new'] = item['id'] in fresh or any(c['new'] for c in item['changes'])
+        for change in changes:
+            change['new'] = change['candidate_id'] in fresh
+        return dict(days=DAYS, sent=sent, changes=changes, unseen=len(fresh))
 
 
 def _submissions(cur, scope, me, since):

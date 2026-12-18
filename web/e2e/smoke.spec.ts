@@ -195,8 +195,9 @@ test("the proxy refuses other workspaces and cross-site writes", async ({ page, 
     headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, data: { topic: "*", active: true } });
   expect(crossSite.status()).toBe(403);
   expect((await request.post("/api/rl/v1/workspaces/ap/subscriptions", { headers: { Origin: "http://127.0.0.1:3100" }, data: "x" })).status()).toBe(415);
-  // none reached the API (the page's own background reads, /me and the answer-service check, aside)
-  expect((await calls(page)).slice(before).filter((c) => !c.path.endsWith("/me") && !c.path.endsWith("/answer-service"))).toEqual([]);
+  // none reached the API (the page's own background reads aside: /me, the answer-service check, the Capture badge count)
+  expect((await calls(page)).slice(before).filter((c) => !c.path.endsWith("/me") && !c.path.endsWith("/answer-service")
+    && !c.path.endsWith("/my-proposals/unseen"))).toEqual([]);
 });
 
 test("security headers and layout without horizontal scrolling", async ({ page }) => {

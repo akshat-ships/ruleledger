@@ -132,14 +132,29 @@ def deliver_notifications(connection, organization_id, *, senders, app_url, limi
     return changes.deliver(connection, organization_id, send, limit=limit)
 
 
+def deliver_proposal_updates(connection, organization_id, *, senders, app_url, limit=50):
+    """Updates to proposers (M53), through the same channel and preference as change notifications."""
+    from ruleledger.persistence import proposal_updates
+
+    def send(scope, principal, content):
+        mode, channel, address = _target(connection, scope[0], scope[1], principal)
+        if mode == 'in_app' or address is None or channel not in senders:
+            return 'in-app'
+        senders[channel].send(address, **proposal_updates.render(content, app_url))
+        return channel
+    return proposal_updates.deliver(connection, organization_id, send, limit=limit)
+
+
 def send_digests(connection, organization_id, *, senders, app_url, now=None, limit=50):
     """One message per person in digest mode per day: all their pending notifications, re-checked now."""
     sent = 0
     with connection.cursor() as cur:
         cur.execute('''SELECT p.workspace_id,p.principal_id,p.channel FROM notification_preferences p
             WHERE p.organization_id=%s AND p.mode='daily_digest' AND (p.last_digest_at IS NULL OR p.last_digest_at<coalesce(%s,clock_timestamp())-%s)
-              AND EXISTS (SELECT 1 FROM notifications n WHERE (n.organization_id,n.workspace_id,n.principal_id)=(p.organization_id,p.workspace_id,p.principal_id)
-                AND n.status='pending') ORDER BY p.principal_id LIMIT %s''', (organization_id, now, DIGEST_EVERY, limit))
+              AND (EXISTS (SELECT 1 FROM notifications n WHERE (n.organization_id,n.workspace_id,n.principal_id)=(p.organization_id,p.workspace_id,p.principal_id)
+                AND n.status='pending') OR EXISTS (SELECT 1 FROM proposal_updates u
+                WHERE (u.organization_id,u.workspace_id,u.principal_id)=(p.organization_id,p.workspace_id,p.principal_id) AND u.status='pending'))
+              ORDER BY p.principal_id LIMIT %s''', (organization_id, now, DIGEST_EVERY, limit))
         due = cur.fetchall()
     for workspace_id, principal, channel in due:
         scope = (organization_id, workspace_id)
@@ -158,22 +173,39 @@ def send_digests(connection, organization_id, *, senders, app_url, now=None, lim
                 settled.append(nid)
             for nid in suppressed:
                 cur.execute("UPDATE notifications SET status='suppressed',settled_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s AND id=%s", (*scope, nid))
+            from ruleledger.persistence import proposal_updates
+            updates, update_ids = [], []
+            for uid, content in proposal_updates.pending_for_digest(cur, scope, principal):
+                if content is None:
+                    cur.execute("UPDATE proposal_updates SET status='suppressed',settled_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s AND id=%s",
+                                (*scope, uid))
+                    continue
+                updates.append(proposal_updates.render(content, app_url))
+                update_ids.append(uid)
             address = cur.execute('SELECT address FROM principal_contacts WHERE organization_id=%s AND principal_id=%s AND channel=%s AND active',
                                   (organization_id, principal, channel)).fetchone()
             via = 'in-app'
-            if items and address and channel in senders:
+            if (items or updates) and address and channel in senders:
                 shown = items[:DIGEST_MAX_ITEMS]
                 more = len(items) - len(shown)
-                text = '\n\n'.join(i['text'] for i in shown) + (f'\n\n…and {more} more in Ruleledger: {_app_link(app_url, "/changes")}' if more else '')
-                senders[channel].send(address[0], subject=f'Ruleledger: {len(items)} rule change(s) for you', text=text,
-                                      link=_app_link(app_url, '/changes'), preview=f'{len(items)} rule change(s) for you')
+                parts = [i['text'] for i in shown] + ([f'…and {more} more in Ruleledger: {_app_link(app_url, "/changes")}'] if more else [])
+                if updates:  # what happened to what they proposed, after the rule changes
+                    parts.append('What happened to what you sent:\n' + '\n'.join(u['preview'] for u in updates[:DIGEST_MAX_ITEMS])
+                                 + f'\nOpen in Ruleledger: {updates[0]["link"]}')
+                counts = [f'{len(items)} rule change(s)'] * bool(items) + [f'{len(updates)} update(s) on what you sent'] * bool(updates)
+                summary = ' and '.join(counts) + (' for you' if not updates else '')
+                senders[channel].send(address[0], subject=f'Ruleledger: {summary}', text='\n\n'.join(parts),
+                                      link=_app_link(app_url, '/changes' if items else proposal_updates.DIGEST_LINK), preview=summary)
                 via = f'{channel}-digest'
             for nid in settled:
                 cur.execute("UPDATE notifications SET status='sent',channel=%s,settled_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s AND id=%s",
                             (via, *scope, nid))
+            for uid in update_ids:
+                cur.execute("UPDATE proposal_updates SET status='sent',channel=%s,settled_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s AND id=%s",
+                            (via, *scope, uid))
             cur.execute('UPDATE notification_preferences SET last_digest_at=coalesce(%s,clock_timestamp()) WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s',
                         (now, *scope, principal))
-            sent += bool(items)
+            sent += bool(items or updates)
     return sent
 
 

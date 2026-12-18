@@ -120,6 +120,8 @@ def decide_candidate(connection, *, organization_id,workspace_id,identity,candid
         cur.execute('UPDATE candidate_reviews SET status=%s,publication_id=%s WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s',
                     (action,publication,*scope,candidate_id))
         _event(cur,scope,candidate_id,actor,actor,action,rationale,digest)
+        from ruleledger.persistence import proposal_updates
+        proposal_updates.change_decided(cur,scope,candidate_id,actor,approve)
         # Conflicts the reviewer saw are closed by this decision, keeping an audit trail.
         record_conflicts(cur,scope,claim_id=preview['candidate'][0],candidate_id=candidate_id,actor=actor,
                          recommendation=preview['recommendation'],decided_rationale=f'{action}: {rationale}')

@@ -1,6 +1,7 @@
 "use client";
 
 import { BookOpen, CheckCircle2, MessageSquare } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { PageColumns } from "@/components/shell/PageColumns";
@@ -9,6 +10,7 @@ import { Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
 import { fmtDate, personLabel } from "@/lib/format";
+import { useUnseen } from "@/lib/updates";
 import type { CaptureQuestion, Escalated } from "@/lib/types";
 
 const REPLY_LABEL: Record<string, string> = {
@@ -48,7 +50,9 @@ export function CaptureView() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"write" | "sent">("write");
+  // Updates about what someone sent link to ?tab=sent.
+  const [tab, setTab] = useState<"write" | "sent">(useSearchParams().get("tab") === "sent" ? "sent" : "write");
+  const news = useUnseen("/capture", true);
   const load = useCallback(() => {
     api<{ questions: CaptureQuestion[] }>("/capture/questions").then((r) => setQuestions(r.questions), (e) => setError(e instanceof ApiError ? e.message : "Could not load the form."));
   }, []);
@@ -58,7 +62,7 @@ export function CaptureView() {
   const main = (
     <div>
       <PageHeader title="Capture">Write down what you know: a supplier&apos;s habit, a client quirk, a workaround. The process owner reviews it before it is used.</PageHeader>
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: "write", label: "Write down know-how" }, { value: "sent", label: "What you sent" }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "write", label: "Write down know-how" }, { value: "sent", label: news && tab !== "sent" ? `What you sent (${news} new)` : "What you sent" }]} />
       {tab === "sent" ? <MyProposals /> : <>
       {error && <ErrorNote message={error} onRetry={load} />}
       {!questions && !error && <SkeletonRows rows={5} height="h-14" />}

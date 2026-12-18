@@ -180,6 +180,8 @@ def decide_submission(connection, *, organization_id, workspace_id, identity, su
             raise PublicationRejected('Submission already decided')
         audit(cur, scope, actor=owner, action='accept_submission' if accept else 'reject_submission', subject_type='knowledge_submission',
               subject_id=submission_id, upload_id=upload, rationale=rationale)
+        from ruleledger.persistence import proposal_updates
+        proposal_updates.submission_decided(cur, scope, submission_id, owner, accept)
     return dict(status='accepted' if accept else 'rejected', upload_id=upload)
 
 

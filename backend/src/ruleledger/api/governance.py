@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
-from ruleledger.persistence import answer_trust, approval_chains, my_proposals, people, value, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
+from ruleledger.persistence import answer_trust, approval_chains, my_proposals, proposal_updates, people, value, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
@@ -372,6 +372,15 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     def my_proposals_list(workspace_id:str,identity=Depends(verified_identity)):
         """What happened to what I sent in, and to the changes I put forward (M49). Any member; their own items only."""
         return invoke(my_proposals.my_proposals,workspace_id,identity)
+
+    @router.get('/my-proposals/unseen')
+    def my_proposals_unseen(workspace_id:str,identity=Depends(verified_identity)):
+        """How many of my items have news I haven't looked at (M53), for the Capture badge."""
+        return invoke(proposal_updates.unseen_count,workspace_id,identity)
+
+    @router.post('/my-proposals/seen')
+    def my_proposals_seen(workspace_id:str,identity=Depends(verified_identity)):
+        return invoke(proposal_updates.mark_seen,workspace_id,identity)
 
     @router.get('/approvals/{candidate_id}')
     def approval_preview(workspace_id:str,candidate_id:str,identity=Depends(verified_identity)):
