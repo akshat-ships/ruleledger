@@ -73,6 +73,21 @@ python -m ruleledger.admin apply-retention        # schedule daily
 | Notifications (sent or failed) | `notification-days` | 30 | Pending ones are never removed |
 | Uploads blocked by the scanner or rejected by a reviewer | `rejected-upload-days` | 7 | Released uploads are sources, governed by purge-source |
 | Settled Teams reply queue rows | fixed 30 days | — | |
+
+### Per source: content that never became part of a rule (M55)
+
+Administrators set this in the app (Administration → Retention), per connection and per forwarding address: keep
+everything (the default), or remove after 30, 90, 180, 365 or 730 days what came in through it and never became part
+of a rule. The same daily `apply-retention` run applies it, at most 500 revisions a run.
+
+- **Always kept**: a revision cited by any rule version (current or past), used by any proposed change, or with a
+  possible rule still waiting for the owner. Attachments are judged on their own: an unused email can go while the SOP
+  attached to it, which became a rule, stays.
+- **Removed**: the same as purge-source for that revision (original, object, parsed text, metadata, triage notes,
+  read grants), with a `source_purges` tombstone: requested by the administrator who set the rule, approved by
+  `retention:<kind>:<id>`, reason "Retention: not part of any rule after N days".
+- The source keeps its identity, so its connector still recognises the item; seeing the same revision again doesn't
+  bring it back. A changed item is new content and is kept until it too is old and unused.
 | Audit logs, tombstones | never | — | Export them (below) |
 
 Nothing is removed by time until a policy is set. Rules and their evidence are not on a timer: knowledge is kept

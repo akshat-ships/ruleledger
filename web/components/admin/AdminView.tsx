@@ -9,7 +9,7 @@ import { Select, Tabs, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, Stat, useToast } from "@/components/ui/Primitives";
 import { ApiError, WORKSPACE, adminApi } from "@/lib/client";
 import { cx, fmtDateTime, personLabel } from "@/lib/format";
-import type { AdminAccount, AdminGroups, AdminPerson, Operations, RetentionPolicy } from "@/lib/types";
+import type { AdminAccount, AdminGroups, AdminPerson, Operations, RetentionPolicy, SourceRetention } from "@/lib/types";
 
 type Tab = "directory" | "people" | "groups" | "retention" | "operations";
 
@@ -17,7 +17,7 @@ const TITLE: Record<Tab, string> = {
   directory: "People, departments and managers, read from Microsoft Entra.",
   people: "Who can sign in, their linked accounts, and suspensions.",
   groups: "Which Microsoft groups give which role in each workspace.",
-  retention: "How long questions, notifications and rejected uploads are kept.",
+  retention: "How long questions, notifications, rejected uploads and unused source content are kept.",
   operations: "Queues, failures and the model budget, as counts only.",
 };
 const ROLE = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
@@ -384,7 +384,97 @@ function Retention() {
       <p className="text-xs text-muted">
         Older items are removed when your operator&apos;s scheduled retention job runs. Published rules, their sources and the audit log are never removed by retention.
       </p>
+      <PerSource />
     </div>
+  );
+}
+
+const UNUSED: { value: string; label: string }[] = [
+  { value: "", label: "Keep everything" },
+  ...[30, 90, 180, 365, 730].map((d) => ({ value: String(d), label: d < 365 ? `Remove after ${d} days` : `Remove after ${d / 365} year${d > 365 ? "s" : ""}` })),
+];
+const daysLabel = (d: number) => (d % 365 === 0 ? `${d / 365} year${d > 365 ? "s" : ""}` : `${d} days`);
+
+function SourceRow({ s, onSaved }: { s: SourceRetention; onSaved: (all: SourceRetention[]) => void }) {
+  const toast = useToast();
+  const current = s.unused_days === null ? "" : String(s.unused_days);
+  const [value, setValue] = useState(current);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const next = value === "" ? null : Number(value);
+  // Removing sooner than before deletes content at the next run that would otherwise have stayed: ask first.
+  const sooner = next !== null && (s.unused_days === null || next < s.unused_days);
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await adminApi<{ sources: SourceRetention[] }>(`/retention/sources/${s.kind}/${encodeURIComponent(s.target_id)}`,
+        { method: "PUT", body: { unused_days: next } });
+      setConfirming(false);
+      onSaved(r.sources);
+      toast(next === null ? `${s.label}: keeping everything` : `${s.label}: unused content removed after ${daysLabel(next)}`);
+    } catch (e) {
+      setError(message(e, "That did not go through."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="space-y-3 border-b border-hairline px-4 py-3 last:border-0">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-[12rem] flex-1">
+          <p className="text-sm font-medium text-ink">{s.label}{!s.active && <span className="font-normal text-muted"> (no longer connected)</span>}</p>
+          <p className="text-xs text-muted">{s.source_kind} · workspace {s.workspace_id}
+            {s.set_at && ` · set by ${personLabel(s.set_by_name, s.set_by)}, ${fmtDateTime(s.set_at)}`}</p>
+        </div>
+        <div className="w-56"><Select label="Unused content" value={value} onChange={(v) => { setValue(v); setConfirming(false); }} options={UNUSED} /></div>
+        <Button variant="outline" busy={busy} disabled={value === current} onClick={() => (sooner ? setConfirming(true) : save())}>Save</Button>
+      </div>
+      {confirming && next !== null && (
+        <div role="alert" className="space-y-2 rounded-md bg-correction-tint p-3 text-sm text-ink">
+          <p>At the next retention run, anything that came in through {s.label} more than {daysLabel(next)} ago and isn&apos;t part of a rule is
+            permanently removed: the original, its text and anything read from it. This can&apos;t be undone.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" busy={busy} onClick={save}>Remove after {daysLabel(next)}</Button>
+            <Button variant="outline" onClick={() => { setConfirming(false); setValue(current); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {error && <ErrorNote message={error} />}
+    </li>
+  );
+}
+
+/** Per connection and forwarding address: remove what never became part of a rule after a period (M55). */
+function PerSource() {
+  const [sources, setSources] = useState<SourceRetention[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    adminApi<{ sources: SourceRetention[] }>("/retention/sources").then((r) => { setSources(r.sources); setError(""); },
+      (e) => setError(message(e, "Could not load sources.")));
+  }, []);
+  useEffect(load, [load]);
+  return (
+    <section className="space-y-3 pt-4" aria-labelledby="per-source">
+      <div>
+        <h2 id="per-source" className="text-[15px] font-semibold text-ink">Content that never became part of a rule</h2>
+        <p className="mt-1 text-sm text-muted">
+          Chatter, notices and threads that changed nothing pile up. For each source you can have them removed after a while. Anything a rule relies on,
+          a proposed change uses, or the process owner hasn&apos;t looked at yet is always kept. Each removal leaves a record of what was removed and why.
+        </p>
+      </div>
+      {error && <ErrorNote message={error} onRetry={load} />}
+      {!sources && !error && <SkeletonRows rows={2} height="h-16" />}
+      {sources && sources.length === 0 && <p className="text-sm text-muted">No connections or forwarding addresses yet.</p>}
+      {sources && sources.length > 0 && (
+        <Card>
+          <ul aria-label="Retention per source">
+            {sources.map((s) => <SourceRow key={`${s.kind}:${s.target_id}:${s.unused_days ?? ""}`} s={s} onSaved={setSources} />)}
+          </ul>
+        </Card>
+      )}
+    </section>
   );
 }
 

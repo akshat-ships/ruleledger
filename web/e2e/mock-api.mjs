@@ -35,6 +35,11 @@ const fresh = () => ({
   ],
   groups: { workspaces: ["ap"], groups: [{ group_id: "g-1", name: "AP Reviewers", members: 4, mappings: [] }] },
   retention: null,
+  sourceRetention: [
+    { kind: "connection", target_id: "conn-mail", workspace_id: "ap", label: "AP shared inbox", source_kind: "Shared mailbox folder", active: true,
+      unused_days: null, set_by: null, set_at: null },
+    { kind: "forwarding_address", target_id: "addr-1", workspace_id: "ap", label: "Client notices", source_kind: "Forwarding address", active: true,
+      unused_days: 365, set_by: "priya", set_by_name: "Priya Raman", set_at: "2026-12-10T10:00:00+00:00" }],
   uploads: [
     { upload_id: "up-1", title: "Northwind contract.pdf", media_type: "application/pdf", size_bytes: 40211, submitted_at: "2026-12-01T09:00:00+00:00",
       status: "quarantined", screening_status: "clean", review_status: "not_assigned", receipt_id: "rc-1", scan_job_status: "clean", scan_attempts: 1 },
@@ -286,6 +291,15 @@ createServer(async (req, res) => {
       return send(res, 200, { retention: state.retention });
     }
     if (p === "/v1/admin/retention") return send(res, 200, { retention: state.retention });
+    if (p === "/v1/admin/retention/sources") return send(res, 200, { sources: state.sourceRetention });
+    const keep = p.match(/^\/v1\/admin\/retention\/sources\/(connection|forwarding_address)\/([^/]+)$/);
+    if (keep && req.method === "PUT") {
+      const days = JSON.parse(body).unused_days;
+      if (days !== null && (days < 30 || days > 3650)) return send(res, 422, { detail: "Keep unused items 30 to 3650 days, or keep everything" });
+      state.sourceRetention = state.sourceRetention.map((s) => s.kind === keep[1] && s.target_id === decodeURIComponent(keep[2])
+        ? { ...s, unused_days: days, set_by: "owner", set_at: "2026-12-18T10:00:00+00:00" } : s);
+      return send(res, 200, { sources: state.sourceRetention });
+    }
     if (p === "/v1/admin/operations") return send(res, 200, { operations: { answers_queued: 2, answers_oldest_queued_seconds: 14, answers_1h: 31,
       answers_failed_1h: 0, ingestion_backlog: 1, ingestion_failed: 1, extraction_backlog: 0, extraction_failed: 0, index_backlog: 3,
       notifications_pending: 0, teams_replies_failed_1h: 0, model_calls_1h: 120, model_calls_uncertain_1h: 4, budget_used_ratio: 0.42 } });

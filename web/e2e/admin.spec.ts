@@ -81,6 +81,22 @@ test("group roles, retention and service health", async ({ page }) => {
   await page.getByLabel("Questions and answers (days, 30–3650)").fill("365");
   await save.click();
   await expect(page.getByText(/Set by owner/)).toBeVisible();
+  // Per source: removing sooner asks first and names what goes; keeping longer doesn't.
+  const sources = page.getByRole("list", { name: "Retention per source" });
+  const inbox = sources.getByRole("listitem").filter({ hasText: "AP shared inbox" });
+  await inbox.getByLabel("Unused content").selectOption("90");
+  await inbox.getByRole("button", { name: "Save" }).click();
+  await expect(inbox.getByRole("alert")).toContainText("more than 90 days ago and isn't part of a rule is permanently removed");
+  await inbox.getByRole("button", { name: "Remove after 90 days" }).click();
+  await expect(inbox).toContainText("set by owner");
+  const put = (await calls(page)).filter((c) => c.method === "PUT" && c.path.endsWith("/retention/sources/connection/conn-mail"));
+  expect(put.at(-1)?.body).toEqual({ unused_days: 90 });
+  const notices = sources.getByRole("listitem").filter({ hasText: "Client notices" });
+  await expect(notices).toContainText("set by Priya Raman");
+  await notices.getByLabel("Unused content").selectOption("");
+  await notices.getByRole("button", { name: "Save" }).click();  // keeping everything needs no confirmation
+  await expect(notices.getByRole("alert")).toHaveCount(0);
+  await expect.poll(async () => (await calls(page)).filter((c) => c.path.endsWith("/forwarding_address/addr-1")).at(-1)?.body).toEqual({ unused_days: null });
   await page.getByRole("tab", { name: "Service health" }).click();
   await expect(page.getByText("Needs a look: documents that failed; AI calls that failed, last hour.")).toBeVisible();
   await expect(page.getByText("42%")).toBeVisible();

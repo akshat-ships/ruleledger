@@ -164,6 +164,33 @@ class AdministrationTests(ChangeFixture, unittest.TestCase):
         ops = admin.operations(self.db, organization_id='a', identity=self.me())
         self.assertEqual(ops['answers_queued'], 0)
 
+    def connection(self):
+        from ruleledger.persistence.connectors import create_connection
+        return create_connection(self.db, organization_id='a', workspace_id='ap', identity=self.who['owner'], provider='microsoft-mailbox',
+                                 collection_id='box', identity_issuer=self.who['owner'].issuer)
+
+    def test_retention_per_source_lists_connections_and_addresses_and_checks_bounds(self):
+        from ruleledger.persistence import administration as admin
+        from ruleledger.persistence.inbound_email import create_address
+        kw = dict(organization_id='a', identity=self.me())
+        connection = self.connection()
+        address = create_address(self.db, **self.scope, identity=self.who['owner'], label='Client notices', allowed_domains=['northwind.example'],
+                                 audience='workspace')['address_id']
+        listed = {(s['kind'], s['target_id']): s for s in admin.source_retention(self.db, **kw)}
+        self.assertEqual(listed[('connection', connection)]['source_kind'], 'Shared mailbox folder')
+        self.assertEqual((listed[('forwarding_address', address)]['label'], listed[('forwarding_address', address)]['unused_days']), ('Client notices', None))
+        for bad in (29, 3651, True, '90'):
+            with self.assertRaises(admin.AdminRequestRejected):
+                admin.set_source_retention(self.db, **kw, kind='connection', target_id=connection, unused_days=bad)
+        with self.assertRaises(admin.AdminRequestRejected):
+            admin.set_source_retention(self.db, **kw, kind='connection', target_id='nope', unused_days=90)
+        saved = {(s['kind'], s['target_id']): s for s in admin.set_source_retention(self.db, **kw, kind='connection', target_id=connection, unused_days=90)}
+        self.assertEqual((saved[('connection', connection)]['unused_days'], saved[('connection', connection)]['set_by']), (90, 'priya'))
+        admin.set_source_retention(self.db, **kw, kind='connection', target_id=connection, unused_days=None)  # back to keep everything
+        self.assertEqual(self.db.execute("SELECT count(*) FROM identity_audit WHERE action='source_retention_set'").fetchone()[0], 2)
+        with self.assertRaises(admin.AdminDenied):
+            admin.source_retention(self.db, organization_id='a', identity=self.who['owner'])  # owners aren't administrators
+
     def test_the_administration_role_needs_only_its_contract(self):
         from psycopg import sql
         from ruleledger.api.administration import INSERT, READ, SELECT_ONLY, UPDATE, check_administration_role
@@ -185,9 +212,12 @@ class AdministrationTests(ChangeFixture, unittest.TestCase):
                 for table, cols in grants.items():
                     self.db.execute(sql.SQL('GRANT {} ({}) ON {} TO {}').format(sql.SQL(action), sql.SQL(',').join(sql.Identifier(c) for c in cols),
                                                                                sql.Identifier(table), role))
+            connection = self.connection()
             self.db.execute(sql.SQL('SET ROLE {}').format(role))
             check_administration_role(self.db)
             kw = dict(organization_id='a', identity=self.me())
+            admin.source_retention(self.db, **kw)
+            admin.set_source_retention(self.db, **kw, kind='connection', target_id=connection, unused_days=90)
             admin.people(self.db, **kw)
             admin.suspend(self.db, **kw, principal_id='ravi', reason='Lost laptop')
             admin.lift(self.db, **kw, principal_id='ravi', reason='Found')
@@ -197,7 +227,8 @@ class AdministrationTests(ChangeFixture, unittest.TestCase):
             admin.set_retention(self.db, **kw, answer_days=365, notification_days=90, rejected_upload_days=30)
             admin.set_retention(self.db, **kw, answer_days=400, notification_days=90, rejected_upload_days=30)
             admin.operations(self.db, **kw)
-            for forbidden in ('SELECT count(*) FROM canonical_blocks', 'SELECT question FROM answer_jobs',
+            for forbidden in ('SELECT count(*) FROM canonical_blocks', 'SELECT question FROM answer_jobs', 'SELECT collection_id FROM connector_connections',
+                              'SELECT allowed_domains FROM inbound_addresses',
                               "UPDATE organization_admins SET active=true", "DELETE FROM principals"):
                 with self.assertRaises(Exception), self.db.transaction():
                     self.db.execute(forbidden)

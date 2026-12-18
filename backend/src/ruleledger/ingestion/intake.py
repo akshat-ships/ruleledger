@@ -69,8 +69,10 @@ def register_revision(connection, *, organization_id, workspace_id, source_id,
         cur.execute('SELECT content_sha256 FROM source_revisions WHERE organization_id=%s AND source_id=%s AND id=%s', scope)
         existing = cur.fetchone()
         if existing:
-            cur.execute('SELECT media_type,payload,object_key,object_size FROM revision_payloads WHERE organization_id=%s AND source_id=%s AND revision_id=%s', scope)
+            cur.execute('SELECT media_type,payload,object_key,object_size,purged_at FROM revision_payloads WHERE organization_id=%s AND source_id=%s AND revision_id=%s', scope)
             stored = cur.fetchone()
+            if stored is not None and stored[4] is not None and existing[0] == digest and stored[0] == media_type:
+                return False  # removed by erasure or retention; seeing the same content again doesn't bring it back (M55)
             if existing[0] != digest or stored is None or stored[0] != media_type or (stored[1] is not None and bytes(stored[1]) != payload) or (stored[1] is None and stored[3]!=len(payload)):
                 raise IntakeRejected('Revision identity conflict')
             return False

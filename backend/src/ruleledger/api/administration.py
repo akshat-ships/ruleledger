@@ -22,6 +22,11 @@ SELECT_ONLY = {  # column-level reads for operations counts
     'teams_replies': ('organization_id', 'status', 'created_at'),
     'inference_usage': ('organization_id', 'status', 'created_at', 'charged'),
     'inference_budgets': ('organization_id', 'monthly_limit'),
+    # Which connections and forwarding addresses exist, by name, to set retention per source (M55); never their content.
+    'connector_connections': ('organization_id', 'workspace_id', 'id', 'provider', 'status'),
+    'connector_activations': ('organization_id', 'workspace_id', 'request_id', 'connection_id'),
+    'connector_onboarding_requests': ('organization_id', 'workspace_id', 'id', 'label', 'provider'),
+    'inbound_addresses': ('organization_id', 'workspace_id', 'id', 'label', 'disabled_at'),
 }
 INSERT = {
     'identity_bindings': ('organization_id', 'issuer', 'subject', 'principal_id', 'active'),
@@ -33,6 +38,7 @@ INSERT = {
     'group_role_mappings': ('organization_id', 'workspace_id', 'group_id', 'role', 'active', 'set_by'),
     'retention_policies': ('organization_id', 'answer_days', 'notification_days', 'rejected_upload_days', 'set_by'),
     'directory_groups': ('organization_id', 'entra_group_id', 'display_name', 'active', 'set_by'),
+    'source_retention_rules': ('organization_id', 'kind', 'target_id', 'unused_days', 'set_by'),
 }
 UPDATE = {
     'principals': ('active',),
@@ -44,10 +50,11 @@ UPDATE = {
     'retention_policies': ('answer_days', 'notification_days', 'rejected_upload_days', 'set_by', 'set_at'),
     'scim_users': ('organization_id',),  # row lock only (sync reads FOR UPDATE); RLS keeps it in the organization
     'directory_groups': ('display_name', 'active', 'set_by', 'set_at'),
+    'source_retention_rules': ('unused_days', 'set_by', 'set_at'),
 }
 READ = ('principals', 'identity_bindings', 'workspace_memberships', 'principal_contacts', 'principal_suspensions', 'identity_audit',
         'governance_audit', 'group_role_mappings', 'retention_policies', 'organization_admins', 'scim_users', 'scim_groups',
-        'scim_group_members', 'workspaces', 'directory_groups', 'directory_sync_runs')
+        'scim_group_members', 'workspaces', 'directory_groups', 'directory_sync_runs', 'source_retention_rules')
 TABLES = tuple(sorted(set(READ) | set(SELECT_ONLY)))
 
 
@@ -118,6 +125,9 @@ def administration_router(settings, verified_identity, connection_factory):
         notification_days: int
         rejected_upload_days: int
 
+    class SourceRetention(Strict):
+        unused_days: int | None  # None: keep everything that came in through it
+
     router = APIRouter(prefix='/v1/admin')
     teams_tenant = settings.teams_tenant_id or settings.entra_tenant_id
 
@@ -181,6 +191,16 @@ def administration_router(settings, verified_identity, connection_factory):
     @router.put('/retention')
     def set_retention(body: Retention, identity=Depends(verified_identity)):
         return {'retention': invoke(admin.set_retention, identity, **body.model_dump())}
+
+    @router.get('/retention/sources')
+    def source_retention(identity=Depends(verified_identity)):
+        """Each connection and forwarding address, and how long what never became part of a rule is kept (M55)."""
+        return {'sources': invoke(admin.source_retention, identity)}
+
+    @router.put('/retention/sources/{kind}/{target_id}')
+    def set_source_retention(kind: Literal['connection', 'forwarding_address'], target_id: str, body: SourceRetention,
+                             identity=Depends(verified_identity)):
+        return {'sources': invoke(admin.set_source_retention, identity, kind=kind, target_id=target_id, unused_days=body.unused_days)}
 
     @router.get('/operations')
     def operations(identity=Depends(verified_identity)):

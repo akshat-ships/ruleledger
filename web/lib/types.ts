@@ -560,6 +560,20 @@ export interface AdminGroups {
   groups: { group_id: string; name: string; members: number; mappings: { workspace_id: string; role: "employee" | "reviewer" | "owner" }[] }[];
 }
 
+/** One connection or forwarding address, and how long what came in through it and never became part of a rule is kept (M55). */
+export interface SourceRetention {
+  kind: "connection" | "forwarding_address";
+  target_id: string;
+  workspace_id: string;
+  label: string;
+  source_kind: string;
+  active: boolean;
+  unused_days: number | null;  // null: keep everything
+  set_by: string | null;
+  set_by_name?: string | null;
+  set_at: string | null;
+}
+
 export interface RetentionPolicy {
   answer_days: number;
   notification_days: number;

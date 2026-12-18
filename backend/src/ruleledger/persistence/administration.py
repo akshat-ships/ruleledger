@@ -6,6 +6,9 @@ command line behave the same. Purging a source and erasing a person stay command
 and need two named people plus object-store rights.
 """
 
+import json
+from uuid import uuid4
+
 from ruleledger.persistence.authorization import IdentityReference
 
 
@@ -176,6 +179,55 @@ def set_retention(connection, *, organization_id, identity, answer_days, notific
         erasure.set_retention(connection, organization_id=organization_id, answer_days=answer_days, notification_days=notification_days,
                               rejected_upload_days=rejected_upload_days, actor=actor)
     return retention(connection, organization_id=organization_id, identity=identity)
+
+
+def _provider_name(provider):
+    from ruleledger.persistence.connections import KINDS
+    return KINDS.get(provider, provider)
+
+
+def source_retention(connection, *, organization_id, identity):
+    """Each connection and forwarding address with its retention rule; the default keeps everything."""
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+        rules = {(k, t): (d, by, at) for k, t, d, by, at in cur.execute(
+            'SELECT kind,target_id,unused_days,set_by,set_at FROM source_retention_rules WHERE organization_id=%s', (organization_id,)).fetchall()}
+        rows = [('connection', i, w, label or _provider_name(provider), _provider_name(provider), status != 'disconnected')
+                for i, w, provider, status, label in cur.execute('''SELECT c.id,c.workspace_id,c.provider,c.status,q.label FROM connector_connections c
+                    LEFT JOIN connector_activations a ON (a.organization_id,a.connection_id)=(c.organization_id,c.id)
+                    LEFT JOIN connector_onboarding_requests q ON (q.organization_id,q.workspace_id,q.id)=(a.organization_id,a.workspace_id,a.request_id)
+                    WHERE c.organization_id=%s ORDER BY c.workspace_id,q.label,c.id''', (organization_id,)).fetchall()]
+        rows += [('forwarding_address', i, w, label, 'Forwarding address', disabled is None)
+                 for i, w, label, disabled in cur.execute('''SELECT id,workspace_id,label,disabled_at FROM inbound_addresses
+                    WHERE organization_id=%s ORDER BY workspace_id,label,id''', (organization_id,)).fetchall()]
+        from ruleledger.persistence.people import profiles
+        known = profiles(cur, organization_id, sorted({r[1] for r in rules.values()}))
+    out = []
+    for kind, target, workspace, label, what, live in rows:
+        days, by, at = rules.get((kind, target), (None, None, None))
+        out.append(dict(kind=kind, target_id=target, workspace_id=workspace, label=label, source_kind=what, active=live,
+                        unused_days=days, set_by=by, set_by_name=(known.get(by) or {}).get('name') if by else None, set_at=at))
+    return out
+
+
+def set_source_retention(connection, *, organization_id, identity, kind, target_id, unused_days):
+    if kind not in ('connection', 'forwarding_address'):
+        raise AdminRequestRejected('Unknown kind of source')
+    if unused_days is not None and (type(unused_days) is not int or not 30 <= unused_days <= 3650):
+        raise AdminRequestRejected('Keep unused items 30 to 3650 days, or keep everything')
+    with connection.transaction(), connection.cursor() as cur:
+        actor = _admin(cur, organization_id, identity)
+        exists = cur.execute('SELECT 1 FROM connector_connections WHERE organization_id=%s AND id=%s' if kind == 'connection'
+                             else 'SELECT 1 FROM inbound_addresses WHERE organization_id=%s AND id=%s', (organization_id, target_id)).fetchone()
+        if exists is None:
+            raise AdminRequestRejected('No such connection or address')
+        cur.execute('''INSERT INTO source_retention_rules (organization_id,kind,target_id,unused_days,set_by) VALUES (%s,%s,%s,%s,%s)
+            ON CONFLICT (organization_id,kind,target_id) DO UPDATE SET unused_days=EXCLUDED.unused_days,set_by=EXCLUDED.set_by,set_at=clock_timestamp()''',
+                    (organization_id, kind, target_id, unused_days, actor))
+        cur.execute('''INSERT INTO identity_audit (organization_id,id,actor,action,subject_type,subject_id,details)
+            VALUES (%s,%s,%s,'source_retention_set',%s,%s,%s::jsonb)''',
+                    (organization_id, str(uuid4()), actor, kind, target_id, json.dumps({'unused_days': unused_days})))
+    return source_retention(connection, organization_id=organization_id, identity=identity)
 
 
 def operations(connection, *, organization_id, identity):
