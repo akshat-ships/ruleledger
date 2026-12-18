@@ -20,7 +20,8 @@ mail system: CC or forward the email and it is captured.
   sender wrote are ignored. Triage still labels spoofs as a second layer.
 - Kept mail becomes `manual:email-<hash of organization + Message-ID>` (inside the existing manual-source RLS
   boundary; no new insert path into source tables), one revision per distinct content, parsed, triaged and extracted
-  like any email; attachments are listed, not parsed. The address's audience is recorded for it.
+  like any email. The address's audience is recorded for it. Readable attachments (PDF, Office, CSV, images; up to ten,
+  signature-checked) become sources of their own with the same audience (updated M54: this line said they were not parsed).
 - Every arrival is logged with outcome, sender domain and a Message-ID hash; no content or addresses for refusals.
 - A dedicated database role with an exact column contract and a startup check.
 
@@ -28,5 +29,4 @@ mail system: CC or forward the email and it is captured.
 
 - Clients on any mail system can feed rule changes; owners see kept and refused counts per address.
 - Mail from senders whose domains do not publish DMARC is refused; the owner sees it counted as refused.
-- Attachments (a revised SOP sent as a PDF) are not taken from the email; they still go through upload quarantine.
 - Needs the deployment to run an inbound mail service and relay; not wired in any runtime yet.
