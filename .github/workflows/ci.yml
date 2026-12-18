@@ -268,6 +268,44 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+  site:
+    # The nekora.app site and operator console (M56): its own app, its own small database.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: site_test
+          POSTGRES_PASSWORD: local-ci-test-only
+          POSTGRES_DB: site_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      SITE_TEST_DATABASE_URL: postgresql://site_test:local-ci-test-only@localhost:5432/site_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run check:tokens
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:unit
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
   document-parsers:
     runs-on: ubuntu-latest
     steps:
