@@ -176,7 +176,7 @@ class ErasureTests(matrix.AccessMatrixTests):
 
     def test_retention_removes_old_content_but_never_logs(self):
         from ruleledger.persistence.erasure import apply_retention, set_retention
-        self.assertEqual(apply_retention(self.db, organization_id='a'), {'policy': None})  # nothing by time until set
+        self.assertEqual(apply_retention(self.db, organization_id='a'), {'policy': None, 'unused_source_items': 0})  # nothing by time until set
         jobs = self.answered_jobs('ravi')
         self.db.execute("UPDATE answer_jobs SET created_at=now()-interval '400 days' WHERE id=%s", (jobs['R1'],))
         self.db.execute("UPDATE notifications SET created_at=now()-interval '400 days', status='sent', channel='email', settled_at=now() WHERE principal_id='ravi'")
