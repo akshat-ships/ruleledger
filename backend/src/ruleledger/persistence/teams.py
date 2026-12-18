@@ -81,10 +81,16 @@ def _settle(connection, organization_id, job_id, status):
 
 def _reviewers(connection, organization_id, workspace_id, identity):
     asker = _principal(connection, organization_id, workspace_id, identity)
-    return [{'reviewer_id': r[0], 'role': r[1]} for r in connection.execute('''SELECT m.principal_id,m.role FROM workspace_memberships m
+    rows = connection.execute('''SELECT m.principal_id,m.role FROM workspace_memberships m
         JOIN principals p ON (p.organization_id,p.id)=(m.organization_id,m.principal_id)
         WHERE m.organization_id=%s AND m.workspace_id=%s AND m.active AND p.active AND m.role IN ('owner','reviewer') AND m.principal_id<>%s
-        ORDER BY m.principal_id LIMIT 20''', (organization_id, workspace_id, asker or '')).fetchall()]
+        ORDER BY m.principal_id LIMIT 20''', (organization_id, workspace_id, asker or '')).fetchall()
+    from ruleledger.persistence.people import profiles
+    with connection.cursor() as cur:
+        known = profiles(cur, organization_id, [r[0] for r in rows])
+    # Experts are offered by name and department (M52); the principal ID stays the value sent back.
+    return [{'reviewer_id': p, 'role': role, 'name': (known.get(p) or {}).get('name'), 'department': (known.get(p) or {}).get('department')}
+            for p, role in rows]
 
 
 def render(connection, organization_id, row, *, app_url, detail):

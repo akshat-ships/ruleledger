@@ -8,7 +8,7 @@ import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, Stat, useToast } from "@/components/ui/Primitives";
 import { ApiError, WORKSPACE, adminApi } from "@/lib/client";
-import { cx, fmtDateTime } from "@/lib/format";
+import { cx, fmtDateTime, personLabel } from "@/lib/format";
 import type { AdminAccount, AdminGroups, AdminPerson, Operations, RetentionPolicy } from "@/lib/types";
 
 type Tab = "directory" | "people" | "groups" | "retention" | "operations";
@@ -72,7 +72,7 @@ function People() {
     adminApi<{ people: AdminPerson[] }>("/people").then((r) => { setPeople(r.people); setError(""); }, (e) => setError(message(e, "Could not load people.")));
   }, []);
   useEffect(load, [load]);
-  const shown = useMemo(() => (people ?? []).filter((p) => p.principal_id.toLowerCase().includes(filter.trim().toLowerCase())), [people, filter]);
+  const shown = useMemo(() => (people ?? []).filter((p) => `${p.name ?? ""} ${p.principal_id}`.toLowerCase().includes(filter.trim().toLowerCase())), [people, filter]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!people) return <SkeletonRows rows={5} height="h-12" />;
   const suspended = people.filter((p) => p.suspended).length;
@@ -106,9 +106,9 @@ function PersonRow({ person: p, open, onToggle, onChanged }: { person: AdminPers
   const linked = p.accounts.filter((a) => a.active && a.kind !== "other");
   return (
     <div>
-      <button type="button" onClick={onToggle} aria-expanded={open} aria-label={`Person ${p.principal_id}`}
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-label={`Person ${personLabel(p.name, p.principal_id)}`}
         className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left hover:bg-fill/60">
-        <span className="min-w-[10rem] flex-1 font-medium text-ink">{p.principal_id}</span>
+        <span className="min-w-[10rem] flex-1"><span className="block font-medium text-ink">{personLabel(p.name, p.principal_id)}</span>{p.name && <span className="block font-mono text-[12px] text-muted">{p.principal_id}</span>}</span>
         <span className="flex flex-wrap gap-1.5">
           <Pill tone={s.tone} dot={s.dot}>{s.label}</Pill>
           {p.admin && <Pill tone="outline" icon={ShieldCheck}>Administrator</Pill>}
@@ -172,7 +172,7 @@ function PersonPanel({ person: p, onChanged }: { person: AdminPerson; onChanged:
             ) : (
               <Button variant="danger" icon={ShieldOff} busy={busy} disabled={reason.trim().length < 3}
                 onClick={() => act(() => adminApi(`/people/${id}/suspension`, { method: "POST",
-                  body: { reason: reason.trim(), reference: reference.trim() || null } }), `${p.principal_id} suspended`)}>
+                  body: { reason: reason.trim(), reference: reference.trim() || null } }), `${personLabel(p.name, p.principal_id)} suspended`)}>
                 Suspend now
               </Button>
             )}
@@ -376,7 +376,7 @@ function Retention() {
         {error && <ErrorNote message={error} />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-mono text-[12px] text-muted">
-            {policy ? `Set by ${policy.set_by} · ${fmtDateTime(policy.set_at)}` : "Not set: nothing is removed automatically"}
+            {policy ? `Set by ${personLabel(policy.set_by_name, policy.set_by)} · ${fmtDateTime(policy.set_at)}` : "Not set: nothing is removed automatically"}
           </p>
           <Button variant="primary" icon={Archive} busy={busy} disabled={numbers.some((n) => n === null)} onClick={save}>Save</Button>
         </div>

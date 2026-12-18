@@ -58,9 +58,11 @@ def people(connection, *, organization_id, identity):
                                   (organization_id,)).fetchall()
         bindings = cur.execute('''SELECT principal_id,issuer,subject,active FROM identity_bindings WHERE organization_id=%s''',
                                (organization_id,)).fetchall()
+        from ruleledger.persistence.people import profiles
+        known = profiles(cur, organization_id, [r[0] for r in rows])
     out = []
     for pid, active, reason, since, admin, provisioned in rows:
-        out.append(dict(principal_id=pid, active=active, suspended=reason is not None, suspension_reason=reason, suspended_at=since,
+        out.append(dict(principal_id=pid, name=(known.get(pid) or {}).get('name'), active=active, suspended=reason is not None, suspension_reason=reason, suspended_at=since,
                         admin=admin, provisioned=provisioned,
                         workspaces=[dict(workspace_id=w, role=r, active=a) for p, w, r, a in memberships if p == pid],
                         accounts=[dict(kind=_kind(i), scope=i.rsplit(':', 1)[-1] if _kind(i) in ('teams', 'slack') else None, subject=s, active=a)
@@ -157,7 +159,11 @@ def retention(connection, *, organization_id, identity):
         _admin(cur, organization_id, identity)
         row = cur.execute('''SELECT answer_days,notification_days,rejected_upload_days,set_by,set_at FROM retention_policies
             WHERE organization_id=%s''', (organization_id,)).fetchone()
-    return None if row is None else dict(zip(('answer_days', 'notification_days', 'rejected_upload_days', 'set_by', 'set_at'), row))
+        if row is None:
+            return None
+        from ruleledger.persistence.people import profiles
+        name = (profiles(cur, organization_id, [row[3]]).get(row[3]) or {}).get('name')
+    return dict(zip(('answer_days', 'notification_days', 'rejected_upload_days', 'set_by', 'set_at'), row), set_by_name=name)
 
 
 def set_retention(connection, *, organization_id, identity, answer_days, notification_days, rejected_upload_days):

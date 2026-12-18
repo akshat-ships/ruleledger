@@ -123,8 +123,8 @@ class OperationsDatabaseTests(unittest.TestCase):
         queue = {q['candidate_id']: q for q in review_queue(self.db, **self.scope, identity=self.who['owner'], now=later)}
         self.assertEqual((queue[bank]['risk'], queue[bank]['overdue']), ('high', True))  # 1 working day target
         self.assertEqual((queue[price]['risk'], queue[price]['overdue']), ('normal', False))  # 3 working days target
-        self.assertEqual(list(queue[bank]), ['candidate_id', 'reviewer_id', 'risk', 'requires', 'reviewer_allowed', 'assigned_at',
-                                             'due_at', 'overdue', 'waiting_hours'])  # no statements
+        self.assertEqual(list(queue[bank]), ['candidate_id', 'topic', 'rule', 'reviewer_id', 'risk', 'requires', 'reviewer_allowed', 'assigned_at',
+                                             'due_at', 'overdue', 'waiting_hours', 'reviewer_name'])  # names only, no statements
         set_review_targets(self.db, **self.scope, identity=self.who['owner'], high_risk_days=1, normal_days=1)
         self.assertTrue(all(q['overdue'] for q in review_queue(self.db, **self.scope, identity=self.who['owner'], now=later)))
         self.db.execute("UPDATE revision_access_grants SET revoked_at=now() WHERE principal_id='head'")

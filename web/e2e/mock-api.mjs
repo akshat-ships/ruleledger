@@ -56,11 +56,11 @@ const fresh = () => ({
   ],
   setup: {
     topics: [
-      { topic_id: "t1", label: "Price tolerance", risk: "normal", risk_basis: "default", rationale: null, owners: [{ principal_id: "priya", applicability: { client: "Northwind" } }] },
+      { topic_id: "t1", label: "Price tolerance", risk: "normal", risk_basis: "default", rationale: null, owners: [{ principal_id: "priya", principal_name: "Priya Raman", applicability: { client: "Northwind" } }] },
       { topic_id: "t2", label: "Vendor bank details", risk: "high", risk_basis: 'default for "bank details" topics', rationale: null, owners: [] },
     ],
     review_targets: { high_risk_days: 2, normal_days: 5 },
-    members: [{ principal_id: "owner", role: "owner", contacts: [] }, { principal_id: "priya", role: "reviewer", contacts: [{ channel: "email", address: "p***@contoso.example" }] },
+    members: [{ principal_id: "owner", role: "owner", contacts: [] }, { principal_id: "priya", principal_name: "Priya Raman", role: "reviewer", contacts: [{ channel: "email", address: "p***@contoso.example" }] },
       { principal_id: "ravi", role: "reviewer", contacts: [] }, { principal_id: "clerk", role: "employee", contacts: [] }],
   },
   chains: [{ chain_id: "ch-1", risk: "high", name: "Client sign-off", created_by: "owner", created_at: "2026-11-01T09:00:00+00:00", steps: [
@@ -94,7 +94,7 @@ const fresh = () => ({
     collection_id: "mbx-ap-changes!INBOX1", next_sync_at: minutesAgo(0), last_change_at: null, changed_7d: 0, waiting: 0,
     triage_30d: { kept: 1, questions: 0, discussion: 2, dropped: 9 } }],
   impactRules: 2,
-  adminQueue: [{ request_id: "req-9", collection_id: "T0RULES1!!C0APFLOOR", requested_by: "priya", requested_at: "2026-12-04T09:00:00Z", provider: "slack-channel", label: "Kestrel channel", sender_domains: null },
+  adminQueue: [{ request_id: "req-9", collection_id: "T0RULES1!!C0APFLOOR", requested_by: "priya", requested_by_name: "Priya Raman", requested_at: "2026-12-04T09:00:00Z", provider: "slack-channel", label: "Kestrel channel", sender_domains: null },
     { request_id: "req-10", collection_id: "mbx-client!INBOX2", requested_by: "priya", requested_at: "2026-12-04T09:30:00Z", provider: "microsoft-mailbox", label: "Client inbox", sender_domains: ["northwind.example"] }],
   clients: [{ principal_id: "client-1", display_name: "Anita Rao", company: "Northwind", email: "a***@northwind.example", added_at: "2026-11-01T09:00:00+00:00" }],
   linkUsed: false,
@@ -175,7 +175,7 @@ const answered = (question) => ({
 const changes = [
   { change_id: "pub-2", claim_id: "c1", topic: "Price tolerance", label: "percent of line value", applicability: "{}", version_id: "v1",
     statement: "Price tolerance is 2% of line value.", effective_from: "2026-05-01T00:00:00+00:00", effective_to: null,
-    previous_statement: "Price tolerance is 1% of line value.", kind: "changed", approved_by: "priya", published_at: "2026-04-20T10:00:00+00:00",
+    previous_statement: "Price tolerance is 1% of line value.", kind: "changed", approved_by: "priya", approved_by_name: "Priya Raman", published_at: "2026-04-20T10:00:00+00:00",
     risk: "high", acknowledged_at: null },
   { change_id: "pub-1", claim_id: "c2", topic: "Payments", label: "run days", applicability: "{}", version_id: "v9",
     statement: "Payments run on Fridays.", effective_from: "2026-01-01T00:00:00+00:00", effective_to: null, previous_statement: null,
@@ -563,7 +563,7 @@ createServer(async (req, res) => {
     return send(res, 200, { status: real ? "real_change" : "not_a_change", proposal_id: real && dropDecision[1] === "drop-1" ? "prop-9" : null });
   }
   if (p === `${W}/governance/submissions` && req.method === "GET") return send(res, 200, { submissions: [{ submission_id: "sub-1", kind: "expert_reply", job_id: "j",
-    author_id: "priya", title: "Expert reply: Does the 2% apply to Contoso?", messages: ["Does the 2% apply to Contoso?", "Yes, there is no client exception."],
+    author_id: "priya", author_name: "Priya Raman", title: "Expert reply: Does the 2% apply to Contoso?", messages: ["Does the 2% apply to Contoso?", "Yes, there is no client exception."],
     submitted_at: "2026-12-01T10:00:00+00:00" },
     { submission_id: "fwd-1", kind: "forwarded_message", job_id: null, author_id: "ravi", title: "From Teams: Northwind: tolerance 3% from Monday",
       messages: ["Northwind: tolerance 3% from Monday", "Price tolerance for Northwind"], submitted_at: "2026-12-16T10:20:00+00:00" },
@@ -589,7 +589,7 @@ createServer(async (req, res) => {
   if (p === `${W}/governance/approval-alerts`) return send(res, 200, { alerts: [
     { candidate_id: "cand-2", step: "Client", kind: "escalation", due_at: "2026-12-04T10:00:00Z", raised_at: "2026-12-04T10:01:00Z", notify: ["meena"] },
     { candidate_id: "cand-2", step: "Client", kind: "reminder", due_at: "2026-12-04T10:00:00Z", raised_at: "2026-12-03T10:00:00Z", notify: ["client-1"] }] });
-  if (p === `${W}/governance/review-queue`) return send(res, 200, { reviews: [{ candidate_id: "cand-2", reviewer_id: "ravi", risk: "high", requires: "topic_owner",
+  if (p === `${W}/governance/review-queue`) return send(res, 200, { reviews: [{ candidate_id: "cand-2", topic: "Vendor bank details", rule: "change verification", reviewer_id: "ravi", risk: "high", requires: "topic_owner",
     reviewer_allowed: false, due_at: "2026-11-28T10:00:00+00:00", overdue: true, waiting_hours: 90 }] });
   if (p === `${W}/capture/questions`) return send(res, 200, { questions: [
     { key: "subject", label: "About", ask: "Who or what is this about?", required: true },
@@ -636,7 +636,7 @@ createServer(async (req, res) => {
         decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-15T11:00:00Z", note: "Not a rule", found_waiting: 0, changes: [] },
       { id: "mtg-1", kind: "meeting", title: "Meeting: Northwind weekly", sent_at: "2026-12-14T10:20:00Z", status: "waiting_owner",
         decided_by: null, decided_at: null, note: null, found_waiting: 0, changes: [] }] });
-  if (p === `${W}/questions/escalated`) return send(res, 200, { questions: [{ job_id: "j", question: "Is TDS deducted on Contoso freight?", expert_id: "priya",
+  if (p === `${W}/questions/escalated`) return send(res, 200, { questions: [{ job_id: "j", question: "Is TDS deducted on Contoso freight?", expert_id: "priya", expert_name: "Priya Raman",
     review_status: "resolved", escalated_at: "2026-12-01T10:00:00+00:00", reply: "waiting for owner" }] });
   if (p === `${W}/answers` && req.method === "POST") {
     const id = `job-${calls.length}`;

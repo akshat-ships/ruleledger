@@ -1,6 +1,6 @@
 """Review response targets, the overdue queue and the governance audit export (owners only).
 
-Overdue items and audit rows carry identifiers, roles, timestamps and rationales, never rule
+Overdue items and audit rows carry identifiers, names, topic and rule names, roles, timestamps and rationales, never rule
 statements or evidence text. The overdue queue lists only candidates whose evidence the owner
 can read. Exporting the audit is itself audited.
 """
@@ -53,21 +53,27 @@ def review_queue(connection, *, organization_id, workspace_id, identity, now=Non
         now = utc_instant(now) if now is not None else cur.fetchone()[0]
         targets = _targets(cur, scope)
         cur.execute("""SELECT r.candidate_id,r.reviewer_id,(SELECT max(e.recorded_at) FROM candidate_review_events e
-                WHERE (e.organization_id,e.workspace_id,e.candidate_id)=(r.organization_id,r.workspace_id,r.candidate_id) AND e.action='assigned')
-            FROM candidate_reviews r WHERE r.organization_id=%s AND r.workspace_id=%s AND r.status='pending'
+                WHERE (e.organization_id,e.workspace_id,e.candidate_id)=(r.organization_id,r.workspace_id,r.candidate_id) AND e.action='assigned'),
+                t.label,c.label
+            FROM candidate_reviews r
+            JOIN candidates k ON (k.organization_id,k.workspace_id,k.id)=(r.organization_id,r.workspace_id,r.candidate_id)
+            LEFT JOIN claim_catalog c ON (c.organization_id,c.workspace_id,c.claim_id)=(k.organization_id,k.workspace_id,k.claim_id)
+            LEFT JOIN knowledge_topics t ON (t.organization_id,t.workspace_id,t.id)=(c.organization_id,c.workspace_id,c.topic_id)
+            WHERE r.organization_id=%s AND r.workspace_id=%s AND r.status='pending'
             ORDER BY r.candidate_id LIMIT 1000""", scope)
         out = []
-        for candidate_id, reviewer_id, assigned_at in cur.fetchall():
+        for candidate_id, reviewer_id, assigned_at, topic, rule in cur.fetchall():
             cur.execute('SELECT source_id,revision_id,locator FROM candidate_evidence WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s',
                         (*scope, candidate_id))
             if assigned_at is None or not evidence_accessible(cur, organization_id, owner, cur.fetchall()):
                 continue
             policy = evaluate_policy(cur, scope, candidate_id=candidate_id, reviewer_id=reviewer_id)
             due = add_working_days(assigned_at, targets[policy['risk']])
-            out.append(dict(candidate_id=candidate_id, reviewer_id=reviewer_id, risk=policy['risk'], requires=policy['requires'],
+            out.append(dict(candidate_id=candidate_id, topic=topic, rule=rule, reviewer_id=reviewer_id, risk=policy['risk'], requires=policy['requires'],
                             reviewer_allowed=policy['allowed'], assigned_at=assigned_at, due_at=due, overdue=now > due,
                             waiting_hours=round((now - assigned_at).total_seconds() / 3600, 1)))
-        return sorted(out, key=lambda item: item['due_at'])
+        from ruleledger.persistence.people import name_fields
+        return sorted(name_fields(cur, organization_id, workspace_id, out, 'reviewer_id'), key=lambda item: item['due_at'])
 
 
 def export_audit(connection, *, organization_id, workspace_id, identity, since, until, limit=MAX_EXPORT):

@@ -94,6 +94,7 @@ export interface Change {
   previous_hidden?: boolean;
   kind: "new" | "changed" | "retired";
   approved_by: string;
+  approved_by_name?: string | null;
   published_at: string;
   risk: "normal" | "high";
   acknowledged_at: string | null;
@@ -210,6 +211,7 @@ export interface Submission {
   kind: "expert_reply" | "know_how" | "forwarded_message" | "meeting_transcript";  // forwarded: "Send to Ruleledger"; transcript: a meeting the app was added to
   job_id: string | null;
   author_id: string;
+  author_name?: string | null;
   title: string;
   messages: string[];
   submitted_at: string;
@@ -217,7 +219,10 @@ export interface Submission {
 
 export interface QueueItem {
   candidate_id: string;
+  topic?: string | null;
+  rule?: string | null;
   reviewer_id: string;
+  reviewer_name?: string | null;
   risk: string;
   requires: string;
   reviewer_allowed: boolean;
@@ -237,6 +242,7 @@ export interface Escalated {
   job_id: string;
   question: string;
   expert_id: string;
+  expert_name?: string | null;
   review_status: string;
   escalated_at: string;
   reply: string;
@@ -323,13 +329,13 @@ export interface SetupTopic {
   risk: "normal" | "high";
   risk_basis: string;
   rationale: string | null;
-  owners: { principal_id: string; applicability: Applicability }[];
+  owners: { principal_id: string; principal_name?: string | null; applicability: Applicability }[];
 }
 
 export interface Setup {
   topics: SetupTopic[];
   review_targets: { high_risk_days: number; normal_days: number };
-  members: { principal_id: string; role: "employee" | "reviewer" | "owner"; contacts: { channel: string; address: string }[] }[];
+  members: { principal_id: string; principal_name?: string | null; role: "employee" | "reviewer" | "owner"; contacts: { channel: string; address: string }[] }[];
 }
 
 export interface Entity {
@@ -538,6 +544,7 @@ export interface AdminAccount {
 
 export interface AdminPerson {
   principal_id: string;
+  name?: string | null;
   active: boolean;
   suspended: boolean;
   suspension_reason: string | null;
@@ -558,6 +565,7 @@ export interface RetentionPolicy {
   notification_days: number;
   rejected_upload_days: number;
   set_by: string;
+  set_by_name?: string | null;
   set_at: string;
 }
 

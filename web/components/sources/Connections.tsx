@@ -7,7 +7,7 @@ import { ForwardingAddresses } from "@/components/sources/ForwardingAddresses";
 import { Select, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ApiError, api } from "@/lib/client";
-import { fmtAgo, fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtAgo, fmtDate, fmtDateTime, personLabel } from "@/lib/format";
 
 type Provider = "microsoft-teams-channel" | "slack-channel" | "microsoft-mailbox" | "microsoft-drive" | "microsoft-teams-transcripts" | "google-drive"
   | "gmail-label";
@@ -19,6 +19,7 @@ interface Connection {
   label: string;
   status: string;
   requested_by: string;
+  requested_by_name?: string | null;
   requested_at: string;
   reviewed_at: string | null;
   sources: number;
@@ -41,7 +42,7 @@ interface Triage { kept: number; questions: number; discussion: number; dropped:
 
 interface Impact { request_id: string; sources: number; rules: number; examples: string[] }
 
-interface AdminRequest { request_id: string; collection_id: string; requested_by: string; requested_at: string; provider: Provider; label: string | null;
+interface AdminRequest { request_id: string; collection_id: string; requested_by: string; requested_by_name?: string | null; requested_at: string; provider: Provider; label: string | null;
   sender_domains: string[] | null }
 
 /** What each kind of connection reads, in the words an owner would use. */
@@ -196,7 +197,7 @@ function AdminQueue() {
             <Card as="li" key={r.request_id} className="space-y-2 p-4">
               <p className="text-sm font-semibold text-ink">{r.label ?? r.collection_id} <span className="font-normal text-muted">· {KINDS.find((k) => k.value === r.provider)?.label}</span></p>
               <p className="text-xs text-muted">{READS[r.provider]}</p>
-              <p className="font-mono text-[12px] text-muted">{r.collection_id} · asked by {r.requested_by} on {fmtDate(r.requested_at)}</p>
+              <p className="font-mono text-[12px] text-muted">{r.collection_id} · asked by {personLabel(r.requested_by_name, r.requested_by)} on {fmtDate(r.requested_at)}</p>
               {MAIL.includes(r.provider) && (
                 <p className="flex items-center gap-1 text-xs text-muted">
                   <Mail className="h-3 w-3" aria-hidden />
@@ -444,7 +445,7 @@ export function Connections() {
                   <p className="text-xs text-muted">
                     {READS[c.provider]}: <span className="break-all font-mono text-[12px]">{c.collection_id}</span>
                   </p>
-                  {!live && <p className="text-xs text-muted">Asked by {c.requested_by} on {fmtDate(c.requested_at)}</p>}
+                  {!live && <p className="text-xs text-muted">Asked by {personLabel(c.requested_by_name, c.requested_by)} on {fmtDate(c.requested_at)}</p>}
                   {live && <Freshness c={c} />}
                   {live && c.triage_30d && <FilterResult t={c.triage_30d} />}
                   {live && c.readers && <p className="text-xs text-muted">Readable by: <span className="text-ink">{c.readers}</span></p>}
