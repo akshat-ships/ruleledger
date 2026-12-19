@@ -24,8 +24,18 @@ variable "runtime_secret_arns" {
   default = {}
 }
 variable "worker_model_ids" {
-  type    = map(set(string))
-  default = {}
+  type        = map(set(string))
+  default     = {}
+  description = "Bedrock model IDs per worker lane (the task roles' IAM grants). Empty when model_provider is foundry."
+}
+variable "model_provider" {
+  type        = string
+  default     = "bedrock"
+  description = "The workers' one model provider (ADR-127): bedrock, or foundry (Claude and embeddings on Microsoft Foundry, US Data Zone Standard only; the workers reach it over HTTPS through the NAT gateway). No fallback between them."
+  validation {
+    condition     = contains(["bedrock", "foundry"], var.model_provider)
+    error_message = "model_provider is bedrock or foundry."
+  }
 }
 variable "enable_private_ingress" {
   type    = bool
@@ -91,7 +101,11 @@ locals {
   public_subnets = local.egress || local.public_ingress
   # The web server calls the API inside the VPC (ADR-111), so a public load balancer needs no route back in.
   api_internal_url = "http://api.ruleledger.internal:8000"
-  endpoints     = var.enable_runtime ? toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sts", "bedrock-runtime"]) : toset([])
+  # Foundry (ADR-127): the workers call Microsoft over HTTPS instead of Bedrock, so they need the NAT gateway and no
+  # Bedrock endpoint or IAM grants.
+  foundry        = var.model_provider == "foundry"
+  model_egress   = var.enable_runtime && local.foundry
+  endpoints     = var.enable_runtime ? toset(concat(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sts"], local.foundry ? [] : ["bedrock-runtime"])) : toset([])
   commands = {
     api       = ["python", "-m", "uvicorn", "ruleledger.aws_runtime:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
     ingestion = ["python", "-m", "ruleledger.worker", "--factory", "ruleledger.aws_runtime:build_worker", "--lane", "ingestion"]
@@ -128,8 +142,8 @@ resource "terraform_data" "runtime_gate" {
       error_message = "Upload screening requires runtime and the ClamAV image digest."
     }
     precondition {
-      condition = !var.enable_runtime || (toset(keys(var.runtime_secret_arns)) == local.runtime_lanes && length(distinct(values(var.runtime_secret_arns))) == length(local.runtime_lanes) && alltrue([for arn in values(var.runtime_secret_arns) : can(regex("^arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$", arn))]) && toset(keys(var.worker_model_ids)) == local.worker_lanes && alltrue([for ids in values(var.worker_model_ids) : length(ids) > 0 && alltrue([for id in ids : can(regex("^((amazon|anthropic|cohere|meta|mistral|ai21|deepseek|openai|qwen)\\.[a-z0-9][a-z0-9.-]*:[0-9]+|(us|eu|apac|jp)\\.anthropic\\.[a-z0-9][a-z0-9.-]*(:[0-9]+)?)$", id))])]))
-      error_message = "Supply distinct same-account Secrets Manager ARNs and explicit worker model IDs."
+      condition = !var.enable_runtime || (toset(keys(var.runtime_secret_arns)) == local.runtime_lanes && length(distinct(values(var.runtime_secret_arns))) == length(local.runtime_lanes) && alltrue([for arn in values(var.runtime_secret_arns) : can(regex("^arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$", arn))]) && (local.foundry ? length(var.worker_model_ids) == 0 : (toset(keys(var.worker_model_ids)) == local.worker_lanes && alltrue([for ids in values(var.worker_model_ids) : length(ids) > 0 && alltrue([for id in ids : can(regex("^((amazon|anthropic|cohere|meta|mistral|ai21|deepseek|openai|qwen)\\.[a-z0-9][a-z0-9.-]*:[0-9]+|(us|eu|apac|jp|in)\\.anthropic\\.[a-z0-9][a-z0-9.-]*(:[0-9]+)?)$", id))])]))))
+      error_message = "Supply distinct same-account Secrets Manager ARNs and explicit worker model IDs (none for Foundry)."
     }
   }
   depends_on = [terraform_data.approval]
@@ -266,6 +280,20 @@ resource "aws_vpc_security_group_egress_rule" "teams_https" {
   from_port         = 443
   to_port           = 443
 }
+resource "aws_security_group" "model_egress" {
+  count       = local.model_egress ? 1 : 0
+  name        = "${local.name}-model-egress"
+  description = "Microsoft Foundry over HTTPS; ingestion and answer workers only, when model_provider is foundry (ADR-127)"
+  vpc_id      = aws_vpc.staging.id
+}
+resource "aws_vpc_security_group_egress_rule" "model_https" {
+  count             = local.model_egress ? 1 : 0
+  security_group_id = aws_security_group.model_egress[0].id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
 resource "aws_security_group" "screening" {
   count       = local.screening ? 1 : 0
   name        = "${local.name}-screening-egress"
@@ -326,7 +354,7 @@ locals {
   ) }
 }
 resource "aws_iam_role_policy" "bedrock" {
-  for_each = local.worker_lanes
+  for_each = local.foundry ? toset([]) : local.worker_lanes
   role     = aws_iam_role.task[each.key].name
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.bedrock_statements[each.key] })
 }
@@ -341,10 +369,12 @@ locals {
   # can check them. Only the screening lane joins the internet-egress group.
   # The API also joins api_direct (reachable on 8000 from web_client only); the web app joins web_client (ADR-111).
   lane_security_groups = { for lane in local.service_lanes : lane => concat(["app"], lookup({ screening = ["screening_egress"], api = ["api_direct", "identity_egress"], web = ["web_client", "identity_egress"],
-  answer = var.enable_teams ? ["teams_egress"] : [] }, lane, [])) }
+  answer = concat(var.enable_teams ? ["teams_egress"] : [], local.foundry ? ["model_egress"] : []),
+  ingestion = local.foundry ? ["model_egress"] : [] }, lane, [])) }
   security_group_ids = { app = aws_security_group.app.id, screening_egress = try(aws_security_group.screening[0].id, null),
   api_direct = try(aws_security_group.api_direct[0].id, null), web_client = try(aws_security_group.web_client[0].id, null),
-  identity_egress = try(aws_security_group.identity_egress[0].id, null), teams_egress = try(aws_security_group.teams_egress[0].id, null) }
+  identity_egress = try(aws_security_group.identity_egress[0].id, null), teams_egress = try(aws_security_group.teams_egress[0].id, null),
+  model_egress = try(aws_security_group.model_egress[0].id, null) }
   admin_secret_arn = try(aws_db_instance.staging[0].master_user_secret[0].secret_arn, "")
   application_image = "${aws_ecr_repository.application.repository_url}@${var.image_digest}"
   # The migration exits within seconds on failure; "blocking" delivers its last lines before the container stops (the
@@ -359,7 +389,7 @@ locals {
       RULELEDGER_ACCOUNT_ID = var.account_id, AWS_REGION = var.region, AWS_DEFAULT_REGION = var.region,
       RULELEDGER_DATABASE_HOST = try(aws_db_instance.staging[0].address, ""), RULELEDGER_EVIDENCE_BUCKET = aws_s3_bucket.evidence.id,
       RULELEDGER_LIVE_BEDROCK = contains(local.worker_lanes, lane) ? "1" : "0"
-    }, lane == "screening" ? { RULELEDGER_CLAMD_SOCKET = "127.0.0.1:3310" } : {}) : { name = name, value = value }],
+    }, contains(local.worker_lanes, lane) ? { RULELEDGER_MODEL_PROVIDER = var.model_provider } : {}, lane == "screening" ? { RULELEDGER_CLAMD_SOCKET = "127.0.0.1:3310" } : {}) : { name = name, value = value }],
     secrets = concat([{ name = "RULELEDGER_RUNTIME_SECRET", valueFrom = lookup(var.runtime_secret_arns, lane, "invalid") }],
       lane == "migration" ? [{ name = "RULELEDGER_DATABASE_ADMIN_PASSWORD", valueFrom = "${local.admin_secret_arn}:password::" }] : []),
     portMappings = lane == "api" ? [{ containerPort = 8000, protocol = "tcp" }] : [],

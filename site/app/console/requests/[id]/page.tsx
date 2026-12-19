@@ -70,7 +70,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 blocked={"needsTenant" in s && !tenant} />
             ))}
           </ol>
-          <TenantForm id={r.id} saved={onboarding.tenant} defaults={{ organization_name: r.company }} block={tenant ? JSON.stringify(tenant, null, 2) : null} />
+          <TenantForm id={r.id} saved={onboarding.tenant} defaults={{ organization_name: r.company, extraction_model_id: "claude-sonnet-5-5" }} block={tenant ? JSON.stringify(tenant, null, 2) : null} />
         </section>
       )}
 

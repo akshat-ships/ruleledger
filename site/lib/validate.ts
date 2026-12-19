@@ -90,6 +90,7 @@ export function checkTenant(input: Partial<Record<keyof Tenant, unknown>>): { te
 export const STEPS = [
   { key: "call", label: "Fit call held", hint: "Their process, the sources it lives in, who owns the rules." },
   { key: "entity", label: "Our legal entity is registered", hint: "Nothing is signed before Rule Ledger exists as a company." },
+  { key: "processing", label: "They accepted where AI runs", hint: "Claude and embeddings on Microsoft Foundry, US Data Zone: text is processed in the United States, with Anthropic and Microsoft as subprocessors. Named in the DPA." },
   { key: "agreement", label: "Terms and data processing addendum signed", hint: "Have both reviewed by a lawyer before the first signature." },
   { key: "tenant", label: "Tenant details complete", hint: "Microsoft tenant, first owner, workspace and model budget below.", needsTenant: true },
   { key: "deployed", label: "Deployment created with this tenant block", hint: "Paste the block into the deployment secret, then run the migration task." },

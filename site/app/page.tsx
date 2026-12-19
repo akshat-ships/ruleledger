@@ -111,6 +111,7 @@ export default function Home() {
             <h2 id="data-title" className="text-[30px] font-bold leading-tight tracking-[-0.02em] text-ink md:text-[34px]">Your data</h2>
             <ul className="space-y-4 text-[15px] leading-[1.6] text-muted">
               <li><span className="font-semibold text-ink">A deployment of your own.</span> Each company gets its own database and servers; nothing is shared with another customer.</li>
+              <li><span className="font-semibold text-ink">AI runs in the United States.</span> Answers and rule extraction use Anthropic&apos;s Claude, and search uses an OpenAI embedding model, both through Microsoft Foundry&apos;s US Data Zone. Your text is processed in the US, and Anthropic and Microsoft act as processors under your agreement with us.</li>
               <li><span className="font-semibold text-ink">Identifiers stay out of AI calls.</span> PAN, Aadhaar, bank account, card, phone and email details are masked before any text reaches the model.</li>
               <li><span className="font-semibold text-ink">Every decision is recorded.</span> Who approved which rule, when, and on what evidence, in an audit log that can be exported in full.</li>
               <li><span className="font-semibold text-ink">You decide what&apos;s kept.</span> Retention periods for questions, notifications and unused content, and erasure of a person or a source on request.</li>

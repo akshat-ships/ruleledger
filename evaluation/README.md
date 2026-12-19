@@ -117,6 +117,9 @@ what passed:
 PYTHONPATH=evaluation:backend/src python -m ruleledger_eval noise --bedrock-policy <worker policy file> --max-usd 5
 ```
 
+`run`, `capture` and `noise` also take `--foundry-policy <policy file>` for Claude on Microsoft Foundry (US Data Zone
+Standard only, ADR-127). It asks for the resource's API key without showing it; see docs/operations/FOUNDRY_SETUP.md.
+
 It reports the share dropped before extraction, the share of real changes kept, **every real change the filter
 dropped** (listed, with the label and reason the model gave), the share of real changes in what passed, attacks that
 reached extraction, the label-by-label table, end-to-end recall over all real changes, and the cost of triage and of

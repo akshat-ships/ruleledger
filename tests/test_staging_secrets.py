@@ -40,7 +40,7 @@ class StagingSecretsTests(unittest.TestCase):
     def build(self, config=None, **kwargs):
         return self.helper.build(config or self.config, database_host='ruleledger-staging.abc.ap-south-1.rds.amazonaws.com',
                                  rds_ca_pem='-----BEGIN CERTIFICATE-----\nx\n', web_client_secret=self.client_secret,
-                                 policies=self.policies, **kwargs)
+                                 **{'policies': self.policies, **kwargs})
 
     def test_each_lane_gets_only_its_own_passwords_and_the_api_signs_in_with_entra(self):
         lanes, tfvars = self.build()
@@ -132,6 +132,30 @@ class StagingSecretsTests(unittest.TestCase):
         self.config['features'] = {'release': True, 'administration': False, 'screening': False}
         with self.assertRaises(self.helper.ConfigRejected):
             self.build()
+
+    def test_foundry_workers_get_the_policy_and_key_and_no_bedrock_grants(self):
+        """ADR-127: one Foundry policy for both workers, the key only in their secrets, no IAM model grants."""
+        foundry = json.loads((ROOT / 'infrastructure/azure/foundry-policy.example.json').read_text())
+        foundry.update(organization_id='acme', resource='acme-rl', price_valid_until='2999-12-31')
+        config = {k: v for k, v in self.config.items() if k != 'bedrock_policies'}
+        config['foundry'] = {'policy': '~/private/foundry-policy.json', 'resource_group': 'rl-us'}
+        key = uuid4().hex
+        lanes, tfvars = self.build(config, policies={'ingestion': foundry, 'answer': foundry}, foundry_api_key=key)
+        for lane in ('ingestion', 'answer'):
+            self.assertEqual((lanes[lane]['foundry_policy'], lanes[lane]['foundry_api_key']), (foundry, key))
+            self.assertNotIn('bedrock_policy', lanes[lane])
+        self.assertEqual((tfvars['model_provider'], tfvars['worker_model_ids']), ('foundry', {}))
+        self.assertEqual(lanes['migration']['tenant']['extraction_model_id'], 'claude-sonnet-5-5')
+        self.assertNotIn(key, json.dumps({k: v for k, v in lanes.items() if k not in ('ingestion', 'answer')}))
+        self.assertNotIn(key, json.dumps(tfvars))
+        self.assertEqual(self.build()[1]['model_provider'], 'bedrock')
+        with self.assertRaises(self.helper.ConfigRejected):
+            self.build(config, policies={'ingestion': foundry, 'answer': foundry})  # no key
+        with self.assertRaises(self.helper.ConfigRejected):
+            self.build({**config, 'bedrock_policies': self.config['bedrock_policies']}, policies={'ingestion': foundry, 'answer': foundry},
+                       foundry_api_key=key)  # two providers
+        with self.assertRaises(self.helper.ConfigRejected):
+            self.build({**config, 'foundry': {'policy': 'x'}}, policies={'ingestion': foundry, 'answer': foundry}, foundry_api_key=key)
 
 
 class PasswordTests(unittest.TestCase):

@@ -24,7 +24,8 @@ not deployed. **No** — not in place. Last reviewed 2026-12-03.
 |---|---|---|
 | Where is customer data hosted? | In a dedicated AWS environment per customer, in a region the customer approves (Mumbai for India). | Planned (staging infrastructure as code exists; runtime not deployed) |
 | Is the environment shared with other customers? | No: one environment per customer. Within it, every row carries the organization and row-level security fences organizations and people. | Yes (application), Planned (infrastructure) |
-| Which sub-processors do you use? | AWS (hosting), the approved model provider (redacted text only), an e-mail provider if e-mail notifications are on. See DPA Schedule C. | Yes |
+| Which sub-processors do you use? | AWS (hosting), Microsoft and Anthropic for AI processing through Microsoft Foundry (redacted text only), an e-mail provider if e-mail notifications are on. See DPA Schedule C. | Yes |
+| Where is AI processing done? | In the United States: Claude and the embedding model run on Microsoft Foundry Data Zone Standard (US) deployments, checked against Azure before a deployment is configured (ADR-127). Stored data stays in the deployment's AWS region. | Built; not yet run against a live Foundry resource |
 | Is customer data used to train models? | No. Text is sent only for the customer's own processing, redacted; provider-side retention follows the provider agreement. | Yes |
 
 ## Identity and access

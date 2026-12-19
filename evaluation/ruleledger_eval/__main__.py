@@ -44,16 +44,21 @@ def run(args):
     from ruleledger_eval.run import run_suite
     suite = load_suite(args.suite)
     models = ledger = None
+    if args.bedrock_policy and args.foundry_policy:
+        raise SystemExit('--bedrock-policy and --foundry-policy are exclusive')
     if args.bedrock_policy:
         from ruleledger_eval.live import live
         models, _, ledger, label = live(args.bedrock_policy, max_usd=args.max_usd)
+    if args.foundry_policy:
+        from ruleledger_eval.live import live_foundry
+        models, _, ledger, label = live_foundry(args.foundry_policy, max_usd=args.max_usd)
     with psycopg.connect(args.database_url, autocommit=True) as connection:
         report = run_suite(connection, suite, models=models, adversaries=not args.no_adversaries)
     if ledger is not None:
         report['models'], report['cost'] = label, ledger.summary()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    stem = f"{report['suite']}-{'live' if args.bedrock_policy else report['models']}"
+    stem = f"{report['suite']}-{'live' if (args.bedrock_policy or args.foundry_policy) else report['models']}"
     (out / f'{stem}.json').write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
     (out / f'{stem}.md').write_text(markdown(report))
     print(markdown(report))
@@ -74,18 +79,25 @@ def capture(args):
                              enabled=True, max_output_tokens=2048)
         label = f'live ({args.bedrock_model})'
     ledger = None
+    if args.bedrock_policy and args.foundry_policy:
+        raise SystemExit('--bedrock-policy and --foundry-policy are exclusive')
     if args.bedrock_policy:
         if model is not None:
             raise SystemExit('--bedrock-policy and --bedrock-model are exclusive')
         from ruleledger_eval.live import live
         _, model, ledger, label = live(args.bedrock_policy, max_usd=args.max_usd)
+    if args.foundry_policy:
+        if model is not None:
+            raise SystemExit('--foundry-policy and --bedrock-model are exclusive')
+        from ruleledger_eval.live import live_foundry
+        _, model, ledger, label = live_foundry(args.foundry_policy, max_usd=args.max_usd)
     if args.oracle:
         if model is not None:
             raise SystemExit('--oracle and --bedrock-model are exclusive')
         from ruleledger_eval.capture import OracleModel
         model, label = OracleModel(suite), 'oracle (labels; measures no model)'
     try:
-        report = run_capture(suite, model=model, models_label=label)
+        report = run_capture(suite, model=model, models_label=label, context=args.context)
     except ValueError as exc:
         raise SystemExit(f'{exc} (--bedrock-policy, --bedrock-model, or --oracle to check the file)') from None
     if ledger is not None:
@@ -101,7 +113,7 @@ def capture(args):
     text = capture_markdown(report)
     if report.get('cost'):
         text += f"\n**Model spend:** ${report['cost']['spent_usd']} of a ${report['cost']['cap_usd']} cap\n"
-    stem = 'capture-live' if args.bedrock_policy else 'capture'
+    stem = 'capture-live' if (args.bedrock_policy or args.foundry_policy) else 'capture'
     (out / f'{stem}.json').write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + '\n')
     (out / f'{stem}.md').write_text(text)
     print(text)
@@ -115,12 +127,17 @@ def noise(args):
     from ruleledger_eval.capture import load_capture
     from ruleledger_eval.noise import OracleTriage, markdown as noise_markdown, score_noise
     suite = load_capture(args.suite)
-    if bool(args.bedrock_policy) == bool(args.oracle):
-        raise SystemExit('Choose --bedrock-policy (live) or --oracle (checks the scoring only)')
+    if bool(args.bedrock_policy or args.foundry_policy) == bool(args.oracle):
+        raise SystemExit('Choose --bedrock-policy/--foundry-policy (live) or --oracle (checks the scoring only)')
+    if args.bedrock_policy and args.foundry_policy:
+        raise SystemExit('--bedrock-policy and --foundry-policy are exclusive')
     ledger = None
     if args.bedrock_policy:
         from ruleledger_eval.live import live
         _, model, ledger, label = live(args.bedrock_policy, max_usd=args.max_usd)
+    elif args.foundry_policy:
+        from ruleledger_eval.live import live_foundry
+        _, model, ledger, label = live_foundry(args.foundry_policy, max_usd=args.max_usd)
     else:
         model, label = OracleTriage(suite), 'oracle (labels; measures no model)'
     report = score_noise(suite, model, ledger=ledger, end_to_end=not args.triage_only)
@@ -132,7 +149,7 @@ def noise(args):
     text = noise_markdown(report, label)
     if report.get('spend'):
         text += f"\n**Model spend:** ${report['spend']['spent_usd']} of a ${report['spend']['cap_usd']} cap\n"
-    stem = 'noise-live' if args.bedrock_policy else 'noise'
+    stem = 'noise-live' if (args.bedrock_policy or args.foundry_policy) else 'noise'
     (out / f'{stem}.json').write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + '\n')
     (out / f'{stem}.md').write_text(text)
     print(text)
@@ -172,6 +189,7 @@ def main(argv=None):
     r.add_argument('--out', default='evaluation-report')
     r.add_argument('--no-adversaries', action='store_true')
     r.add_argument('--bedrock-policy', help='Run with live Bedrock models from this worker policy file (real calls, your AWS credentials)')
+    r.add_argument('--foundry-policy', help='Run with live Microsoft Foundry deployments (US Data Zone) from this policy file (real calls; asks for the API key)')
     r.add_argument('--max-usd', type=float, default=5.0, help='Stop calling models past this spend (default 5)')
     c = commands.add_parser('capture', help='Capture accuracy on labelled conversations (dates, grouping, injection warnings; extraction with a live model)')
     c.add_argument('--suite', default=str(Path(__file__).resolve().parents[1] / 'suites/capture.json'))
@@ -179,13 +197,16 @@ def main(argv=None):
     c.add_argument('--bedrock-model', help='Also run extraction on this Bedrock model (real calls, your AWS credentials)')
     c.add_argument('--region', default='ap-south-1')
     c.add_argument('--bedrock-policy', help="Extraction on the policy's extract route, governed and capped (real calls, your AWS credentials)")
+    c.add_argument('--foundry-policy', help='Run with live Microsoft Foundry deployments (US Data Zone) from this policy file (real calls; asks for the API key)')
     c.add_argument('--max-usd', type=float, default=5.0)
+    c.add_argument('--context', type=int, default=0, help='Prior same-thread messages given as context blocks (extraction only from the target message)')
     c.add_argument('--oracle', action='store_true', help='Run extraction with an oracle built from the labels (checks the file; measures no model)')
     c.add_argument('--ledger', help='Sealing ledger: records this run and labels it first run or repeat (keep it beside the private set)')
     n = commands.add_parser('noise', help='The noise filter as production runs it: drop rate, real changes kept and lost, cost per 1,000 messages')
     n.add_argument('--suite', default=str(Path(__file__).resolve().parents[1] / 'suites/capture.json'))
     n.add_argument('--out', default='evaluation-report')
     n.add_argument('--bedrock-policy', help="Triage and extraction on the policy's extract route, governed and capped (real calls, your AWS credentials)")
+    n.add_argument('--foundry-policy', help='Run with live Microsoft Foundry deployments (US Data Zone) from this policy file (real calls; asks for the API key)')
     n.add_argument('--max-usd', type=float, default=5.0)
     n.add_argument('--oracle', action='store_true', help='Answer from the labels (checks the scoring; measures no model)')
     n.add_argument('--triage-only', action='store_true', help='Skip extraction of what passes (cheaper; no end-to-end numbers)')
