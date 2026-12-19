@@ -73,9 +73,15 @@ def ensure(connection, tenant: dict, *, organization_id: str) -> dict:
         created['budget_changed'] = before is not None and tuple(before) != (limit, tenant['calls_per_minute'])
         if created['owner']:
             grant_admin(connection, organization_id=org, principal_id=principal, actor='deployment')
-        has_policy = connection.execute('SELECT 1 FROM extraction_policies WHERE organization_id=%s AND workspace_id=%s',
+        has_policy = connection.execute('SELECT model_id FROM extraction_policies WHERE organization_id=%s AND workspace_id=%s',
                                         (org, workspace)).fetchone()
         created['extraction_policy'] = not has_policy
+        # The deployment's model provider can change (Bedrock to Foundry and back, ADR-127): queued extraction then runs
+        # on the deployment's model. Owner, approval generation and on/off stay as they are.
+        created['extraction_model_changed'] = bool(has_policy) and has_policy[0] != tenant['extraction_model_id']
+        if created['extraction_model_changed']:
+            connection.execute('UPDATE extraction_policies SET model_id=%s WHERE organization_id=%s AND workspace_id=%s',
+                               (tenant['extraction_model_id'], org, workspace))
         if not has_policy:
             configure(connection, organization_id=org, workspace_id=workspace, identity=IdentityReference(issuer, subject),
                       model_id=tenant['extraction_model_id'], enabled=True)

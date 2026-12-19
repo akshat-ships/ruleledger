@@ -11,6 +11,10 @@ looks up the database host, validates the tenant and worker policies with the ap
 one Secrets Manager secret per lane (`ruleledger-staging/<lane>`). It prints and writes no secret value: the output
 file holds secret ARNs, model IDs and settings, which go into the GitHub variable STAGING_TFVARS_JSON.
 
+The workers use one model provider: Bedrock (`bedrock_policies`, one policy file per lane) or Microsoft Foundry
+(`foundry`: one policy file for both lanes and the resource group, ADR-127). For Foundry it first confirms with the
+Azure CLI that every deployment is US Data Zone Standard, then asks for the resource's API key without echoing it.
+
 Re-running replaces every password. That is safe: each window's migration task re-provisions the roles before any
 service starts. Signed-in browser sessions end.
 """
@@ -27,7 +31,8 @@ import urllib.request
 OPTIONAL_ROLES = {'release': 'rl_release', 'administration': 'rl_administration', 'screening': 'rl_screening'}
 CONFIG_KEYS = {'account_id', 'region', 'availability_zones', 'organization_id', 'hostname', 'billing_alert_email',
                'gross_monthly_budget_usd', 'net_monthly_budget_usd', 'certificate_arn', 'dns_zone_id', 'entra', 'tenant',
-               'features', 'bedrock_policies'}
+               'features'}
+PROVIDERS = {'bedrock_policies': 'bedrock', 'foundry': 'foundry'}
 
 
 class ConfigRejected(ValueError):
@@ -46,6 +51,24 @@ def role_passwords(features):
     if features.get('directory'):
         wanted.add('rl_scim')
     return {role: _token() for role in sorted(wanted)}
+
+
+def provider(config):
+    """Exactly one model provider for both worker lanes; no fallback between them."""
+    chosen = [key for key in PROVIDERS if key in config]
+    if set(config) - set(PROVIDERS) != CONFIG_KEYS or len(chosen) != 1:
+        raise ConfigRejected(f'The config needs exactly: {", ".join(sorted(CONFIG_KEYS))}, and one of bedrock_policies or foundry')
+    if chosen == ['foundry'] and (not isinstance(config['foundry'], dict) or set(config['foundry']) != {'policy', 'resource_group'}):
+        raise ConfigRejected('foundry needs exactly: policy (the policy file) and resource_group')
+    return PROVIDERS[chosen[0]]
+
+
+def foundry_policy(path, config):
+    from ruleledger.ai.foundry_runtime import FoundryPolicy
+    policy = json.loads(Path(path).expanduser().read_text())
+    policy['organization_id'] = config['organization_id']
+    FoundryPolicy(policy)  # US Data Zone only, priced routes, independent verifier, price review date
+    return policy
 
 
 def worker_policy(path, config, lane):
@@ -80,12 +103,15 @@ def teams_lanes(config, *, origin, workspace_id, bot_secret):
 
 
 def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, passwords=None, session_secret=None, directory_client_secret=None,
-          teams_bot_secret=None):
-    """Every lane's secret payload, and the non-secret Terraform variables that point at them."""
+          teams_bot_secret=None, foundry_api_key=None):
+    """Every lane's secret payload, and the non-secret Terraform variables that point at them.
+
+    `policies` maps each worker lane to its policy: a Bedrock policy per lane, or the one Foundry policy for both."""
     from ruleledger import role_provisioning, tenant_setup
     from ruleledger.api.entra_auth import entra_issuer
-    if set(config) != CONFIG_KEYS:
-        raise ConfigRejected(f'The config needs exactly: {", ".join(sorted(CONFIG_KEYS))}')
+    models = provider(config)
+    if models == 'foundry' and (not isinstance(foundry_api_key, str) or not foundry_api_key.strip()):
+        raise ConfigRejected("Foundry needs the resource's API key")
     features, entra = config['features'], config['entra']
     if features.get('release') and not features.get('screening'):
         raise ConfigRejected('Uploads (release) need screening: without it no upload leaves quarantine')
@@ -106,8 +132,8 @@ def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, pas
                 'entra_tenant_id': entra['tenant_id'], 'entra_scope': 'access_as_user', 'public_url': origin,
                 **({'directory_client_id': entra.get('directory_client_id', entra['api_client_id']), 'directory_client_secret': directory_client_secret,
                     'directory_sync_minutes': 60} if features.get('directory') else {})},
-        'ingestion': {**base, 'passwords': {'ingestion': passwords['rl_ingestion']}, 'bedrock_policy': policies['ingestion']},
-        'answer': {**base, 'passwords': {'answer': passwords['rl_answer']}, 'bedrock_policy': policies['answer']},
+        'ingestion': {**base, 'passwords': {'ingestion': passwords['rl_ingestion']}, **_models(models, policies['ingestion'], foundry_api_key)},
+        'answer': {**base, 'passwords': {'answer': passwords['rl_answer']}, **_models(models, policies['answer'], foundry_api_key)},
         'migration': {**base, 'passwords': {}, 'role_passwords': passwords, 'tenant': tenant},
         'web': {'NEXTAUTH_SECRET': session_secret or _token(), 'NEXTAUTH_URL': origin, 'AZURE_AD_TENANT_ID': entra['tenant_id'],
                 'AZURE_AD_CLIENT_ID': entra['web_client_id'], 'AZURE_AD_CLIENT_SECRET': web_client_secret,
@@ -123,9 +149,15 @@ def build(config, *, database_host, rds_ca_pem, web_client_secret, policies, pas
     tfvars.update(api_certificate_arn=config['certificate_arn'], dns_zone_id=config['dns_zone_id'], public_hostname=config['hostname'],
                   enable_database=True, deployment_approved=True,
                   runtime_readiness_approved=True, enable_upload_screening=bool(features.get('screening')),
-                  enable_teams=bool(features.get('teams')),
-                  worker_model_ids={lane: sorted(policies[lane]['approved_models']) for lane in ('ingestion', 'answer')})
+                  enable_teams=bool(features.get('teams')), model_provider=models,
+                  # Bedrock model IDs become the task roles' IAM grants; Foundry needs none (its key is in the secret).
+                  worker_model_ids=({lane: sorted(policies[lane]['approved_models']) for lane in ('ingestion', 'answer')}
+                                    if models == 'bedrock' else {}))
     return lanes, tfvars
+
+
+def _models(models, policy, api_key):
+    return {'bedrock_policy': policy} if models == 'bedrock' else {'foundry_policy': policy, 'foundry_api_key': api_key}
 
 
 def _put(client, name, payload):
@@ -160,7 +192,23 @@ def main(argv=None):
     if not ca.startswith('-----BEGIN CERTIFICATE-----'):
         print('Unexpected RDS certificate bundle', file=sys.stderr)
         return 1
-    policies = {lane: worker_policy(config['bedrock_policies'][lane], config, lane) for lane in ('ingestion', 'answer')}
+    try:
+        models = provider(config)
+        foundry_key = None
+        if models == 'bedrock':
+            policies = {lane: worker_policy(config['bedrock_policies'][lane], config, lane) for lane in ('ingestion', 'answer')}
+        else:
+            policies = dict.fromkeys(('ingestion', 'answer'), foundry_policy(config['foundry']['policy'], config))
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'azure'))
+            import foundry_check
+            from ruleledger.ai.foundry_runtime import FoundryPolicy
+            for line in foundry_check.verify(FoundryPolicy(policies['ingestion']), config['foundry']['resource_group']):
+                print(line)
+    except (ConfigRejected, ValueError, RuntimeError) as exc:
+        print(f'Not ready: {exc}', file=sys.stderr)
+        return 1
+    if models == 'foundry':
+        foundry_key = getpass.getpass("Foundry resource's API key (Keys and Endpoint; not shown): ")
     client_secret = getpass.getpass("Web app registration's client secret (not shown): ")
     directory_secret = None
     if config['features'].get('directory'):
@@ -169,7 +217,7 @@ def main(argv=None):
     if config['features'].get('teams'):
         teams_secret = getpass.getpass("Teams bot app's client secret (not shown): ")
     lanes, tfvars = build(config, database_host=host, rds_ca_pem=ca, web_client_secret=client_secret, policies=policies,
-                          directory_client_secret=directory_secret, teams_bot_secret=teams_secret)
+                          directory_client_secret=directory_secret, teams_bot_secret=teams_secret, foundry_api_key=foundry_key)
     client = session.client('secretsmanager')
     tfvars['runtime_secret_arns'] = {lane: _put(client, f'ruleledger-staging/{lane}', payload) for lane, payload in lanes.items()}
     args.out.expanduser().write_text(json.dumps(tfvars, indent=2) + '\n')

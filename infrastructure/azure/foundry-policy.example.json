@@ -1,0 +1,18 @@
+{
+  "resource": "<your-foundry-resource>",
+  "location": "eastus2",
+  "deployment_type": "DataZoneStandard",
+  "approved_models": [
+    "text-embedding-3-large",
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "price_valid_until": "2000-01-01",
+  "routes": {
+    "embedding": {"model_id":"text-embedding-3-large","max_input_tokens":8191,"max_output_tokens":0,"input_rate":1,"output_rate":0},
+    "rerank": {"model_id":"claude-haiku-5-5","max_input_tokens":20000,"max_output_tokens":256,"input_rate":1,"output_rate":1},
+    "generate": {"model_id":"claude-sonnet-5-5","max_input_tokens":40000,"max_output_tokens":1024,"input_rate":1,"output_rate":1},
+    "verify": {"model_id":"claude-haiku-5-5","max_input_tokens":40000,"max_output_tokens":512,"input_rate":1,"output_rate":1},
+    "extract": {"model_id":"claude-sonnet-5-5","max_input_tokens":64000,"max_output_tokens":2048,"input_rate":1,"output_rate":1}
+  }
+}

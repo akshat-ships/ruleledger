@@ -101,3 +101,27 @@ def live(policy_path, *, max_usd, client=None):
     extract = GovernedModel(raw['extract'], policy.routes['extract'], 'extract', ledger)
     label = 'live (' + ', '.join(f"{s}={policy.routes[s].model_id}" for s in ('generate', 'verify', 'extract')) + ')'
     return answer, extract, ledger, label
+
+
+def live_foundry(policy_path, *, max_usd, api_key=None, transport=None):
+    """Foundry twin of live() (ADR-127): the same governed routes and capped ledger, US Data Zone deployments only.
+
+    The resource's API key is asked for without echoing it (never an environment variable or a file). Throttled calls
+    wait and retry a few times, as the Bedrock evaluation client does; production never retries.
+    """
+    import getpass
+    from ruleledger.ai.foundry_runtime import FoundryPolicy, foundry_models
+    if not 0 < max_usd <= 200:
+        raise ValueError('--max-usd must be between 0 and 200')
+    config = json.loads(Path(policy_path).expanduser().read_text())
+    config.setdefault('organization_id', 'evaluation')
+    policy = FoundryPolicy(config)
+    ledger = CappedLedger(cap=int(max_usd * NANO))
+    key = api_key or getpass.getpass(f"Foundry API key for {policy.resource} (not shown): ")
+    raw = foundry_models(policy, api_key=key, transport=transport, retry_throttled=3)
+    routes = {stage: policy.routes[stage] for stage in ('embedding', 'rerank', 'generate', 'verify')}
+    answer = answer_models(ledger=ledger, approved_routes=routes, models={s: raw[s] for s in routes})
+    extract = GovernedModel(raw['extract'], policy.routes['extract'], 'extract', ledger)
+    label = ('live foundry (' + ', '.join(f"{s}={policy.routes[s].model_id}" for s in ('generate', 'verify', 'extract'))
+             + f', {policy.location} US Data Zone)')
+    return answer, extract, ledger, label

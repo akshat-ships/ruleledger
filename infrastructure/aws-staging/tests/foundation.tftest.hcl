@@ -309,3 +309,60 @@ run "explicit_database_opt_in" {
     error_message = "Staging storage ceiling must remain bounded."
   }
 }
+
+run "foundry_workers_reach_microsoft_not_bedrock" {
+  command = plan
+  variables {
+    deployment_approved = true
+    enable_database = true
+    enable_runtime = true
+    model_provider = "foundry"
+    enable_private_ingress = true
+    api_certificate_arn = "arn:aws:acm:ap-south-1:000000000000:certificate/12345678-1234-1234-1234-123456789abc"
+    organization_id = "synthetic-org"
+    image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    web_image_digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    runtime_secret_arns = {
+      api = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:api-AbCdEf"
+      ingestion = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:ingestion-AbCdEf"
+      answer = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:answer-AbCdEf"
+      migration = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:migration-AbCdEf"
+      web = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:web-AbCdEf"
+    }
+  }
+  assert {
+    condition = output.lane_security_groups["ingestion"] == ["app", "model_egress"] && output.lane_security_groups["answer"] == ["app", "model_egress"] && !contains(output.lane_security_groups["api"], "model_egress")
+    error_message = "With Foundry, only the two workers may reach Microsoft for models."
+  }
+  assert {
+    condition = length(aws_iam_role_policy.bedrock) == 0 && !contains(keys(aws_vpc_endpoint.runtime), "bedrock-runtime")
+    error_message = "With Foundry, the workers get no Bedrock grants and no Bedrock endpoint."
+  }
+}
+
+run "foundry_refuses_bedrock_grants" {
+  command = plan
+  variables {
+    deployment_approved = true
+    enable_database = true
+    enable_runtime = true
+    model_provider = "foundry"
+    enable_private_ingress = true
+    api_certificate_arn = "arn:aws:acm:ap-south-1:000000000000:certificate/12345678-1234-1234-1234-123456789abc"
+    organization_id = "synthetic-org"
+    image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    web_image_digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    runtime_secret_arns = {
+      api = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:api-AbCdEf"
+      ingestion = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:ingestion-AbCdEf"
+      answer = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:answer-AbCdEf"
+      migration = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:migration-AbCdEf"
+      web = "arn:aws:secretsmanager:ap-south-1:000000000000:secret:web-AbCdEf"
+    }
+    worker_model_ids = {
+      ingestion = ["amazon.nova-lite-v1:0"]
+      answer = ["amazon.nova-lite-v1:0"]
+    }
+  }
+  expect_failures = [terraform_data.runtime_gate]
+}

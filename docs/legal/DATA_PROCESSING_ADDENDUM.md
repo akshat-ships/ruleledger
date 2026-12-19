@@ -54,8 +54,13 @@ nature, the data and people affected, likely consequences and measures taken, an
 learned. Customer is responsible for notifying the Data Protection Board and affected people where required;
 Provider will provide the information Customer reasonably needs to do so.
 
-3.6 **Location.** Customer data is stored in **[AWS region, e.g. ap-south-1 (Mumbai)]**. Text sent to the model
-provider for processing may be processed in **[provider regions]**; see Schedule C.
+3.6 **Location.** Customer data is stored in **[AWS region, e.g. ap-south-1 (Mumbai)]**. Redacted text sent for AI
+processing (document passages, questions, candidate rules) is processed in the **United States**, through Microsoft
+Foundry Data Zone Standard (US) deployments: Anthropic's Claude for reading and answering, and an Azure OpenAI
+embedding model for search. Nothing is stored at rest in the United States by Provider; the model providers' own
+retention follows Schedule C. Provider will not move this processing to another country without the notice in
+3.3. **[Counsel: cross-border transfer under section 16 of the DPDP Act and Rule 15, and any sectoral rule that
+applies to Customer (for example RBI, SEBI or IRDAI), must be confirmed before signature.]**
 
 ## 4. Retention, return and deletion
 
@@ -111,7 +116,8 @@ otherwise]**. If this addendum conflicts with the Agreement on data protection, 
 | Sub-processor | Purpose | Data | Location |
 |---|---|---|---|
 | Amazon Web Services | Hosting, database, object storage | All Customer data | **[region]** |
-| Anthropic | Language model processing | Redacted document and question text | **[confirm]** |
+| Microsoft (Azure, Microsoft Foundry) | Hosts the AI models below and runs the embedding model (text-embedding-3-large) | Redacted document and question text | United States (Data Zone Standard, US) |
+| Anthropic | Operates Claude in Microsoft Foundry and is the independent processor for prompts and outputs; retention under Anthropic's Commercial Terms and Data Processing Addendum | Redacted document and question text | United States (models hosted on Azure, Data Zone Standard, US) |
 | **[e-mail provider, if notifications by e-mail are enabled]** | Notification e-mail | Name, e-mail, rule topic | **[confirm]** |
 
 Microsoft Entra ID and Microsoft Teams are Customer's own services, connected by Customer; Microsoft is not

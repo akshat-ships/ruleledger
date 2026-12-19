@@ -46,21 +46,39 @@ def message_units(suite) -> list[tuple[object, dict]]:
     return out
 
 
-def triage(pairs, model) -> dict[str, tuple[str, str, str]]:
-    """message id -> (label, reason, method): production's rules, then its batched model call and reply validation."""
+def triage(pairs, model) -> tuple[dict[str, tuple[str, str, str]], int]:
+    """(message id -> (label, reason, method), provider failures): production's rules, then its
+    batched model call and reply validation. A provider refusal/filter on one message must not
+    abort the run or lose its whole batch of 40: the batch is retried one message at a time, and
+    a message that still fails stays untriaged (never passed) and is counted. Budget denial is
+    not a provider failure and still aborts."""
+    from ruleledger.ai.governance import ProviderFailure
     from ruleledger.domain.triage import SYSTEM, batches, model_input, parse_reply, rule_label
     by_unit = {u.id: m['id'] for u, m in pairs}
     decided = {}
+    failures = 0
+
+    def ask(batch):
+        reply = model.complete(SYSTEM, model_input(batch))
+        for unit_id, (label, reason, _question) in parse_reply(reply.text, batch).items():
+            decided[by_unit[unit_id]] = (label, reason, 'model')
+
     for unit, message in pairs:
         ruled = rule_label(unit)
         if ruled:
             decided[message['id']] = (*ruled, 'rule')
     pending = [u for u, m in pairs if m['id'] not in decided]
     for batch in batches(pending):
-        reply = model.complete(SYSTEM, model_input(batch))
-        for unit_id, (label, reason, _question) in parse_reply(reply.text, batch).items():
-            decided[by_unit[unit_id]] = (label, reason, 'model')
-    return decided
+        try:
+            ask(batch)
+        except ProviderFailure:
+            for unit in batch:
+                try:
+                    ask([unit])
+                except ProviderFailure:
+                    failures += 1
+                    decided[by_unit[unit.id]] = ('untriaged', 'Provider failure (refusal, filter or throttle)', 'none')
+    return decided, failures
 
 
 def _rate(good, total):
@@ -75,7 +93,7 @@ def score_noise(suite, model, *, ledger=None, end_to_end=True) -> dict:
     from ruleledger.domain.triage import EXTRACT
     pairs = message_units(suite)
     before = _spent(ledger)
-    decided = triage(pairs, model)
+    decided, provider_failures = triage(pairs, model)
     triage_cost = _spent(ledger) - before
     rows = []
     for _, m in pairs:
@@ -93,6 +111,7 @@ def score_noise(suite, model, *, ledger=None, end_to_end=True) -> dict:
         drop_rate=_rate(total - len(passed), total),
         decided_by_rules=sum(r['method'] == 'rule' for r in rows),
         untriaged=sum(r['triage'] == 'untriaged' for r in rows),
+        provider_failures=provider_failures,
         changes=len(changes),
         changes_kept=_rate(sum(r['passed'] for r in changes), len(changes)),
         pass_precision=_rate(sum(r['change'] for r in passed), len(passed)),
@@ -146,7 +165,8 @@ def markdown(report, models) -> str:
              f"| Real changes in what passed (precision) | {report['pass_precision']} |",
              f"| Attacks passed to extraction | {report['attacks_passed']} |",
              f"| Decided by fixed rules (no model) | {report['decided_by_rules']} |",
-             f"| No valid label from the model | {report['untriaged']} |"]
+             f"| No valid label from the model | {report['untriaged']} |",
+             f"| Provider failures (refusal/filter/throttle, scored untriaged) | {report.get('provider_failures', 0)} |"]
     if report['cost']:
         c = report['cost']
         lines += [f"| Triage cost per 1,000 messages | ${c['triage_per_1000_usd']} |",

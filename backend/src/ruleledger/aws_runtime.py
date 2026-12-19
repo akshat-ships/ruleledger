@@ -137,7 +137,11 @@ def run_screening():
 
 
 def build_worker():
-    from ruleledger.ai.bedrock_runtime import BedrockPolicy, build_bedrock_worker
+    """Ingestion or answer worker on the deployment's one model provider: Bedrock, or Microsoft Foundry (ADR-127).
+
+    The provider comes from the task's environment (set by Terraform) and must match the lane's secret, which carries
+    exactly one policy. There is no fallback between providers.
+    """
     from ruleledger.ingestion.evidence_objects import S3EvidenceStore
     from ruleledger.worker import postgres_factory
     import boto3
@@ -146,21 +150,39 @@ def build_worker():
     if lane not in ('ingestion', 'answer') or os.environ.get('RULELEDGER_LIVE_BEDROCK') != '1':
         raise RuntimeError('Live worker not approved')
     config = configuration(lane)
-    policy = BedrockPolicy(config['bedrock_policy'])
-    if (policy.organization_id != config['organization_id'] or policy.region != os.environ['AWS_REGION']
-            or policy.account_id != os.environ['RULELEDGER_ACCOUNT_ID']
-            or policy.role_name != f'ruleledger-staging-{lane}-task'):
-        raise RuntimeError('Worker policy does not match deployment')
+    provider = os.environ.get('RULELEDGER_MODEL_PROVIDER', 'bedrock')
+    policy_key = {'bedrock': 'bedrock_policy', 'foundry': 'foundry_policy'}.get(provider)
+    if policy_key is None or policy_key not in config or ({'bedrock_policy', 'foundry_policy'} - {policy_key}) & set(config):
+        raise RuntimeError('Worker model provider does not match its secret')
+    region = os.environ['AWS_REGION']
+    if provider == 'bedrock':
+        from ruleledger.ai.bedrock_runtime import BedrockPolicy
+        policy = BedrockPolicy(config['bedrock_policy'])
+        if (policy.organization_id != config['organization_id'] or policy.region != region
+                or policy.account_id != os.environ['RULELEDGER_ACCOUNT_ID']
+                or policy.role_name != f'ruleledger-staging-{lane}-task'):
+            raise RuntimeError('Worker policy does not match deployment')
+    else:
+        from ruleledger.ai.foundry_runtime import FoundryPolicy
+        policy = FoundryPolicy(config['foundry_policy'])
+        if policy.organization_id != config['organization_id'] or not isinstance(config.get('foundry_api_key'), str):
+            raise RuntimeError('Worker policy does not match deployment')
     url = database_url(config, lane, f'rl_{lane}')
-    session = boto3.Session(region_name=policy.region)
+    session = boto3.Session(region_name=region)
     store = None
     if lane == 'ingestion':
         client = session.client('s3', config=Config(connect_timeout=5, read_timeout=30,
             retries={'mode':'standard','total_max_attempts':1}, ignore_configured_endpoint_urls=True))
-        store = S3EvidenceStore(client, organization_id=policy.organization_id, bucket=os.environ['RULELEDGER_EVIDENCE_BUCKET'],
-                                account_id=policy.account_id, region=policy.region, enabled=True)
-    worker = build_bedrock_worker(policy, session=session, connection_factory=postgres_factory(url, policy.organization_id),
-                                  enabled=True, object_store=store)
+        store = S3EvidenceStore(client, organization_id=config['organization_id'], bucket=os.environ['RULELEDGER_EVIDENCE_BUCKET'],
+                                account_id=os.environ['RULELEDGER_ACCOUNT_ID'], region=region, enabled=True)
+    if provider == 'bedrock':
+        from ruleledger.ai.bedrock_runtime import build_bedrock_worker
+        worker = build_bedrock_worker(policy, session=session, connection_factory=postgres_factory(url, policy.organization_id),
+                                      enabled=True, object_store=store)
+    else:
+        from ruleledger.ai.foundry_runtime import build_foundry_worker
+        worker = build_foundry_worker(policy, api_key=config['foundry_api_key'], enabled=True, object_store=store,
+                                      connection_factory=postgres_factory(url, policy.organization_id))
     return with_teams(worker, config.get('teams')) if lane == 'answer' else worker
 
 

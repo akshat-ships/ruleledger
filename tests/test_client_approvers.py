@@ -140,7 +140,9 @@ class ClientApproverDatabaseTests(base.ApprovalChainDatabaseTests):
         with self.assertRaises(LinkUnavailable):
             link_preview(self.db, organization_id='a', token=first)  # replaced
         started = self.db.execute("SELECT max(recorded_at) FROM candidate_approval_votes").fetchone()[0]
-        process_alerts(self.db, 'a', now=started + timedelta(days=2))  # reminder for the client step
+        from ruleledger.domain.review_targets import add_working_days
+        reminder_due = started + (add_working_days(started, 2) - started) / 2  # half the client step's 2 working days
+        process_alerts(self.db, 'a', now=reminder_due + timedelta(minutes=1))  # reminder for the client step, on any weekday
         email = FakeSender()
         deliver_alerts(self.db, 'a', senders={'email': email}, app_url='https://rl.example')
         reminder = next(m for m in email.sent if m['address'] == 'anita@northwind.example')

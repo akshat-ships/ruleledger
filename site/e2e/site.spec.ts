@@ -128,11 +128,11 @@ test("console: approve, fill tenant details, get the block, work through the ste
   await page.goto(`/console/requests/${id}`);
   await page.getByRole("button", { name: "Approve and start onboarding" }).click();
   await expect(page.getByRole("heading", { name: "Onboarding" })).toBeVisible();
-  await expect(page.getByText("0 of 7 steps done.")).toBeVisible();
+  await expect(page.getByText("0 of 8 steps done.")).toBeVisible();
   await expect(page.getByLabel("Organisation name")).toHaveValue("Northwind Traders");
   await expect(page.getByRole("button", { name: "Mark done: Tenant details complete" })).toBeDisabled();
   await page.getByRole("button", { name: "Mark done: Fit call held" }).click();
-  await expect(page.getByText("1 of 7 steps done.")).toBeVisible();
+  await expect(page.getByText("1 of 8 steps done.")).toBeVisible();
 
   await page.getByLabel("Microsoft Entra tenant ID").fill("not a guid");
   await page.getByRole("button", { name: "Save tenant details" }).click();
@@ -144,17 +144,17 @@ test("console: approve, fill tenant details, get the block, work through the ste
   await page.getByLabel("First owner's Entra object ID").fill("7c9e6679-7425-40de-944b-e07fc1f90ae7");
   await page.getByLabel("Monthly model budget (USD)").fill("25");
   await page.getByLabel("AI calls per minute").fill("30");
-  await page.getByLabel("Extraction model").fill("apac.anthropic.claude-sonnet-5");
+  await expect(page.getByLabel("Extraction model")).toHaveValue("claude-sonnet-5-5");
   await page.getByRole("button", { name: "Save tenant details" }).click();
   const block = page.getByLabel("Tenant block", { exact: true });
   await expect(block).toBeVisible();
   expect(JSON.parse((await block.textContent())!)).toEqual({ organization_name: "Northwind Traders", workspace_id: "ap", workspace_name: "Accounts payable",
     entra_tenant_id: "0f8fad5b-d9cb-469f-a165-70867728950e", owner_object_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", monthly_budget_usd: 25,
-    calls_per_minute: 30, extraction_model_id: "apac.anthropic.claude-sonnet-5" });
+    calls_per_minute: 30, extraction_model_id: "claude-sonnet-5-5" });
   await page.getByRole("button", { name: "Mark done: Tenant details complete" }).click();
-  await expect(page.getByText("2 of 7 steps done.")).toBeVisible();
+  await expect(page.getByText("2 of 8 steps done.")).toBeVisible();
   await page.getByRole("button", { name: "Reopen: Fit call held" }).click();
-  await expect(page.getByText("1 of 7 steps done.")).toBeVisible();
+  await expect(page.getByText("1 of 8 steps done.")).toBeVisible();
   await expect(page.getByRole("region", { name: "History" })).toContainText("Step reopened by operator@rule.example (Fit call held)");
   const actions = (await sql`SELECT action FROM console_audit WHERE request_id=${id} ORDER BY id`).map((r) => r.action);
   expect(actions).toEqual(["approved", "step_done", "tenant_saved", "step_done", "step_undone"]);

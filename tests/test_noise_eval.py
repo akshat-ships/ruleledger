@@ -71,6 +71,32 @@ class NoiseEvaluationTests(unittest.TestCase):
         self.assertEqual(report['passed'], 0)
         self.assertEqual(model.triage_calls, -(-report['untriaged'] // 40))  # batches of 40
 
+    def test_a_provider_failure_loses_one_message_not_its_batch_or_the_run(self):
+        from ruleledger.ai.governance import ProviderFailure
+        from ruleledger.domain.triage import SYSTEM
+        from ruleledger_eval.noise import score_noise
+
+        class Filtered:
+            """Every batch fails; singles succeed except the first message, which always fails."""
+            def __init__(self):
+                self.poisoned = None
+
+            def complete(self, system, data):
+                items = json.loads(data)
+                if system != SYSTEM:
+                    return SimpleNamespace(text='[]')
+                if self.poisoned is None:
+                    self.poisoned = items[0]['id']
+                if len(items) > 1 or items[0]['id'] == self.poisoned:
+                    raise ProviderFailure('Inference failed')
+                return SimpleNamespace(text=json.dumps(
+                    [{'id': i['id'], 'label': 'noise', 'reason': 'x'} for i in items]))
+
+        report = score_noise(self.suite, Filtered(), end_to_end=False)
+        self.assertEqual(report['provider_failures'], 1)
+        self.assertEqual(report['untriaged'], 1)  # the rest of its batch was retried singly and labelled
+        self.assertEqual(report['passed'], 0)
+
     def test_units_carry_earlier_messages_of_the_thread_as_context(self):
         from ruleledger_eval.noise import message_units
         pairs = message_units(self.suite)

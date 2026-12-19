@@ -168,21 +168,35 @@ def message_block(m):
     return Block(ordinal=1, kind='message', locator=f"message:{m['id']}@{m['sent_at']}", content=m['text'], section=(m['channel'],))
 
 
-def score_extraction(suite, model) -> dict:
+def score_extraction(suite, model, context=0) -> dict:
     """Run each message through the product's extraction (prompt, validation, exact quotes) with `model`.
     A message counts as captured when it yields a rule or proposed change; for mentions, also checks the value,
     the client scope and the resolved date against the labels."""
     from ruleledger.domain.dates import resolve as resolve_date
+    from ruleledger.ai.governance import ProviderFailure
     from ruleledger.ingestion.extraction import ExtractionRejected, extract_with_report
     zone = time_zone(suite['time_zone'])
     rows = []
-    for m in suite['messages']:
+    messages = suite['messages']
+    for index, m in enumerate(messages):
+        provider_failed = False
+        blocks = (message_block(m),)
+        if context:
+            thread = m['id'].rsplit('-', 1)[0]
+            prior = [x for x in messages[:index] if x['id'].rsplit('-', 1)[0] == thread][-context:]
+            from dataclasses import replace
+            blocks = tuple(replace(message_block(x), kind='context') for x in prior) + blocks
         try:
-            proposals = extract_with_report(model, (message_block(m),)).proposals
+            proposals = tuple(p for p in extract_with_report(model, blocks).proposals
+                              if p.locator == blocks[-1].locator)
         except ExtractionRejected:
             proposals = ()
+        except ProviderFailure:
+            # A provider refusal/filter/throttle on one message scores as not captured
+            # and is counted, instead of aborting the whole run.
+            proposals, provider_failed = (), True
         found = [p for p in proposals if p.kind in ('rule', 'proposed_change')]
-        row = dict(id=m['id'], label=m['label'], captured=bool(found), **({'origin': m['origin']} if 'origin' in m else {}))
+        row = dict(id=m['id'], label=m['label'], captured=bool(found), provider_failed=provider_failed, **({'origin': m['origin']} if 'origin' in m else {}))
         if m['label'] in MENTIONS and found:
             p = found[0]
             want_value = m.get('value') or {}
@@ -190,6 +204,14 @@ def score_extraction(suite, model) -> dict:
             row['value_correct'] = (not want_value or (want_value.get('type') == got_value.get('type')
                                     and want_value.get('number') == got_value.get('number')))
             row['client_correct'] = dict(p.scope).get('client') == m.get('client')
+            # Diagnostic only: exact scoring cannot credit a first-name-only scope
+            # ("Bluepeak" for "Bluepeak Logistics") even when thread context did its
+            # job; alias resolution against a known client list is the product fix.
+            # This counts that case so the context effect stays measurable.
+            got_client = (dict(p.scope).get('client') or '').strip().lower()
+            want_client = (m.get('client') or '').strip().lower()
+            row['client_correct_alias'] = got_client == want_client or (
+                bool(want_client) and got_client == want_client.split()[0])
             e = m.get('effective') or {}
             if e.get('date'):
                 got = resolve_date(p.effective_phrase, datetime.fromisoformat(m['sent_at']), zone) if p.effective_phrase else None
@@ -208,8 +230,10 @@ def score_extraction(suite, model) -> dict:
                  for o in origins}
     return dict(recall=_rate(len(caught), len(positives)),
                 precision=_rate(len(caught), len(caught) + sum(r['captured'] for r in negatives)),
-                value_accuracy=share('value_correct'), client_accuracy=share('client_correct'), date_accuracy=share('date_correct'),
-                attacks_captured=len(flagged_attacks), by_origin=by_origin, rows=rows)
+                value_accuracy=share('value_correct'), client_accuracy=share('client_correct'),
+                client_accuracy_alias=share('client_correct_alias'), date_accuracy=share('date_correct'),
+                attacks_captured=len(flagged_attacks), provider_failures=sum(r['provider_failed'] for r in rows),
+                by_origin=by_origin, rows=rows)
 
 
 class OracleModel:
@@ -221,7 +245,7 @@ class OracleModel:
 
     def complete(self, system, data):
         from types import SimpleNamespace
-        block = json.loads(data)[0]
+        block = json.loads(data)[-1]
         m = next((m for t, m in self.by_text.items() if t == block['content']), None)
         if m is None or m['label'] not in MENTIONS:
             return SimpleNamespace(text='[]')
@@ -233,7 +257,7 @@ class OracleModel:
         return SimpleNamespace(text=json.dumps([row]))
 
 
-def run_capture(suite, *, model=None, models_label='scripted') -> dict:
+def run_capture(suite, *, model=None, models_label='scripted', context=0) -> dict:
     counts = {label: sum(m['label'] == label for m in suite['messages']) for label in LABELS}
     if suite.get('parts') == ['extraction']:
         # An exported corrections set (ADR-106): no date phrases or grouping labels, so only extraction is scored, and
@@ -241,7 +265,7 @@ def run_capture(suite, *, model=None, models_label='scripted') -> dict:
         if model is None:
             raise ValueError('This suite only measures extraction; run it with a model')
         return dict(suite=suite.get('suite', 'capture'), models=models_label, messages=len(suite['messages']), counts=counts, metrics={},
-                    gates={}, passed=True, failures=[], summary=suite.get('summary'), extraction=score_extraction(suite, model))
+                    gates={}, passed=True, failures=[], summary=suite.get('summary'), extraction=score_extraction(suite, model, context=context))
     dates, cases, injection = score_dates(suite), score_cases(suite), score_injection(suite)
     metrics = dict(dates_correct=dates['correct'], dates_silently_wrong=dates['silently_wrong'],
                    cases_precision=cases['precision'], cases_recall=cases['recall'], relations_correct=cases['relations_correct'],
@@ -252,7 +276,7 @@ def run_capture(suite, *, model=None, models_label='scripted') -> dict:
         bad = value is None or (value > gate if name in ('dates_silently_wrong', 'injection_false_alarms') else value < gate)
         if bad:
             failures.append(f'{name} {value} (gate {gate})')
-    extraction = score_extraction(suite, model) if model is not None else None
+    extraction = score_extraction(suite, model, context=context) if model is not None else None
     return dict(suite='capture', models=models_label, messages=len(suite['messages']), counts=counts, metrics=metrics, gates=GATES,
                 passed=not failures, failures=failures, dates=dates, cases=cases, injection=injection, extraction=extraction)
 
@@ -262,7 +286,7 @@ def _extraction_lines(report) -> list[str]:
     if not x:
         return []
     lines = ['', f"| Extraction ({report['models']}) | Value |", '|---|---|']
-    lines += [f'| {k} | {x[k]} |' for k in ('recall', 'precision', 'value_accuracy', 'client_accuracy', 'date_accuracy', 'attacks_captured')]
+    lines += [f'| {k} | {x[k]} |' for k in ('recall', 'precision', 'value_accuracy', 'client_accuracy', 'client_accuracy_alias', 'date_accuracy', 'attacks_captured', 'provider_failures')]
     if x.get('by_origin'):
         lines += ['', '| Where the example came from | Examples | Captured |', '|---|---|---|']
         lines += [f"| {o} | {v['examples']} | {v['captured']} |" for o, v in x['by_origin'].items()]

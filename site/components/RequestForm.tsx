@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { cx } from "@/lib/cx";
 import { SIZES, SUITES, TEAMS } from "@/lib/validate";
@@ -26,6 +26,13 @@ type State = { status: "idle" | "sending" | "sent" | "failed"; errors: Record<st
 export function RequestForm() {
   const [state, setState] = useState<State>({ status: "idle", errors: {} });
   const e = state.errors;
+  // Focus the first answer to fix once React has drawn the messages (a timer can run before that commit).
+  const focusFirstError = useRef(false);
+  useEffect(() => {
+    if (!focusFirstError.current) return;
+    focusFirstError.current = false;
+    document.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  }, [state.errors]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,8 +45,8 @@ export function RequestForm() {
       const data = await res.json().catch(() => ({}));
       if (res.ok) return setState({ status: "sent", errors: {} });
       if (res.status === 422 && data.errors) {
+        focusFirstError.current = true;
         setState({ status: "idle", errors: data.errors });
-        requestAnimationFrame(() => document.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
         return;
       }
       setState({ status: "failed", errors: {}, message: data.error ?? "That didn't go through. Please try again." });

@@ -151,7 +151,7 @@ const TENANT_LABELS: Record<keyof Tenant, { label: string; hint: string }> = {
   owner_object_id: { label: "First owner's Entra object ID", hint: "From the owner's user profile in Entra. They become the first admin." },
   monthly_budget_usd: { label: "Monthly model budget (USD)", hint: "Up to 10,000. AI calls stop when it's used up." },
   calls_per_minute: { label: "AI calls per minute", hint: "1 to 1,000." },
-  extraction_model_id: { label: "Extraction model", hint: "A Bedrock inference profile in the deployment's geography, like apac.…" },
+  extraction_model_id: { label: "Extraction model", hint: "The deployment's extract model: claude-sonnet-5-5 on Foundry, or a Bedrock inference profile." },
 };
 
 export function TenantForm({ id, saved, defaults, block }: {

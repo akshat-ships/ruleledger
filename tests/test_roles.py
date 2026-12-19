@@ -135,7 +135,7 @@ class ProvisioningTests(unittest.TestCase):
         from ruleledger import tenant_setup
         from ruleledger.api.entra_auth import entra_issuer
         created = tenant_setup.ensure(self.admin, dict(TENANT), organization_id='fresh')
-        self.assertEqual({k for k, v in created.items() if not v}, {'budget_changed'}, created)
+        self.assertEqual({k for k, v in created.items() if not v}, {'budget_changed', 'extraction_model_changed'}, created)
         issuer, subject = entra_issuer(TENANT['entra_tenant_id']), TENANT['owner_object_id']
         row = self.admin.execute("""SELECT m.role, a.active, b.monthly_limit, p.model_id, p.enabled FROM identity_bindings i
             JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(i.organization_id,i.principal_id)
@@ -153,6 +153,12 @@ class ProvisioningTests(unittest.TestCase):
         self.assertEqual(self.admin.execute("SELECT o.name, b.monthly_limit, b.calls_per_minute FROM organizations o "
                                             "JOIN inference_budgets b ON b.organization_id=o.id WHERE o.id='fresh'").fetchone(),
                          ('Acme', 99_000_000_000, 5))
+        # A new model provider moves the extraction model; owner, generation and on/off stay (ADR-127).
+        before = self.admin.execute("SELECT owner_id, generation, enabled FROM extraction_policies WHERE organization_id='fresh'").fetchone()
+        moved = tenant_setup.ensure(self.admin, {**TENANT, 'extraction_model_id': 'claude-sonnet-5-5'}, organization_id='fresh')
+        self.assertEqual({k for k, v in moved.items() if v}, {'extraction_model_changed', 'budget_changed'})
+        self.assertEqual(self.admin.execute("SELECT owner_id, generation, enabled, model_id FROM extraction_policies "
+                                            "WHERE organization_id='fresh'").fetchone(), (*before, 'claude-sonnet-5-5'))
 
     def test_rerunning_removes_grants_added_by_hand(self):
         from psycopg import sql
