@@ -1,6 +1,6 @@
 """M55: per-source retention removes what came in and never became part of a rule, and keeps everything a rule relies on."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 import os
 import unittest
 

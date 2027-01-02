@@ -5,12 +5,12 @@ import re
 from uuid import uuid4,uuid5,NAMESPACE_URL
 import json
 
-from ruleledger.persistence.human_review import _actor
 from ruleledger.ingestion.blocks import MAX_PAYLOAD
 from ruleledger.ingestion.communications import MEDIA_TYPES as COMMUNICATION_MEDIA, signature_ok as communication_signature_ok
 from ruleledger.ingestion.documents import DOCX,XLSX,PPTX
 from ruleledger.ingestion.evidence_objects import ObjectRef,ObjectStorageError
 from ruleledger.ingestion.quarantine_objects import quarantine_source
+from ruleledger.persistence.actors import workspace_actor
 
 MAX_BYTES = 65536
 MAX_BINARY_BYTES = MAX_PAYLOAD
@@ -68,7 +68,7 @@ def submit_binary_upload(connection, *, organization_id,workspace_id,identity,ti
 
 def _admit(cur,scope,identity,title,media_type,digest,size,request_key,bucket=None):
         organization_id,workspace_id=scope
-        actor=_actor(cur,scope,identity,('owner',))
+        actor=workspace_actor(cur,scope,identity,('owner',))
         # Serialize quota admission across all uploaders/workspaces of this organization.
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",('ruleledger:quarantine:'+organization_id,))
         cur.execute('''SELECT id,title,media_type,content_sha256,status FROM quarantined_uploads
@@ -157,7 +157,7 @@ def _submit_locked(connection, *, organization_id,workspace_id,identity,title,me
 def list_upload_reservations(connection, *, organization_id,workspace_id,identity):
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,scope,identity,('owner',))
+        actor=workspace_actor(cur,scope,identity,('owner',))
         cur.execute('''SELECT r.id,r.request_key,r.title,r.media_type,r.size_bytes,r.reserved_at,r.transport,r.bucket IS NOT NULL
             FROM upload_reservations r WHERE r.organization_id=%s AND r.workspace_id=%s AND r.submitted_by=%s
             AND NOT EXISTS (SELECT 1 FROM quarantined_uploads u WHERE
@@ -168,7 +168,7 @@ def list_upload_reservations(connection, *, organization_id,workspace_id,identit
 def list_uploads(connection, *, organization_id, workspace_id, identity):
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,scope,identity,('owner',))
+        actor=workspace_actor(cur,scope,identity,('owner',))
         cur.execute('''SELECT u.id,u.title,u.media_type,COALESCE(octet_length(u.payload),u.object_size),u.submitted_at,u.status,
             COALESCE(s.verdict,'pending'),CASE WHEN d.approved THEN 'approved_for_release' WHEN d.approved=false THEN 'rejected'
             WHEN a.reviewer_id IS NOT NULL THEN 'assigned' ELSE 'not_assigned' END,s.id,j.status,j.attempts FROM quarantined_uploads u LEFT JOIN LATERAL (

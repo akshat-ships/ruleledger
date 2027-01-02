@@ -8,11 +8,9 @@ import { Connections } from "@/components/sources/Connections";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api, requestKey, uploadDocument } from "@/lib/client";
+import { ApiError, api, errorText, requestKey, uploadDocument } from "@/lib/client";
 import { fmtDate, locatorLabel } from "@/lib/format";
 import type { EditDraft, Revision, TriageLabel, TriageUnit, Upload } from "@/lib/types";
-
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 /* ---------------------------------------------------------------- documents and message sorting */
 
@@ -39,7 +37,7 @@ function Messages({ revision }: { revision: Revision }) {
   const [error, setError] = useState("");
   const base = `/governance/sources/${encodeURIComponent(revision.source_id)}/revisions/${encodeURIComponent(revision.revision_id)}/triage`;
   const load = useCallback(() => {
-    api<{ units: TriageUnit[] }>(base).then((r) => setUnits(r.units), (e) => setError(message(e, "Could not load the messages.")));
+    api<{ units: TriageUnit[] }>(base).then((r) => setUnits(r.units), (e) => setError(errorText(e, "Could not load the messages.")));
   }, [base]);
   useEffect(load, [load]);
   if (error && !units) return <ErrorNote message={error} onRetry={load} />;
@@ -73,7 +71,7 @@ function Messages({ revision }: { revision: Revision }) {
                     setEditing(null);
                     load();
                   } catch (e) {
-                    setError(message(e, "Could not save."));
+                    setError(errorText(e, "Could not save."));
                   }
                 }}>Save</Button>
                 <Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
@@ -130,7 +128,7 @@ function Audience({ revision, onChanged }: { revision: Revision; onChanged: (aud
                 setReason("");
                 toast("Saved; access updates within a few minutes");
               } catch (e) {
-                setError(message(e, "Could not save."));
+                setError(errorText(e, "Could not save."));
               } finally {
                 setBusy(false);
               }
@@ -152,7 +150,7 @@ function Documents() {
     api<{ revisions: Revision[]; next_offset: number | null }>(`/governance/source-revisions?limit=50&offset=${offset}`).then((r) => {
       setRows((prev) => (offset ? [...(prev ?? []), ...r.revisions] : r.revisions));
       setNext(r.next_offset);
-    }, (e) => setError(message(e, "Could not load the documents.")));
+    }, (e) => setError(errorText(e, "Could not load the documents.")));
   }, []);
   useEffect(() => page(0), [page]);
   if (error) return <ErrorNote message={error} onRetry={() => { setError(""); page(0); }} />;
@@ -300,7 +298,7 @@ function UploadRow({ upload, releaseEnabled, onDone }: { upload: Upload; release
       await api(path, { method: "POST", body });
       onDone();
     } catch (e) {
-      setError(message(e, "Could not save."));
+      setError(errorText(e, "Could not save."));
     } finally {
       setBusy(false);
     }
@@ -350,7 +348,7 @@ function Uploads() {
   const [data, setData] = useState<{ uploads: Upload[]; release_enabled: boolean; binary_enabled: boolean } | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<{ uploads: Upload[]; release_enabled: boolean; binary_enabled: boolean }>("/governance/uploads").then(setData, (e) => setError(message(e, "Could not load uploads.")));
+    api<{ uploads: Upload[]; release_enabled: boolean; binary_enabled: boolean }>("/governance/uploads").then(setData, (e) => setError(errorText(e, "Could not load uploads.")));
   }, []);
   useEffect(() => {
     load();
@@ -388,7 +386,7 @@ function Edits() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<{ drafts: EditDraft[] }>("/governance/edit-drafts").then((r) => setDrafts(r.drafts), (e) => setError(message(e, "Could not load suggested edits.")));
+    api<{ drafts: EditDraft[] }>("/governance/edit-drafts").then((r) => setDrafts(r.drafts), (e) => setError(errorText(e, "Could not load suggested edits.")));
   }, []);
   useEffect(load, [load]);
   if (error && !drafts) return <ErrorNote message={error} onRetry={load} />;
@@ -421,7 +419,7 @@ function Edits() {
                         revision_id: d.revision_id, locator: d.locator, applied, rationale: notes[k].trim() } });
                       load();
                     } catch (e) {
-                      setError(message(e, "Could not save."));
+                      setError(errorText(e, "Could not save."));
                     }
                   }}>{applied ? "I updated the document" : "Not needed"}</Button>
                 ))}

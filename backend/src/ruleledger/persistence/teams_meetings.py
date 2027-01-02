@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.publication import PublicationRejected
 
 GIVE_UP_AFTER = timedelta(hours=6)
@@ -28,13 +29,12 @@ def record_install(connection, *, organization_id, workspace_id, identity, chat_
     """The app was added to a meeting by this person. Only a linked member can start reading a meeting.
 
     Returns True when recorded (or already recorded); raises PublicationRejected for anyone else."""
-    from ruleledger.persistence.human_review import _actor
     for value, limit in ((chat_id, 300), (meeting_id, 500), (service_url, 300)):
         if not isinstance(value, str) or not 0 < len(value) <= limit:
             raise PublicationRejected('Invalid meeting reference')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        installer = _actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
+        installer = workspace_actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
         cur.execute('''INSERT INTO teams_meetings (organization_id,workspace_id,chat_id,meeting_id,service_url,installed_by)
             VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,chat_id) DO NOTHING''',
                     (*scope, chat_id, meeting_id, service_url, installer))

@@ -5,10 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import type { ClientApprover } from "@/lib/types";
-
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 function Row({ approver, reload }: { approver: ClientApprover; reload: () => void }) {
   const [why, setWhy] = useState("");
@@ -23,7 +21,7 @@ function Row({ approver, reload }: { approver: ClientApprover; reload: () => voi
       toast("Client approver removed");
       reload();
     } catch (e) {
-      setError(message(e, "Could not remove them."));
+      setError(errorText(e, "Could not remove them."));
     } finally {
       setBusy(false);
     }
@@ -53,7 +51,7 @@ export function ClientApprovers() {
   const toast = useToast();
   const load = useCallback(() => {
     api<{ approvers: ClientApprover[] }>("/governance/client-approvers").then((r) => { setError(""); setList(r.approvers); },
-      (e) => setError(message(e, "Could not load the client approvers.")));
+      (e) => setError(errorText(e, "Could not load the client approvers.")));
   }, []);
   useEffect(load, [load]);
   const add = async () => {
@@ -65,7 +63,7 @@ export function ClientApprovers() {
       setForm({ display_name: "", company: "", email: "" });
       load();
     } catch (e) {
-      setSaveError(message(e, "Could not add them."));
+      setSaveError(errorText(e, "Could not add them."));
     } finally {
       setBusy(false);
     }

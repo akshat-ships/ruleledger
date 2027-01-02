@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 from ruleledger.ingestion.connector_contract import ConnectorThrottled
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.connectors import _idle, refresh_one, sync_one
-from ruleledger.persistence.human_review import _actor
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +86,7 @@ def tick(connection,organization_id,*,adapter_factory,object_store=None):
 def health(connection,*,organization_id,workspace_id,identity):
     """Owner-only operational metadata; no provider cursors, credentials or document content."""
     with connection.transaction(),connection.cursor() as cur:
-        _actor(cur,(organization_id,workspace_id),identity,('owner',))
+        workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         cur.execute('''SELECT c.id,c.provider,c.status,s.next_sync_at,s.next_refresh_at,s.blocked_until,
             s.last_sync_at,s.last_refresh_at,s.sync_failures,s.refresh_failures,s.last_error,
             (SELECT count(*) FROM connector_resources r WHERE r.organization_id=c.organization_id AND r.connection_id=c.id

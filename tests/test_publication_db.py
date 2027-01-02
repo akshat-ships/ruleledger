@@ -1399,7 +1399,6 @@ class PublicationTests(unittest.TestCase):
             self.db.execute(sql.SQL('DROP ROLE {}').format(role))
 
     def test_governance_role_publication_workflow(self):
-        from datetime import UTC,datetime
         from psycopg import sql
         from ruleledger.api.governance_database import TABLES,INSERT,UPDATE,check_governance_role
         from ruleledger.persistence.authorization import IdentityReference

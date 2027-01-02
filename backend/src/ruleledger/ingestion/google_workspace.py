@@ -350,15 +350,6 @@ class SharedDriveAdapter:
             return ResourceSnapshot(file_id, 'deleted')
         return ResourceSnapshot(file_id, 'active', f'v{version}', media, payload, subjects)
 
-    def _sender_listed(self, message_id) -> bool:
-        """The From header only (Gmail's metadata format), read before the raw message."""
-        data = self._reader.get_json(f'{GMAIL}/messages/{message_id}?' + urlencode({'format': 'metadata', 'metadataHeaders': 'From'}))
-        if not isinstance(data, dict) or data.get('id') != message_id:
-            raise ConnectorRejected('Gmail message identity mismatch')
-        headers = (data.get('payload') or {}).get('headers') or []
-        values = [h.get('value') for h in headers if isinstance(h, dict) and str(h.get('name', '')).lower() == 'from']
-        return len(values) == 1 and senders_allowed(sender_domain_of(values[0]), self._senders)
-
     def refresh_resource(self, resource_id) -> ResourceSnapshot:
         return self._snapshot(resource_id)
 

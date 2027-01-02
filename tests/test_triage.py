@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from uuid import uuid4
 
-from ruleledger.domain.triage import SYSTEM, Unit, model_input, parse_reply, rule_label, units
+from ruleledger.domain.triage import SYSTEM, Unit, parse_reply, rule_label, units
 from ruleledger.ingestion.blocks import Block
 
 TEAMS = json.dumps({'value': [

@@ -184,7 +184,7 @@ def _heading_sizes(sizes: list[float]) -> dict[float, float]:
 
 def _normalise(image):
     """Greyscale, upright, bounded image, as PNG bytes plus its resolution and whether it has ink."""
-    from PIL import Image, ImageOps
+    from PIL import ImageOps
     if image.width * image.height > MAX_PIXELS:
         raise ParseReviewRequired('image_too_large')
     if min(image.width, image.height) < MIN_SIDE:

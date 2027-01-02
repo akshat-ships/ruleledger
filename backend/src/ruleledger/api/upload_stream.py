@@ -35,6 +35,16 @@ def parse_metadata(value):
     return meta
 
 
+async def read_bounded_body(request,limit):
+    """The request body, refused as soon as more than `limit` bytes arrive (a client's Content-Length is not trusted)."""
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>limit:
+            raise HTTPException(413,'Upload request too large')
+        raw.extend(chunk)
+    return raw
+
+
 async def read_binary_stream(request,meta,*,deadline_seconds=30):
     if request.headers.get('content-type','').lower()!='application/octet-stream' or request.headers.get('content-encoding','identity').lower()!='identity':
         raise HTTPException(415,'Unsupported upload encoding')

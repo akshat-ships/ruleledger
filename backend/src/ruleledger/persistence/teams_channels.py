@@ -12,13 +12,14 @@ from uuid import UUID
 
 from ruleledger.ingestion.connector_contract import ConnectorRejected
 from ruleledger.ingestion.microsoft_conversations import channel_id, encode_part, guid, message_id
+from ruleledger.persistence.provisioning import TEAMS_ISSUER
 
 PROVIDER = 'microsoft-teams-channel'
 
 
 def teams_issuer(tenant_id: str) -> str:
     """The identity-binding issuer for Teams users of one tenant (bindings are created by an administrator)."""
-    return f'urn:ruleledger:teams:{UUID(tenant_id)}'
+    return TEAMS_ISSUER.format(UUID(tenant_id))
 
 
 

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { TextArea, TextInput } from "@/components/ui/Fields";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, ErrorNote, useToast } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 
 /** Owner: end a rule seen in an answer's sources. It becomes a retirement candidate; nothing changes until review. */
 export function RetireRule({ versionId, statement }: { versionId: string; statement: string }) {
@@ -33,7 +33,7 @@ export function RetireRule({ versionId, statement }: { versionId: string; statem
       toast("Retirement sent for review");
       setSent(true);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not send the retirement.");
+      setError(errorText(e, "Could not send the retirement."));
     } finally {
       setBusy(false);
     }

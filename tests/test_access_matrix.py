@@ -8,7 +8,6 @@ specification and `docs/security/ACCESS_MATRIX.md` is generated from it (a test 
 
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 import importlib.util
 import json
 import os

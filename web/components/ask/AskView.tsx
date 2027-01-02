@@ -9,7 +9,7 @@ import { ASK_EVENT } from "@/components/shell/AppShell";
 import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
 import { Button, Card, ErrorNote, Pill, SectionLabel } from "@/components/ui/Primitives";
-import { ApiError, api, requestKey } from "@/lib/client";
+import { api, errorText, requestKey } from "@/lib/client";
 import { cx, fmtDate, locatorLabel } from "@/lib/format";
 import type { AnswerCard, AnswerFailure, AnswerPoll, AnswerService, Citation, NotCoveredCard, OlderSource } from "@/lib/types";
 
@@ -174,7 +174,7 @@ function Escalate({ jobId, role }: { jobId: string; role: string | null }) {
             await api(`/governance/questions/${encodeURIComponent(jobId)}/escalation`, { method: "POST", body: { reviewer_id: reviewer, consent: true } });
             setState("sent");
           } catch (e) {
-            setError(e instanceof ApiError ? e.message : "Could not send the question.");
+            setError(errorText(e, "Could not send the question."));
             setState("error");
           }
         }}>

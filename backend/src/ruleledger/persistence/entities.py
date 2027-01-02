@@ -12,6 +12,7 @@ entities, an unrecognised client name raises instead of silently matching nothin
 from uuid import uuid4
 
 from ruleledger.domain.entities import KINDS, SUGGEST, normalize_name, similarity
+from ruleledger.persistence.actors import workspace_actor, workspace_owner
 from ruleledger.persistence.audit import record as audit
 
 
@@ -21,11 +22,6 @@ class EntityUnavailable(ValueError):
 
 class UnknownClient(ValueError):
     pass
-
-
-def _owner(cur, scope, identity):
-    from ruleledger.persistence.human_review import _actor
-    return _actor(cur, scope, identity, ('owner',))
 
 
 def _normalized(name):
@@ -68,7 +64,7 @@ def create_entity(connection, *, organization_id, workspace_id, identity, kind, 
         raise EntityUnavailable('Invalid entity')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         similar = _similar(cur, scope, kind, canonical_name)
         entity_id = str(uuid4())
         cur.execute('INSERT INTO entities (organization_id,workspace_id,id,kind,canonical_name,created_by) VALUES (%s,%s,%s,%s,%s,%s)',
@@ -91,7 +87,7 @@ def _entity(cur, scope, entity_id):
 def add_alias(connection, *, organization_id, workspace_id, identity, entity_id, alias):
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         kind = _entity(cur, scope, entity_id)
         similar = _similar(cur, scope, kind, alias, exclude=entity_id)
         _add_alias(cur, scope, entity_id, kind, alias, owner)
@@ -102,7 +98,7 @@ def add_alias(connection, *, organization_id, workspace_id, identity, entity_id,
 def remove_alias(connection, *, organization_id, workspace_id, identity, entity_id, alias):
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         _entity(cur, scope, entity_id)
         cur.execute("""UPDATE entity_aliases SET removed_by=%s,removed_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s
             AND entity_id=%s AND normalized=%s AND removed_at IS NULL""", (owner, *scope, entity_id, _normalized(alias)))
@@ -121,7 +117,7 @@ def merge_entities(connection, *, organization_id, workspace_id, identity, keep_
         raise EntityUnavailable('Two entities and a rationale required')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         kind_keep, kind_merge = _entity(cur, scope, keep_id), _entity(cur, scope, merge_id)
         if kind_keep != kind_merge:
             raise EntityUnavailable('Only entities of the same kind merge')
@@ -143,8 +139,7 @@ def list_entities(connection, *, organization_id, workspace_id, identity, kind):
         raise EntityUnavailable('Invalid kind')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        from ruleledger.persistence.human_review import _actor
-        _actor(cur, scope, identity, ('owner', 'reviewer', 'employee'))
+        workspace_actor(cur, scope, identity, ('owner', 'reviewer', 'employee'))
         cur.execute("""SELECT e.id,e.canonical_name,array_agg(a.alias ORDER BY a.alias) FROM entities e JOIN entity_aliases a
                 ON (a.organization_id,a.workspace_id,a.entity_id)=(e.organization_id,e.workspace_id,e.id) AND a.removed_at IS NULL
             WHERE e.organization_id=%s AND e.workspace_id=%s AND e.kind=%s AND e.merged_into IS NULL

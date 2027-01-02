@@ -8,8 +8,8 @@ construction) and then follows the normal staging and review. Model text here is
 from uuid import uuid4
 
 from ruleledger.domain.instructions import instruction_like
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.audit import record as audit
-from ruleledger.persistence.human_review import _actor
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import source_names
 
@@ -26,7 +26,7 @@ def list_drops(connection, *, organization_id, workspace_id, identity, limit=100
         raise ValueError('Invalid page')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT d.id,d.source_id,d.revision_id,d.locator,d.kind,d.statement,d.reason,d.created_at,b.content
             FROM extraction_drops d JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(d.organization_id,d.source_id,d.revision_id)
                 AND g.principal_id=%s AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp()
@@ -59,7 +59,7 @@ def decide_drop(connection, *, organization_id, workspace_id, identity, drop_id,
         raise PublicationRejected('Invalid decision')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT d.run_id,d.source_id,d.revision_id,d.locator,d.kind,d.statement,b.content FROM extraction_drops d
             JOIN revision_access_grants g ON (g.organization_id,g.source_id,g.revision_id)=(d.organization_id,d.source_id,d.revision_id)
                 AND g.principal_id=%s AND g.revoked_at IS NULL AND g.expires_at>statement_timestamp()

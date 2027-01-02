@@ -18,6 +18,7 @@ from ruleledger.domain.review_targets import add_working_days
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.domain.wording import meaning_difference
 from ruleledger.persistence import people
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.publication import PublicationRejected, _review_snapshot
 
@@ -27,8 +28,7 @@ class ChainUnavailable(PublicationRejected):
 
 
 def _actor(cur, scope, identity, roles=('owner', 'reviewer')):
-    from ruleledger.persistence.human_review import _actor as actor
-    return actor(cur, scope, identity, roles)
+    return workspace_actor(cur, scope, identity, roles)
 
 
 def _active_clients(cur, scope, principals):

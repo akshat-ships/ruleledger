@@ -11,6 +11,7 @@ from collections import Counter
 
 from ruleledger.domain.intelligence import normalize_label
 from ruleledger.domain.schema_suggestions import parameter_key, split_parameter
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import evidence_accessible
 
 MAX_SCANNED = 2000
@@ -21,8 +22,7 @@ def catalog_suggestions(connection, *, organization_id, workspace_id, identity, 
         raise ValueError('Invalid limit')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        from ruleledger.persistence.human_review import _actor
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT id,parameter,scope_hint,source_id,revision_id,locator FROM extraction_proposals
             WHERE organization_id=%s AND workspace_id=%s AND candidate_id IS NULL AND parameter IS NOT NULL
             ORDER BY id LIMIT %s""", (*scope, MAX_SCANNED))

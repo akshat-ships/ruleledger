@@ -8,7 +8,7 @@ import { PageColumns } from "@/components/shell/PageColumns";
 import { MyProposals } from "@/components/capture/MyProposals";
 import { Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { fmtDate, personLabel } from "@/lib/format";
 import { useUnseen } from "@/lib/updates";
 import type { CaptureQuestion, Escalated } from "@/lib/types";
@@ -54,7 +54,7 @@ export function CaptureView() {
   const [tab, setTab] = useState<"write" | "sent">(useSearchParams().get("tab") === "sent" ? "sent" : "write");
   const news = useUnseen("/capture", true);
   const load = useCallback(() => {
-    api<{ questions: CaptureQuestion[] }>("/capture/questions").then((r) => setQuestions(r.questions), (e) => setError(e instanceof ApiError ? e.message : "Could not load the form."));
+    api<{ questions: CaptureQuestion[] }>("/capture/questions").then((r) => setQuestions(r.questions), (e) => setError(errorText(e, "Could not load the form.")));
   }, []);
   useEffect(load, [load]);
   const ready = questions?.every((q) => !q.required || (answers[q.key] ?? "").trim());
@@ -80,7 +80,7 @@ export function CaptureView() {
             await api("/capture/know-how", { method: "POST", body: { answers: filled } });
             setState("sent");
           } catch (err) {
-            setError(err instanceof ApiError ? err.message : "Could not send your note.");
+            setError(errorText(err, "Could not send your note."));
             setState("idle");
           }
         }}>

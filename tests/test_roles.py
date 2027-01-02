@@ -95,7 +95,6 @@ class ProvisioningTests(unittest.TestCase):
         self.suffix = uuid4().hex[:8]
 
     def provision(self, kinds):
-        from psycopg import sql
         from ruleledger import roles
         urls = {}
         for kind in kinds:

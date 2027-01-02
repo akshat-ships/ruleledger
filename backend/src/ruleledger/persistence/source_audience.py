@@ -10,6 +10,7 @@ lose it at the next pass (and immediately in answers, which also check active me
 excluded: their audience is the provider's own access (channel members, consenting people).
 """
 
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.audit import record
 
 AUDIENCES = {'workspace': ('owner', 'reviewer', 'employee'), 'reviewers': ('owner', 'reviewer'), 'owners': ('owner',)}
@@ -23,7 +24,6 @@ class AudienceRejected(ValueError):
 
 def set_audience(connection, *, organization_id, workspace_id, identity, source_id, audience, reason):
     """Owner. Takes effect at the worker's next pass (within minutes)."""
-    from ruleledger.persistence.human_review import _actor
     if audience not in AUDIENCES:
         raise AudienceRejected('Unknown audience')
     if not isinstance(reason, str) or not 3 <= len(reason.strip()) <= 500:
@@ -32,7 +32,7 @@ def set_audience(connection, *, organization_id, workspace_id, identity, source_
         raise AudienceRejected('Connected sources follow their own access; change it in the channel or mailbox')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute('SELECT 1 FROM workspace_sources WHERE organization_id=%s AND workspace_id=%s AND source_id=%s', (*scope, source_id))
         if cur.fetchone() is None:
             raise AudienceRejected('Source unavailable')

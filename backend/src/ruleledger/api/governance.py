@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
+from pydantic import Field, StrictBool, ValidationError, model_validator
 from psycopg import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
@@ -16,29 +16,23 @@ from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
 from ruleledger.persistence import answer_trust, approval_chains, my_proposals, proposal_updates, people, value, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
 from ruleledger.persistence.connector_onboarding import request_microsoft_collection,list_microsoft_requests,list_admin_reviews,decide_admin_review
 from ruleledger.persistence.extraction_jobs import pending_proposals
-from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,corroborate_candidate,list_pending,
+from ruleledger.persistence.human_review import (assign_candidate,preview_candidate,decide_candidate,corroborate_candidate,list_pending,
     escalate_question,preview_question,close_question)
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import list_revisions
 from ruleledger.persistence.quarantine import submit_upload,submit_binary_upload,list_uploads,list_upload_reservations,UploadConflict,UploadLimit
 from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews,download_review_original
 from ruleledger.persistence.quarantine_release import release_upload
+from ruleledger.api.request_models import Body,Id,Reason
 from ruleledger.api.release_database import release_connection
-from ruleledger.api.upload_stream import parse_metadata,read_binary_stream
+from ruleledger.api.upload_stream import parse_metadata,read_binary_stream,read_bounded_body
 from ruleledger.persistence.multipart import start_upload,upload_status,put_part,complete_upload,PART_SIZE
-
-
-Id=Annotated[str,Field(min_length=1,max_length=512)]
-Reason=Annotated[str,Field(min_length=1,max_length=2000)]
-
-
-class Body(BaseModel):
-    model_config=ConfigDict(extra='forbid')
 
 
 class CatalogRequest(Body):
@@ -246,13 +240,13 @@ class UploadRelease(Body):
 
 def _catalog(conn,*,organization_id,workspace_id,identity,**data):
     with conn.transaction(),conn.cursor() as cur:
-        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        owner=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         return register_catalog_claim(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,**data)
 
 
 def _hints(conn,*,organization_id,workspace_id,identity,proposal_id):
     with conn.transaction(),conn.cursor() as cur:
-        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        owner=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         return mapping_hints(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,proposal_id=proposal_id)
 
 
@@ -265,7 +259,7 @@ def start_of_day(cur,scope,day):
 def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,reviewer_id,rationale,wording_only=False,**data):
     """Atomic mapping and independent assignment: no externally created unassigned candidate."""
     with conn.transaction(),conn.cursor() as cur:
-        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        owner=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         day=data.pop('valid_from_date',None)
         if day is not None:
             data['valid_from']=start_of_day(cur,(organization_id,workspace_id),day)
@@ -289,7 +283,7 @@ def _retire_and_assign(conn,*,organization_id,workspace_id,identity,finding_id,v
 def _reviewers(conn,*,organization_id,workspace_id,identity):
     """Reviewers and owners, with their names and departments; people in the caller's department first."""
     with conn.transaction(),conn.cursor() as cur:
-        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        actor=workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
         found=people.search_members(cur,(organization_id,workspace_id),actor,limit=100)
         return [{'reviewer_id':p['principal_id'],'role':p['role'],'name':p['name'],'department':p['department'],'job_title':p['job_title']}
                 for p in found]
@@ -298,7 +292,7 @@ def _reviewers(conn,*,organization_id,workspace_id,identity):
 def _people(conn,*,organization_id,workspace_id,identity,text,department,roles):
     """A picker's search: workspace members by name, email or job title, optionally one department."""
     with conn.transaction(),conn.cursor() as cur:
-        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        actor=workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
         scope=(organization_id,workspace_id)
         return {'people':people.search_members(cur,scope,actor,text=text,department=department,roles=roles),
                 'departments':people.departments(cur,scope)}
@@ -307,7 +301,7 @@ def _people(conn,*,organization_id,workspace_id,identity,text,department,roles):
 def _names(conn,*,organization_id,workspace_id,identity,ids):
     """Names for principal IDs shown on screen (members and client approvers of this workspace only)."""
     with conn.transaction(),conn.cursor() as cur:
-        _actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
         cur.execute('''SELECT principal_id FROM workspace_memberships WHERE organization_id=%s AND workspace_id=%s AND principal_id=ANY(%s)
             UNION SELECT principal_id FROM external_approvers WHERE organization_id=%s AND workspace_id=%s AND principal_id=ANY(%s)''',
                     (organization_id,workspace_id,ids,organization_id,workspace_id,ids))
@@ -315,41 +309,8 @@ def _names(conn,*,organization_id,workspace_id,identity,ids):
         return {'names':people.names(cur,organization_id,workspace_id,known)}
 
 
-def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None,quarantine_object_store=None):
-    router=APIRouter(prefix='/v1/workspaces/{workspace_id}/governance')
-
-    def invoke(fn,workspace_id,identity,**kwargs):
-        try:
-            with connection_factory(settings) as conn:
-                return fn(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,**kwargs)
-        except ChainUnavailable as exc:
-            # Fixed reasons and owner-defined step names only; never rule text or evidence.
-            raise HTTPException(409,str(exc)[:300]) from None
-        except (PublicationRejected,ExtractionRejected):
-            raise HTTPException(404,'Governance action unavailable') from None
-        except IntegrityError:
-            raise HTTPException(409,'Governance conflict') from None
-        except UploadConflict:
-            raise HTTPException(409,'Upload key conflict') from None
-        except UploadLimit:
-            raise HTTPException(429,'Quarantine intake limit reached') from None
-        except inbound_email.InboundRejected as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
-        except source_audience.AudienceRejected as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
-        except knowledge_scan.FindingUnavailable as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
-        except connection_requests.ConnectionStateConflict as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # counts and fixed text only
-        except connection_requests.ConnectionUnavailable:
-            raise HTTPException(404,'Connection unavailable') from None
-        except connection_requests.TargetInvalid as exc:
-            raise HTTPException(422,str(exc)[:200]) from None  # fixed guidance about the link, never echoing it
-        except ValueError:
-            raise HTTPException(422,'Invalid governance request') from None
-        except Exception:
-            raise HTTPException(503,'Governance service unavailable') from None
-
+def _approval_routes(router,invoke,verified_identity):
+    """Approval chains, votes, client approvers and what happened to your own proposals."""
     @router.get('/approval-chains')
     def chains(workspace_id:str,identity=Depends(verified_identity)):
         return {'chains':invoke(approval_chains.current_chains,workspace_id,identity)}
@@ -413,6 +374,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         # The token is returned once and never stored in clear; the web app puts it after '#' so it is never sent to a server.
         return invoke(approval_delivery.share_link,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
 
+
+def _report_routes(router,invoke,verified_identity):
+    """Answer trust, value, lead times and approval alerts."""
     @router.get('/answer-trust')
     def answer_trust_report(workspace_id:str,days:Annotated[int,Query(ge=1,le=366)]=90,identity=Depends(verified_identity)):
         return invoke(answer_trust.answer_trust,workspace_id,identity,days=days)
@@ -436,6 +400,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     def approval_alerts(workspace_id:str,identity=Depends(verified_identity)):
         return {'alerts':invoke(approval_chains.pending_alerts,workspace_id,identity)}
 
+
+def _candidate_routes(router,invoke,verified_identity):
+    """Proposals, candidates, reviewers and decisions."""
     @router.get('/proposals')
     def proposals(workspace_id:str,identity=Depends(verified_identity)):
         return {'proposals':invoke(pending_proposals,workspace_id,identity)}
@@ -492,6 +459,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         version=invoke(corroborate_candidate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
         return {'status':'corroborated','version_id':version}
 
+
+def _source_routes(router,invoke,verified_identity,settings):
+    """Connections, forwarding addresses, rule findings and source revisions."""
     @router.get('/connector-health')
     def connector_health(workspace_id:str,identity=Depends(verified_identity)):
         return {'connections':invoke(health,workspace_id,identity)}
@@ -584,6 +554,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
                          offset:Annotated[int,Query(ge=0,le=100000)]=0,identity=Depends(verified_identity)):
         return invoke(list_revisions,workspace_id,identity,limit=limit,offset=offset)
 
+
+def _upload_routes(router,invoke,verified_identity,settings,quarantine_object_store,release_object_store):
+    """Uploads: intake, second-person review and release."""
     @router.get('/uploads')
     def uploads(workspace_id:str,identity=Depends(verified_identity)):
         return {'uploads':invoke(list_uploads,workspace_id,identity),'release_enabled':bool(settings.release_database_url),'binary_enabled':settings.enable_binary_uploads}
@@ -628,11 +601,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         async def binary_upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
             if request.headers.get('content-type','').split(';')[0].lower()!='application/json' or request.headers.get('content-encoding','identity').lower()!='identity':
                 raise HTTPException(415,'Unsupported upload encoding')
-            raw=bytearray()
-            async for chunk in request.stream():
-                if len(raw)+len(chunk)>22375000:
-                    raise HTTPException(413,'Upload request too large')
-                raw.extend(chunk)
+            raw=await read_bounded_body(request,22375000)
             try:
                 body=BinaryUpload.model_validate_json(raw).model_dump()
                 payload=b64decode(body.pop('payload_base64'),validate=True)
@@ -686,22 +655,20 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
 
     @router.post('/uploads',status_code=202)
     async def upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
-        # Bound the actual received bytes, not just a client-supplied Content-Length.
         if request.headers.get('content-type','').split(';')[0].lower()!='application/json':
             raise HTTPException(415,'Only JSON text submissions are supported')
         if request.headers.get('content-encoding','identity').lower()!='identity':
             raise HTTPException(415,'Compressed submissions are not supported')
-        raw=bytearray()
-        async for chunk in request.stream():
-            if len(raw)+len(chunk)>400000:
-                raise HTTPException(413,'Upload request too large')
-            raw.extend(chunk)
+        raw=await read_bounded_body(request,400000)
         try:
             body=UploadRequest.model_validate_json(raw)
         except ValidationError:
             raise HTTPException(422,'Invalid upload request') from None
         return await run_in_threadpool(invoke,submit_upload,workspace_id,identity,object_store=quarantine_object_store,require_object_storage=settings.quarantine_requires_object_storage,**body.model_dump())
 
+
+def _question_routes(router,invoke,verified_identity):
+    """Questions escalated to an expert."""
     @router.post('/questions/{job_id}/escalation',status_code=201)
     def escalate(workspace_id:str,job_id:str,body:Escalation,identity=Depends(verified_identity)):
         invoke(escalate_question,workspace_id,identity,job_id=job_id,**body.model_dump())
@@ -716,4 +683,47 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         invoke(close_question,workspace_id,identity,job_id=job_id,**body.model_dump())
         return {'status':'resolved' if body.resolved else 'dismissed'}
 
+
+def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None,quarantine_object_store=None):
+    router=APIRouter(prefix='/v1/workspaces/{workspace_id}/governance')
+
+    def invoke(fn,workspace_id,identity,**kwargs):
+        try:
+            with connection_factory(settings) as conn:
+                return fn(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,**kwargs)
+        except ChainUnavailable as exc:
+            # Fixed reasons and owner-defined step names only; never rule text or evidence.
+            raise HTTPException(409,str(exc)[:300]) from None
+        except (PublicationRejected,ExtractionRejected):
+            raise HTTPException(404,'Governance action unavailable') from None
+        except IntegrityError:
+            raise HTTPException(409,'Governance conflict') from None
+        except UploadConflict:
+            raise HTTPException(409,'Upload key conflict') from None
+        except UploadLimit:
+            raise HTTPException(429,'Quarantine intake limit reached') from None
+        except inbound_email.InboundRejected as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
+        except source_audience.AudienceRejected as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
+        except knowledge_scan.FindingUnavailable as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
+        except connection_requests.ConnectionStateConflict as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # counts and fixed text only
+        except connection_requests.ConnectionUnavailable:
+            raise HTTPException(404,'Connection unavailable') from None
+        except connection_requests.TargetInvalid as exc:
+            raise HTTPException(422,str(exc)[:200]) from None  # fixed guidance about the link, never echoing it
+        except ValueError:
+            raise HTTPException(422,'Invalid governance request') from None
+        except Exception:
+            raise HTTPException(503,'Governance service unavailable') from None
+
+    # Registration order is part of the published contract (docs/api/openapi.json) and decides which path matches first.
+    _approval_routes(router,invoke,verified_identity)
+    _report_routes(router,invoke,verified_identity)
+    _candidate_routes(router,invoke,verified_identity)
+    _source_routes(router,invoke,verified_identity,settings)
+    _upload_routes(router,invoke,verified_identity,settings,quarantine_object_store,release_object_store)
+    _question_routes(router,invoke,verified_identity)
     return router

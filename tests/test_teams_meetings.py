@@ -6,7 +6,6 @@ import json
 import os
 import unittest
 
-from ruleledger.ingestion.microsoft_drive import GraphError
 from ruleledger.ingestion.microsoft_transport import HttpResult
 
 try:
