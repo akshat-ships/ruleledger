@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
+from pydantic import Field, StrictBool, ValidationError, model_validator
 from psycopg import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
@@ -29,17 +29,10 @@ from ruleledger.persistence.source_inventory import list_revisions
 from ruleledger.persistence.quarantine import submit_upload,submit_binary_upload,list_uploads,list_upload_reservations,UploadConflict,UploadLimit
 from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews,download_review_original
 from ruleledger.persistence.quarantine_release import release_upload
+from ruleledger.api.request_models import Body,Id,Reason
 from ruleledger.api.release_database import release_connection
 from ruleledger.api.upload_stream import parse_metadata,read_binary_stream,read_bounded_body
 from ruleledger.persistence.multipart import start_upload,upload_status,put_part,complete_upload,PART_SIZE
-
-
-Id=Annotated[str,Field(min_length=1,max_length=512)]
-Reason=Annotated[str,Field(min_length=1,max_length=2000)]
-
-
-class Body(BaseModel):
-    model_config=ConfigDict(extra='forbid')
 
 
 class CatalogRequest(Body):
@@ -316,41 +309,8 @@ def _names(conn,*,organization_id,workspace_id,identity,ids):
         return {'names':people.names(cur,organization_id,workspace_id,known)}
 
 
-def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None,quarantine_object_store=None):
-    router=APIRouter(prefix='/v1/workspaces/{workspace_id}/governance')
-
-    def invoke(fn,workspace_id,identity,**kwargs):
-        try:
-            with connection_factory(settings) as conn:
-                return fn(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,**kwargs)
-        except ChainUnavailable as exc:
-            # Fixed reasons and owner-defined step names only; never rule text or evidence.
-            raise HTTPException(409,str(exc)[:300]) from None
-        except (PublicationRejected,ExtractionRejected):
-            raise HTTPException(404,'Governance action unavailable') from None
-        except IntegrityError:
-            raise HTTPException(409,'Governance conflict') from None
-        except UploadConflict:
-            raise HTTPException(409,'Upload key conflict') from None
-        except UploadLimit:
-            raise HTTPException(429,'Quarantine intake limit reached') from None
-        except inbound_email.InboundRejected as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
-        except source_audience.AudienceRejected as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
-        except knowledge_scan.FindingUnavailable as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
-        except connection_requests.ConnectionStateConflict as exc:
-            raise HTTPException(409,str(exc)[:200]) from None  # counts and fixed text only
-        except connection_requests.ConnectionUnavailable:
-            raise HTTPException(404,'Connection unavailable') from None
-        except connection_requests.TargetInvalid as exc:
-            raise HTTPException(422,str(exc)[:200]) from None  # fixed guidance about the link, never echoing it
-        except ValueError:
-            raise HTTPException(422,'Invalid governance request') from None
-        except Exception:
-            raise HTTPException(503,'Governance service unavailable') from None
-
+def _approval_routes(router,invoke,verified_identity):
+    """Approval chains, votes, client approvers and what happened to your own proposals."""
     @router.get('/approval-chains')
     def chains(workspace_id:str,identity=Depends(verified_identity)):
         return {'chains':invoke(approval_chains.current_chains,workspace_id,identity)}
@@ -414,6 +374,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         # The token is returned once and never stored in clear; the web app puts it after '#' so it is never sent to a server.
         return invoke(approval_delivery.share_link,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
 
+
+def _report_routes(router,invoke,verified_identity):
+    """Answer trust, value, lead times and approval alerts."""
     @router.get('/answer-trust')
     def answer_trust_report(workspace_id:str,days:Annotated[int,Query(ge=1,le=366)]=90,identity=Depends(verified_identity)):
         return invoke(answer_trust.answer_trust,workspace_id,identity,days=days)
@@ -437,6 +400,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
     def approval_alerts(workspace_id:str,identity=Depends(verified_identity)):
         return {'alerts':invoke(approval_chains.pending_alerts,workspace_id,identity)}
 
+
+def _candidate_routes(router,invoke,verified_identity):
+    """Proposals, candidates, reviewers and decisions."""
     @router.get('/proposals')
     def proposals(workspace_id:str,identity=Depends(verified_identity)):
         return {'proposals':invoke(pending_proposals,workspace_id,identity)}
@@ -493,6 +459,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         version=invoke(corroborate_candidate,workspace_id,identity,candidate_id=candidate_id,**body.model_dump())
         return {'status':'corroborated','version_id':version}
 
+
+def _source_routes(router,invoke,verified_identity,settings):
+    """Connections, forwarding addresses, rule findings and source revisions."""
     @router.get('/connector-health')
     def connector_health(workspace_id:str,identity=Depends(verified_identity)):
         return {'connections':invoke(health,workspace_id,identity)}
@@ -585,6 +554,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
                          offset:Annotated[int,Query(ge=0,le=100000)]=0,identity=Depends(verified_identity)):
         return invoke(list_revisions,workspace_id,identity,limit=limit,offset=offset)
 
+
+def _upload_routes(router,invoke,verified_identity,settings,quarantine_object_store,release_object_store):
+    """Uploads: intake, second-person review and release."""
     @router.get('/uploads')
     def uploads(workspace_id:str,identity=Depends(verified_identity)):
         return {'uploads':invoke(list_uploads,workspace_id,identity),'release_enabled':bool(settings.release_database_url),'binary_enabled':settings.enable_binary_uploads}
@@ -694,6 +666,9 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
             raise HTTPException(422,'Invalid upload request') from None
         return await run_in_threadpool(invoke,submit_upload,workspace_id,identity,object_store=quarantine_object_store,require_object_storage=settings.quarantine_requires_object_storage,**body.model_dump())
 
+
+def _question_routes(router,invoke,verified_identity):
+    """Questions escalated to an expert."""
     @router.post('/questions/{job_id}/escalation',status_code=201)
     def escalate(workspace_id:str,job_id:str,body:Escalation,identity=Depends(verified_identity)):
         invoke(escalate_question,workspace_id,identity,job_id=job_id,**body.model_dump())
@@ -708,4 +683,47 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         invoke(close_question,workspace_id,identity,job_id=job_id,**body.model_dump())
         return {'status':'resolved' if body.resolved else 'dismissed'}
 
+
+def governance_router(settings,verified_identity,connection_factory,*,release_object_store=None,quarantine_object_store=None):
+    router=APIRouter(prefix='/v1/workspaces/{workspace_id}/governance')
+
+    def invoke(fn,workspace_id,identity,**kwargs):
+        try:
+            with connection_factory(settings) as conn:
+                return fn(conn,organization_id=settings.organization_id,workspace_id=workspace_id,identity=identity,**kwargs)
+        except ChainUnavailable as exc:
+            # Fixed reasons and owner-defined step names only; never rule text or evidence.
+            raise HTTPException(409,str(exc)[:300]) from None
+        except (PublicationRejected,ExtractionRejected):
+            raise HTTPException(404,'Governance action unavailable') from None
+        except IntegrityError:
+            raise HTTPException(409,'Governance conflict') from None
+        except UploadConflict:
+            raise HTTPException(409,'Upload key conflict') from None
+        except UploadLimit:
+            raise HTTPException(429,'Quarantine intake limit reached') from None
+        except inbound_email.InboundRejected as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
+        except source_audience.AudienceRejected as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
+        except knowledge_scan.FindingUnavailable as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # fixed texts only
+        except connection_requests.ConnectionStateConflict as exc:
+            raise HTTPException(409,str(exc)[:200]) from None  # counts and fixed text only
+        except connection_requests.ConnectionUnavailable:
+            raise HTTPException(404,'Connection unavailable') from None
+        except connection_requests.TargetInvalid as exc:
+            raise HTTPException(422,str(exc)[:200]) from None  # fixed guidance about the link, never echoing it
+        except ValueError:
+            raise HTTPException(422,'Invalid governance request') from None
+        except Exception:
+            raise HTTPException(503,'Governance service unavailable') from None
+
+    # Registration order is part of the published contract (docs/api/openapi.json) and decides which path matches first.
+    _approval_routes(router,invoke,verified_identity)
+    _report_routes(router,invoke,verified_identity)
+    _candidate_routes(router,invoke,verified_identity)
+    _source_routes(router,invoke,verified_identity,settings)
+    _upload_routes(router,invoke,verified_identity,settings,quarantine_object_store,release_object_store)
+    _question_routes(router,invoke,verified_identity)
     return router

@@ -10,20 +10,15 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import Field, StrictBool
 from psycopg import IntegrityError
 
+from ruleledger.api.request_models import Body, Id, Reason
 from ruleledger.persistence import capture, changes, delivery, document_edits, entities, extraction_drops, review_operations, review_policy, schema_suggestions, triage, workspace_setup
 from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.publication import PublicationRejected
 
-Id = Annotated[str, Field(min_length=1, max_length=512)]
-Reason = Annotated[str, Field(min_length=1, max_length=2000)]
 Topic = Annotated[str, Field(min_length=1, max_length=200)]
-
-
-class Body(BaseModel):
-    model_config = ConfigDict(extra='forbid')
 
 
 class Subscription(Body):
