@@ -12,8 +12,8 @@ import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from ruleledger.ingestion.connector_contract import ConnectorRejected
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.connector_onboarding import request_microsoft_collection
-from ruleledger.persistence.human_review import _actor
 
 KINDS = {'microsoft-teams-channel': 'Teams channel', 'microsoft-mailbox': 'Shared mailbox folder', 'microsoft-drive': 'SharePoint or OneDrive library',
          'microsoft-teams-transcripts': 'Meeting transcripts of one organizer', 'slack-channel': 'Slack channel',
@@ -111,7 +111,7 @@ def request_connection(connection, *, organization_id, workspace_id, identity, p
                                               provider=provider, collection_id=collection, authorized=authorized, label=label.strip())
         if domains:
             with connection.cursor() as cur:
-                owner = _actor(cur, (organization_id, workspace_id), identity, ('owner',))
+                owner = workspace_actor(cur, (organization_id, workspace_id), identity, ('owner',))
                 # A repeated request keeps the filter already set; changing it is its own audited action.
                 cur.execute('''INSERT INTO connection_sender_filters (organization_id,workspace_id,request_id,domains,set_by)
                     VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING''', (organization_id, workspace_id, result['request_id'], list(domains), owner))
@@ -133,7 +133,7 @@ def set_sender_domains(connection, *, organization_id, workspace_id, identity, r
         raise TargetInvalid(str(exc)) from None
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute('''SELECT r.provider,f.domains FROM connector_onboarding_requests r
             LEFT JOIN connection_sender_filters f ON (f.organization_id,f.workspace_id,f.request_id)=(r.organization_id,r.workspace_id,r.id)
             WHERE (r.organization_id,r.workspace_id,r.id)=(%s,%s,%s)''', (*scope, request_id))
@@ -165,7 +165,7 @@ def list_connections(connection, *, organization_id, workspace_id, identity):
     requests = list_microsoft_requests(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity)
     live = {h['connection_id']: h for h in health(connection, organization_id=organization_id, workspace_id=workspace_id, identity=identity)}
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, (organization_id, workspace_id), identity, ('owner',))
+        workspace_actor(cur, (organization_id, workspace_id), identity, ('owner',))
         cur.execute("""SELECT r.id,r.label,(SELECT count(*) FROM connector_resources s WHERE s.organization_id=r.organization_id
                 AND s.connection_id=c.id AND s.status='active'),c.paused_at,
                 CASE WHEN a.readers_group_name IS NOT NULL THEN 'Members of ' || a.readers_group_name
@@ -256,7 +256,7 @@ def _affected(cur, organization_id, workspace_id, connection_id):
 def disconnect_impact(connection, *, organization_id, workspace_id, identity, request_id):
     """Owner: what a disconnect would take away. Current rules that quote this connection, with up to 10 statements."""
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, (organization_id, workspace_id), identity, ('owner',))
+        workspace_actor(cur, (organization_id, workspace_id), identity, ('owner',))
         connection_id, status, paused_at = _connection(cur, organization_id, workspace_id, request_id)
         cur.execute("SELECT count(*) FROM connector_resources WHERE organization_id=%s AND connection_id=%s AND status='active'",
                     (organization_id, connection_id))
@@ -271,7 +271,7 @@ def set_paused(connection, *, organization_id, workspace_id, identity, request_i
     from ruleledger.persistence.audit import record
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         connection_id, status, paused_at = _connection(cur, *scope, request_id, lock=True)
         if status not in ('active', 'degraded'):
             raise ConnectionStateConflict('This connection is no longer live')
@@ -295,7 +295,7 @@ def disconnect_connection(connection, *, organization_id, workspace_id, identity
         raise TargetInvalid('Say why the connection is being disconnected')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         connection_id, status, _ = _connection(cur, *scope, request_id, lock=True)
         if status not in ('active', 'degraded'):
             raise ConnectionStateConflict('This connection is already off')

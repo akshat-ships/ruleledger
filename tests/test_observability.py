@@ -1,7 +1,6 @@
 """Observability (M9c): structured logs that cannot carry content, metric lines, readiness, worker metrics."""
 
 from contextlib import contextmanager
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import importlib.util
 import io

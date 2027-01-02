@@ -6,8 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ForwardingAddresses } from "@/components/sources/ForwardingAddresses";
 import { Select, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
-import { fmtAgo, fmtDate, fmtDateTime, personLabel } from "@/lib/format";
+import { ApiError, api, errorText } from "@/lib/client";
+import { fmtAgo, fmtDate, fmtDateTime, personLabel, plural } from "@/lib/format";
 
 type Provider = "microsoft-teams-channel" | "slack-channel" | "microsoft-mailbox" | "microsoft-drive" | "microsoft-teams-transcripts" | "google-drive"
   | "gmail-label";
@@ -65,8 +65,6 @@ export function isBehind(c: Pick<Connection, "status" | "paused_at" | "last_sync
   return !c.last_sync_at || now - new Date(c.last_sync_at).getTime() > BEHIND_MS;
 }
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
-
 const KINDS: { value: Provider; label: string; how: string; byLink: boolean }[] = [
   { value: "microsoft-teams-channel", label: "Teams channel", byLink: true,
     how: "In Teams, open the channel's ⋯ menu, choose Get link to channel, and paste it here. The Ruleledger app must be added to the team; everyone in the channel will be able to see what it brings in." },
@@ -89,8 +87,6 @@ const STATUS: Record<string, { text: string; icon: typeof Clock }> = {
   degraded: { text: "Live, with problems", icon: AlertTriangle },
   disconnected: { text: "Disconnected", icon: XCircle },
 };
-
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 const MAIL: Provider[] = ["microsoft-mailbox", "gmail-label"];
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -128,7 +124,7 @@ function RequestForm({ onDone }: { onDone: () => void }) {
       setSenders("");
       onDone();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 422 ? "Check the link or identifier: it does not name a channel or folder." : message(e, "Could not send the request."));
+      setError(e instanceof ApiError && e.status === 422 ? "Check the link or identifier: it does not name a channel or folder." : errorText(e, "Could not send the request."));
     } finally {
       setBusy(false);
     }
@@ -181,7 +177,7 @@ function AdminQueue() {
       toast(approved ? "Approved" : "Not approved");
       load();
     } catch (e) {
-      setError(message(e, "Could not record the decision."));
+      setError(errorText(e, "Could not record the decision."));
     } finally {
       setBusy("");
     }
@@ -246,7 +242,7 @@ function SenderFilter({ c, live, onDone }: { c: Connection; live: boolean; onDon
       setEditing(false);
       onDone();
     } catch (e) {
-      setError(message(e, "Could not save the domains."));
+      setError(errorText(e, "Could not save the domains."));
     } finally {
       setBusy(false);
     }
@@ -338,7 +334,7 @@ function Controls({ c, onDone }: { c: Connection; onDone: () => void }) {
     try {
       await fn();
     } catch (e) {
-      setError(message(e, "That did not work. Try again."));
+      setError(errorText(e, "That did not work. Try again."));
     } finally {
       setBusy("");
     }
@@ -420,7 +416,7 @@ export function Connections() {
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<{ connections: Connection[] }>("/governance/connections").then((r) => { setError(""); setList(r.connections); },
-      (e) => setError(message(e, "Could not load connections.")));
+      (e) => setError(errorText(e, "Could not load connections.")));
   }, []);
   useEffect(load, [load]);
   return (

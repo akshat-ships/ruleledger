@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { TextInput } from "@/components/ui/Fields";
 import { Card, Empty, ErrorNote, SkeletonRows } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { fmtDateTime } from "@/lib/format";
 import type { AskedQuestion } from "@/lib/types";
 
@@ -16,7 +16,7 @@ export function QuestionsAsked() {
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<{ questions: AskedQuestion[] }>("/governance/questions-asked?limit=200").then((r) => { setError(""); setItems(r.questions); },
-      (e) => setError(e instanceof ApiError ? e.message : "Could not load questions."));
+      (e) => setError(errorText(e, "Could not load questions.")));
   }, []);
   useEffect(load, [load]);
   const shown = useMemo(() => {

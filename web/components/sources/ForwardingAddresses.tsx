@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Select, TextInput } from "@/components/ui/Fields";
 import { Button, Card, ErrorNote, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { fmtDateTime } from "@/lib/format";
 
 interface Address {
@@ -23,8 +23,6 @@ interface Address {
 }
 
 const WHO: Record<Address["audience"], string> = { workspace: "everyone in the workspace", reviewers: "reviewers and owners", owners: "owners" };
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
-
 /** Owner: addresses clients CC or forward rule-change email to. Only authenticated mail from listed domains is kept. */
 export function ForwardingAddresses() {
   const [data, setData] = useState<{ configured: boolean; addresses: Address[] } | null>(null);
@@ -35,7 +33,7 @@ export function ForwardingAddresses() {
   const [error, setError] = useState("");
   const toast = useToast();
   const load = useCallback(() => {
-    api<{ configured: boolean; addresses: Address[] }>("/governance/inbound-addresses").then(setData, (e) => setError(message(e, "Could not load forwarding addresses.")));
+    api<{ configured: boolean; addresses: Address[] }>("/governance/inbound-addresses").then(setData, (e) => setError(errorText(e, "Could not load forwarding addresses.")));
   }, []);
   useEffect(load, [load]);
   const list = domains.split(/[\s,;]+/).map((d) => d.trim()).filter(Boolean);
@@ -50,7 +48,7 @@ export function ForwardingAddresses() {
       toast("Address created");
       load();
     } catch (e) {
-      setError(message(e, "Could not create the address."));
+      setError(errorText(e, "Could not create the address."));
     } finally {
       setBusy("");
     }
@@ -95,7 +93,7 @@ export function ForwardingAddresses() {
                       toast("Stopped: new mail to this address is refused");
                       load();
                     } catch (e) {
-                      setError(message(e, "Could not stop the address."));
+                      setError(errorText(e, "Could not stop the address."));
                     } finally {
                       setBusy("");
                     }

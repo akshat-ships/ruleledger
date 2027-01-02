@@ -93,7 +93,6 @@ class DeliveryDatabaseTests(ChangeFixture, unittest.TestCase):
     def test_channels_preferences_and_digest(self):
         from ruleledger.persistence.changes import fan_out, subscribe
         from ruleledger.persistence.delivery import deliver_notifications, send_digests, set_contact, set_preference
-        from ruleledger.persistence.publication import PublicationRejected
         owner = dict(**self.scope, identity=self.who['owner'])
         set_contact(self.db, **owner, principal_id='ravi', channel='email', address='ravi@example.com')
         set_contact(self.db, **owner, principal_id='priya', channel='teams', address=str(uuid4()))

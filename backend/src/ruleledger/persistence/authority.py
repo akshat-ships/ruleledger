@@ -14,6 +14,7 @@ from uuid import uuid4
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.domain.authority import GENERAL, Assertion, recommend
 from ruleledger.domain.values import compare_values
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.audit import record as audit
 
@@ -25,7 +26,7 @@ class ConflictUnavailable(ValueError):
     pass
 
 
-def _scope_key(applicability) -> str:
+def scope_key(applicability) -> str:
     return json.dumps(dict(sorted((applicability or {}).items())), sort_keys=True, separators=(',', ':'))
 
 
@@ -75,7 +76,7 @@ def assess_candidate(cur, scope, *, candidate, evidence, applicability, reviewer
                     reason=f'Ends the current rule from {utc_instant(start).date().isoformat()}; it stays on record and answers for earlier dates.',
                     replaces_version_id=target, candidate_source=dict(source_id=label, rank=rank, status=status),
                     assessments=[], conflicts=[])
-    candidate_scope = _scope_key(applicability)
+    candidate_scope = scope_key(applicability)
     claims = _related_claims(cur, scope, claim_id, candidate_scope)
     cur.execute("""SELECT id,claim_id,statement,valid_from,valid_to,kind,typed_value FROM claim_versions
         WHERE organization_id=%s AND workspace_id=%s AND claim_id=ANY(%s) AND retracted_at IS NULL
@@ -126,11 +127,6 @@ def record_conflicts(cur, scope, *, claim_id, candidate_id, actor, recommendatio
              actor, 'resolved' if decided else 'open', actor if decided else None, decided, decided_rationale))
 
 
-def _actor(cur, scope, identity, roles):
-    from ruleledger.persistence.human_review import _actor as actor
-    return actor(cur, scope, identity, roles)
-
-
 def _conflict_evidence(cur, scope, candidate_id, version_id):
     cur.execute('SELECT source_id,revision_id,locator FROM candidate_evidence WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s',
                 (*scope, candidate_id))
@@ -145,7 +141,7 @@ def flag_candidate_conflicts(connection, *, organization_id, workspace_id, ident
     from ruleledger.persistence.publication import _review_snapshot
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner', 'reviewer'))
+        actor = workspace_actor(cur, scope, identity, ('owner', 'reviewer'))
         candidate, evidence, _, applicability = _review_snapshot(cur, scope, candidate_id, actor)
         rec = assess_candidate(cur, scope, candidate=candidate, evidence=evidence, applicability=applicability,
                                reviewer_id=actor, candidate_id=candidate_id)
@@ -160,7 +156,7 @@ def list_conflicts(connection, *, organization_id, workspace_id, identity, statu
         raise ConflictUnavailable('Invalid conflict query')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner', 'reviewer'))
+        actor = workspace_actor(cur, scope, identity, ('owner', 'reviewer'))
         cur.execute("""SELECT k.id,k.claim_id,k.candidate_id,k.version_id,k.kind,k.authoritative,k.reason,k.opened_at,
                 c.statement,v.statement,k.decided_by,k.rationale
             FROM knowledge_conflicts k
@@ -184,7 +180,7 @@ def decide_conflict(connection, *, organization_id, workspace_id, identity, conf
         raise ConflictUnavailable('Explicit decision and rationale required')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner',))
+        actor = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT candidate_id,version_id FROM knowledge_conflicts WHERE organization_id=%s AND workspace_id=%s
             AND id=%s AND status='open' FOR UPDATE""", (*scope, conflict_id))
         row = cur.fetchone()

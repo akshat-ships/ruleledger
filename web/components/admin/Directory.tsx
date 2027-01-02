@@ -5,11 +5,10 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Select } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, Pill, SkeletonRows, Stat, useToast } from "@/components/ui/Primitives";
-import { ApiError, adminApi } from "@/lib/client";
+import { ApiError, adminApi, errorText } from "@/lib/client";
 import { cx, fmtDateTime } from "@/lib/format";
 import type { DirectoryPerson, DirectoryStatus } from "@/lib/types";
 
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 const PAGE = 50;
 
 /** People from Microsoft: who, which department, who they report to. Entra is the only place any of it is changed. */
@@ -21,7 +20,7 @@ export function Directory() {
   const [syncError, setSyncError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const load = useCallback(() => {
-    adminApi<DirectoryStatus>("/directory").then((s) => { setStatus(s); setError(""); }, (e) => setError(message(e, "Could not load the directory.")));
+    adminApi<DirectoryStatus>("/directory").then((s) => { setStatus(s); setError(""); }, (e) => setError(errorText(e, "Could not load the directory.")));
   }, []);
   useEffect(load, [load]);
 
@@ -33,7 +32,7 @@ export function Directory() {
       toast(`Synced: ${r.added} added, ${r.updated} updated, ${r.retired} removed`);
       setRefresh((n) => n + 1);
     } catch (e) {
-      setSyncError(e instanceof ApiError && e.detail ? e.detail : message(e, "The sync did not finish."));
+      setSyncError(e instanceof ApiError && e.detail ? e.detail : errorText(e, "The sync did not finish."));
     } finally {
       setSyncing(false);
       load();
@@ -116,7 +115,7 @@ function PeopleList({ departments, refresh }: { departments: string[]; refresh: 
     if (department !== "all") params.set("department", department === "none" ? "" : department);
     const id = window.setTimeout(() => {
       adminApi<{ total: number; people: DirectoryPerson[] }>(`/directory/people?${params}`).then((r) => { setPage(r); setError(""); },
-        (e) => setError(message(e, "Could not load people.")));
+        (e) => setError(errorText(e, "Could not load people.")));
     }, 250);
     return () => window.clearTimeout(id);
   }, [text, department, offset, refresh]);
@@ -190,7 +189,7 @@ function GroupsFromMicrosoft({ groups, onChange }: { groups: DirectoryStatus["gr
     try {
       setFound((await adminApi<{ groups: { id: string; name: string; description: string | null }[] }>(`/directory/groups/search?q=${encodeURIComponent(text.trim())}`)).groups);
     } catch (e) {
-      setError(message(e, "Could not search Microsoft."));
+      setError(errorText(e, "Could not search Microsoft."));
     }
   };
   const set = async (id: string, name: string, active: boolean) => {
@@ -200,7 +199,7 @@ function GroupsFromMicrosoft({ groups, onChange }: { groups: DirectoryStatus["gr
       toast(active ? `${name} will be read on every sync. Run a sync to bring its members in.` : `${name} is no longer read`);
       onChange();
     } catch (e) {
-      setError(message(e, "Could not change the group."));
+      setError(errorText(e, "Could not change the group."));
     } finally {
       setBusy("");
     }

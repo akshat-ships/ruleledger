@@ -6,9 +6,9 @@ from uuid import uuid4
 
 from ruleledger.ingestion.connector_contract import ConnectorRejected
 from ruleledger.ingestion.microsoft_access import ApprovedEmployee
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import IdentityReference
 from ruleledger.persistence.connectors import _idle
-from ruleledger.persistence.human_review import _actor
 from ruleledger.persistence.microsoft_consent import Registration, ConsentReceipt, _lock_registration, record_consent, _uuid
 
 
@@ -24,7 +24,7 @@ def _principal(cur,reg,employee,identity):
     )!=(reg.identity_issuer,employee.subject):
         raise ConnectorRejected('Consent identity unavailable')
     _lock_registration(cur,reg)
-    return _actor(cur,(reg.organization_id,reg.workspace_id),identity,('owner','reviewer','employee'))
+    return workspace_actor(cur,(reg.organization_id,reg.workspace_id),identity,('owner','reviewer','employee'))
 
 
 def _start_budget(cur,reg,principal):
@@ -84,7 +84,7 @@ class ConsentSessions:
         digest=state_digest(response.get('state'))
         with connection.transaction(),connection.cursor() as cur:
             _lock_registration(cur,reg)
-            principal=_actor(cur,(reg.organization_id,reg.workspace_id),identity,('owner','reviewer','employee'))
+            principal=workspace_actor(cur,(reg.organization_id,reg.workspace_id),identity,('owner','reviewer','employee'))
             cur.execute('''UPDATE microsoft_consent_sessions SET consumed_at=clock_timestamp()
                 WHERE (organization_id,registration_id,session_id)=(%s,%s,%s)
                 AND subject=%s AND principal_id=%s AND state_digest=%s AND consumed_at IS NULL AND expires_at>clock_timestamp()

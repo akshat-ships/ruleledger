@@ -6,10 +6,11 @@ clock is about the process, not the content; for those the statement is withheld
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from ruleledger.domain import lead_time as clock
 from ruleledger.persistence import approval_chains as chains
+from ruleledger.persistence.actors import workspace_owner
 from ruleledger.persistence.authorization import evidence_accessible
 
 MAX_DAYS = 366
@@ -53,7 +54,7 @@ def lead_times(connection, *, organization_id, workspace_id, identity, days=90, 
         raise ValueError('days must be between 1 and 366')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = chains._actor(cur, scope, identity, ('owner',))
+        owner = workspace_owner(cur, scope, identity)
         if now is None:
             cur.execute('SELECT clock_timestamp()')
             now = cur.fetchone()[0]

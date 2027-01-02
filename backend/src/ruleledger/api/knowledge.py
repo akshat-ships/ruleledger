@@ -10,19 +10,15 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import Field, StrictBool
 from psycopg import IntegrityError
 
+from ruleledger.api.request_models import Body, Id, Reason
 from ruleledger.persistence import capture, changes, delivery, document_edits, entities, extraction_drops, review_operations, review_policy, schema_suggestions, triage, workspace_setup
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.publication import PublicationRejected
 
-Id = Annotated[str, Field(min_length=1, max_length=512)]
-Reason = Annotated[str, Field(min_length=1, max_length=2000)]
 Topic = Annotated[str, Field(min_length=1, max_length=200)]
-
-
-class Body(BaseModel):
-    model_config = ConfigDict(extra='forbid')
 
 
 class Subscription(Body):
@@ -114,9 +110,8 @@ class MergeRequest(Body):
 
 def whoami(connection, *, organization_id, workspace_id, identity):
     """The caller's principal and role here, so the interface can show the right pages (the API still checks every call)."""
-    from ruleledger.persistence.human_review import _actor
     with connection.transaction(), connection.cursor() as cur:
-        principal = _actor(cur, (organization_id, workspace_id), identity, ('employee', 'reviewer', 'owner'))
+        principal = workspace_actor(cur, (organization_id, workspace_id), identity, ('employee', 'reviewer', 'owner'))
         cur.execute('SELECT role FROM workspace_memberships WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s',
                     (organization_id, workspace_id, principal))
         return {'principal_id': principal, 'role': cur.fetchone()[0], 'workspace_id': workspace_id}

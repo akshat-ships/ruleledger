@@ -465,6 +465,11 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(disabled.post(path,json=body,headers=headers).status_code,404)
             self.assertEqual(enabled.post(path,json=body).status_code,401)
             self.assertEqual(enabled.post(path,json=body|{'payload_base64':'!invalid'},headers=headers).status_code,422)
+            as_json=headers|{'Content-Type':'application/json'}
+            self.assertEqual(enabled.post(path,content=b'x'*22375000,headers=as_json).status_code,422)  # read in full, then not JSON
+            self.assertEqual(enabled.post(path,content=b'x'*22375001,headers=as_json).status_code,413)
+            self.assertEqual(enabled.post(path,content=b'x',headers=headers|{'Content-Type':'text/plain'}).status_code,415)
+            self.assertEqual(enabled.post(path,content=b'x',headers=as_json|{'Content-Encoding':'gzip'}).status_code,415)
             submit.assert_not_called()
             self.assertEqual(enabled.post(path,json=body,headers=headers).status_code,202)
             self.assertEqual(submit.call_args.kwargs['payload'],binary)

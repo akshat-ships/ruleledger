@@ -233,7 +233,7 @@ class KnowledgeScanTests(unittest.TestCase):
         from psycopg import sql
         from ruleledger.api.governance_database import INSERT, TABLES, UPDATE, check_governance_role
         from ruleledger.persistence.catalog import set_source_authority
-        from ruleledger.persistence.knowledge_scan import list_findings, propose_retirement
+        from ruleledger.persistence.knowledge_scan import list_findings
         old = self.publish('sop31', self.price, 2)
         set_source_authority(self.db, **self.scope, owner_id='owner', source_id='sop31', revision_id='r1', rank=2, rationale='v4', status='superseded')
         self.scan()

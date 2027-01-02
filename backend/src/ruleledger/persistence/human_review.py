@@ -4,23 +4,13 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
+from ruleledger.persistence.actors import workspace_actor as _actor
 from ruleledger.persistence.approval_chains import ChainUnavailable, change_size, chain_gate, progress as chain_progress, routing, start_chain
 from ruleledger.persistence.authority import record_conflicts
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.catalog import inspect_candidate_conflicts
 from ruleledger.persistence.publication import PublicationRejected, _publish_candidate, _review_snapshot
 from ruleledger.persistence.review_policy import evaluate as evaluate_policy
-
-
-def _actor(cur, scope, identity, roles):
-    cur.execute('''SELECT p.id FROM identity_bindings i JOIN principals p ON (i.organization_id,i.principal_id)=(p.organization_id,p.id)
-        JOIN workspace_memberships m ON (m.organization_id,m.principal_id)=(p.organization_id,p.id)
-        WHERE i.organization_id=%s AND m.workspace_id=%s AND i.issuer=%s AND i.subject=%s AND i.active AND p.active AND m.active
-        AND m.role=ANY(%s) FOR SHARE OF i,p,m''',(*scope,identity.issuer,identity.subject,list(roles)))
-    row=cur.fetchone()
-    if not row:
-        raise PublicationRejected('Review unavailable')
-    return row[0]
 
 
 def _reason(value):

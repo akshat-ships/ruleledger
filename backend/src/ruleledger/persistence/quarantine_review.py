@@ -3,7 +3,7 @@
 from ruleledger.ingestion.quarantine_objects import QuarantineContent
 from ruleledger.ingestion.evidence_objects import ObjectStorageError
 
-from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.publication import PublicationRejected
 
 
@@ -46,7 +46,7 @@ def assign_upload_review(connection, *, organization_id,workspace_id,identity,up
         raise ValueError('Explicit reviewer sharing authorization required')
     scope=(organization_id,workspace_id,upload_id)
     with connection.transaction(),connection.cursor() as cur:
-        owner=_actor(cur,scope[:2],identity,('owner',))
+        owner=workspace_actor(cur,scope[:2],identity,('owner',))
         _lock(cur,scope)
         row=_eligible(cur,scope)
         if row[0]!=owner or reviewer_id==owner:
@@ -62,7 +62,7 @@ def assign_upload_review(connection, *, organization_id,workspace_id,identity,up
 
 
 def _review(cur,scope,identity,receipt_id):
-    actor=_actor(cur,scope[:2],identity,('owner','reviewer'))
+    actor=workspace_actor(cur,scope[:2],identity,('owner','reviewer'))
     _lock(cur,scope)
     row=_eligible(cur,scope)
     if row[5]!=receipt_id or row[0]==actor:
@@ -122,7 +122,7 @@ def decide_upload_review(connection, *, organization_id,workspace_id,identity,up
 
 def list_upload_reviews(connection, *, organization_id,workspace_id,identity):
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer'))
+        actor=workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer'))
         cur.execute('''SELECT a.upload_id,a.receipt_id FROM quarantine_reviews a LEFT JOIN quarantine_review_decisions d
             USING (organization_id,workspace_id,upload_id,receipt_id) WHERE a.organization_id=%s AND a.workspace_id=%s
             AND a.reviewer_id=%s AND d.upload_id IS NULL ORDER BY a.assigned_at DESC LIMIT 50''',(organization_id,workspace_id,actor))

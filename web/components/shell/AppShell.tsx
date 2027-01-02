@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { cx } from "@/lib/format";
+import { cx, roleName } from "@/lib/format";
 import { useUnseen } from "@/lib/updates";
 
 import { Wordmark } from "./Logo";
@@ -32,8 +32,6 @@ const NAV: NavItem[] = [
   { href: "/setup", label: "Setup", icon: Settings2, roles: ["owner"] },
   { href: "/admin", label: "Administration", short: "Admin", icon: ShieldCheck, admin: true },
 ];
-
-const ROLE_LABEL = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
 
 /** The event the app bar's search sends to the Ask page when it is already open. */
 export const ASK_EVENT = "rl:ask";
@@ -134,7 +132,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const news = useUnseen(pathname, !isPublicPath(pathname));
   if (isPublicPath(pathname)) return <>{children}</>;
   const items = NAV.filter((item) => (item.admin ? admin : !item.roles || (me && item.roles.includes(me.role))));
-  const role = me ? ROLE_LABEL[me.role] : "";
+  const role = me ? roleName(me.role) : "";
   const name = signedInName ?? me?.principal_id ?? "";
 
   return (

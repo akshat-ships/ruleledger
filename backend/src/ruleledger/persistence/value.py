@@ -17,6 +17,7 @@ from decimal import Decimal
 
 from ruleledger.persistence import approval_chains as chains
 from ruleledger.persistence import lead_time
+from ruleledger.persistence.actors import workspace_owner
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.publication import PublicationRejected
 
@@ -38,7 +39,7 @@ def value_report(connection, *, organization_id, workspace_id, identity, days=90
         raise ValueError('days must be between 1 and 366')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        chains._actor(cur, scope, identity, ('owner',))
+        workspace_owner(cur, scope, identity)
         if now is None:
             cur.execute('SELECT clock_timestamp()')
             now = cur.fetchone()[0]
@@ -151,7 +152,7 @@ def set_baseline(connection, *, organization_id, workspace_id, identity, metric,
         raise BaselineRejected('The later measurement must come after the baseline')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = chains._actor(cur, scope, identity, ('owner',))
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""INSERT INTO value_baselines (organization_id,workspace_id,metric,before_value,before_basis,measured_on,now_value,now_measured_on,set_by)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,metric) DO UPDATE SET before_value=EXCLUDED.before_value,
             before_basis=EXCLUDED.before_basis,measured_on=EXCLUDED.measured_on,now_value=EXCLUDED.now_value,

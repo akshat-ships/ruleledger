@@ -10,7 +10,7 @@ import re
 from email.utils import getaddresses
 
 MAX_DOMAINS = 50
-_DOMAIN = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+DOMAIN = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
 
 
 class SenderDomainsInvalid(ValueError):
@@ -26,7 +26,7 @@ def normalize(domains) -> tuple[str, ...]:
     out = sorted({d.strip().lower().lstrip('@').rstrip('.') for d in domains if isinstance(d, str) and d.strip()})
     if len(out) > MAX_DOMAINS:
         raise SenderDomainsInvalid(f'List at most {MAX_DOMAINS} sender domains')
-    if not all(_DOMAIN.match(d) for d in out):
+    if not all(DOMAIN.match(d) for d in out):
         raise SenderDomainsInvalid('A sender domain is not valid. Use the part after @, like client.com')
     return tuple(out)
 
@@ -49,4 +49,4 @@ def domain_of(from_header) -> str | None:
     if len(addresses) != 1 or addresses[0].count('@') != 1:
         return None
     domain = addresses[0].rsplit('@', 1)[1].strip().lower().rstrip('.')
-    return domain if _DOMAIN.match(domain) else None
+    return domain if DOMAIN.match(domain) else None

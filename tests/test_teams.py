@@ -10,7 +10,6 @@ import json
 import os
 import unittest
 from unittest.mock import Mock, patch
-from uuid import uuid4
 
 APP_ID = '11111111-2222-3333-4444-555555555555'
 TENANT = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'

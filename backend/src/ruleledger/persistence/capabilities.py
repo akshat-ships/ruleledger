@@ -24,21 +24,17 @@ from ruleledger.capabilities import REGISTRY, load
 from ruleledger.capabilities.base import InvalidInput, RuleNotFound, RuleValue
 from ruleledger.domain.intelligence import normalize_label
 from ruleledger.domain.temporal import utc_instant
+from ruleledger.domain.values import NUMERIC
 from ruleledger.ingestion.structure import citation_label
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.entities import UnknownClient, resolve_client
 from ruleledger.persistence.audit import record as audit
 
-NUMERIC = frozenset({'percentage', 'money', 'days', 'number'})
 
 
 class CapabilityUnavailable(ValueError):
     pass
-
-
-def _actor(cur, scope, identity, roles):
-    from ruleledger.persistence.human_review import _actor as actor
-    return actor(cur, scope, identity, roles)
 
 
 def _capability(name):
@@ -58,7 +54,7 @@ def enable_capability(connection, *, organization_id, workspace_id, identity, ca
     _capability(capability)
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""INSERT INTO workspace_capabilities (organization_id,workspace_id,capability,enabled_by)
             VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (*scope, capability, owner))
         if cur.rowcount == 1:
@@ -76,7 +72,7 @@ def bind_parameter(connection, *, organization_id, workspace_id, identity, capab
         raise CapabilityUnavailable('Invalid topic or label') from exc
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         _enabled(cur, scope, capability)
         cur.execute("""SELECT t.id FROM knowledge_topics t WHERE t.organization_id=%s AND t.workspace_id=%s AND t.normalized_label=%s
             AND EXISTS (SELECT 1 FROM claim_catalog c WHERE (c.organization_id,c.workspace_id,c.topic_id)=(t.organization_id,t.workspace_id,t.id)
@@ -97,7 +93,7 @@ def binding_status(connection, *, organization_id, workspace_id, identity, capab
     module = _capability(capability)
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, scope, identity, ('owner', 'reviewer'))
+        workspace_actor(cur, scope, identity, ('owner', 'reviewer'))
         _enabled(cur, scope, capability)
         cur.execute("""SELECT b.parameter,t.label,b.normalized_label FROM capability_bindings b
             JOIN knowledge_topics t ON (t.organization_id,t.workspace_id,t.id)=(b.organization_id,b.workspace_id,b.topic_id)
@@ -180,7 +176,7 @@ def calculate(connection, *, organization_id, workspace_id, identity, capability
     module = _capability(capability)
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        principal = _actor(cur, scope, identity, ('employee', 'owner', 'reviewer'))
+        principal = workspace_actor(cur, scope, identity, ('employee', 'owner', 'reviewer'))
         _enabled(cur, scope, capability)
         cur.execute('SELECT clock_timestamp()')
         now = cur.fetchone()[0]

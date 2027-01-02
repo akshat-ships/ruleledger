@@ -8,6 +8,7 @@ before writing. Labels already present (including an owner's) are never overwrit
 
 from ruleledger.domain.triage import EXTRACT, LABELS, PROMPT_VERSION, SYSTEM, batches, model_input, parse_reply, rule_label, units
 from ruleledger.ingestion.extraction import EvidenceChanged, ExtractionRejected
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.authorization import evidence_accessible
 
@@ -79,9 +80,8 @@ def _parsed_blocks(cur, organization_id, source_id, revision_id):
 
 
 def _owner_with_evidence(cur, scope, identity, source_id, revision_id):
-    from ruleledger.persistence.human_review import _actor
     from ruleledger.persistence.publication import PublicationRejected
-    owner = _actor(cur, scope, identity, ('owner',))
+    owner = workspace_actor(cur, scope, identity, ('owner',))
     cur.execute('SELECT 1 FROM workspace_sources WHERE organization_id=%s AND workspace_id=%s AND source_id=%s', (*scope, source_id))
     if cur.fetchone() is None or not evidence_accessible(cur, scope[0], owner, [(source_id, revision_id, '')]):
         raise PublicationRejected('Source evidence unavailable')
@@ -115,7 +115,7 @@ def triage_overview(connection, *, organization_id, workspace_id, identity, sour
     """Every unit of a revision with its label (None while untriaged), for the owner's review."""
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner_with_evidence(cur, scope, identity, source_id, revision_id)
+        _owner_with_evidence(cur, scope, identity, source_id, revision_id)
         found = units(_parsed_blocks(cur, organization_id, source_id, revision_id))
         cur.execute("""SELECT unit,label,reason,question,method,decided_by FROM message_triage
             WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s""", (*scope, source_id, revision_id))
@@ -134,10 +134,9 @@ def open_questions(connection, *, organization_id, workspace_id, identity, limit
     """Questions people asked in communications the owner can read: input for gaps and expert capture."""
     if type(limit) is not int or not 0 < limit <= 500:
         raise ValueError('Invalid limit')
-    from ruleledger.persistence.human_review import _actor
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT t.source_id,t.revision_id,t.unit,t.question,t.decided_at,
                 (SELECT m.value FROM revision_metadata m WHERE (m.organization_id,m.source_id,m.revision_id)=(t.organization_id,t.source_id,t.revision_id)
                  AND m.field='title') FROM message_triage t

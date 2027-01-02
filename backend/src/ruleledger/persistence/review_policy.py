@@ -11,17 +11,13 @@ import re
 
 from ruleledger.domain.intelligence import normalize_label
 from ruleledger.domain.review_policy import decide
+from ruleledger.persistence.actors import workspace_owner
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.audit import record as audit
 
 
 class PolicyUnavailable(ValueError):
     pass
-
-
-def _owner(cur, scope, identity):
-    from ruleledger.persistence.human_review import _actor
-    return _actor(cur, scope, identity, ('owner',))
 
 
 def _topic(cur, scope, topic):
@@ -50,7 +46,7 @@ def set_topic_risk(connection, *, organization_id, workspace_id, identity, topic
         raise PolicyUnavailable('Risk and rationale required')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""INSERT INTO topic_policies (organization_id,workspace_id,topic_id,risk,rationale,set_by) VALUES (%s,%s,%s,%s,%s,%s)
             ON CONFLICT (organization_id,workspace_id,topic_id) DO UPDATE SET risk=EXCLUDED.risk,rationale=EXCLUDED.rationale,
             set_by=EXCLUDED.set_by,set_at=clock_timestamp()""", (*scope, topic_id := _topic(cur, scope, topic), risk, rationale, owner))
@@ -61,7 +57,7 @@ def grant_topic_owner(connection, *, organization_id, workspace_id, identity, to
     """`applicability`: '*' for every scope, {} for the general rule, or e.g. {'client': 'Northwind'}."""
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""SELECT 1 FROM workspace_memberships WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s AND active
             AND role IN ('owner','reviewer')""", (*scope, principal_id))
         if cur.fetchone() is None:
@@ -76,7 +72,7 @@ def grant_topic_owner(connection, *, organization_id, workspace_id, identity, to
 def revoke_topic_owner(connection, *, organization_id, workspace_id, identity, topic, applicability, principal_id):
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""UPDATE topic_owners SET revoked_by=%s,revoked_at=clock_timestamp() WHERE organization_id=%s AND workspace_id=%s
             AND topic_id=%s AND scope_key=%s AND principal_id=%s AND revoked_at IS NULL""",
             (owner, *scope, _topic(cur, scope, topic), _scope_key(applicability), principal_id))

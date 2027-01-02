@@ -1,6 +1,6 @@
 """Owner-visible, permission-filtered ingestion and extraction progress."""
 
-from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.actors import workspace_actor
 
 
 _KIND = {'microsoft-drive': 'SharePoint or OneDrive', 'microsoft-teams-channel': 'Teams channel', 'microsoft-teams-transcripts': 'Meeting transcript',
@@ -54,7 +54,7 @@ def list_revisions(connection, *, organization_id, workspace_id, identity, limit
     if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
         raise ValueError('Invalid inventory page')
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, (organization_id, workspace_id), identity, ('owner',))
+        owner = workspace_actor(cur, (organization_id, workspace_id), identity, ('owner',))
         cur.execute('''SELECT r.source_id,r.id,r.received_at,j.status,j.attempts,j.error_code,
             CASE WHEN p.enabled IS DISTINCT FROM true THEN 'not_enabled'
                  WHEN j.status <> 'parsed' OR j.status IS NULL THEN 'awaiting_parse'
