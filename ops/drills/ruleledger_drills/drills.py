@@ -6,7 +6,6 @@ import itertools
 import json
 import random
 import signal
-import statistics
 import subprocess
 import threading
 import time

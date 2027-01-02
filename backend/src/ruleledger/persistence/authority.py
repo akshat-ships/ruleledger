@@ -26,7 +26,7 @@ class ConflictUnavailable(ValueError):
     pass
 
 
-def _scope_key(applicability) -> str:
+def scope_key(applicability) -> str:
     return json.dumps(dict(sorted((applicability or {}).items())), sort_keys=True, separators=(',', ':'))
 
 
@@ -76,7 +76,7 @@ def assess_candidate(cur, scope, *, candidate, evidence, applicability, reviewer
                     reason=f'Ends the current rule from {utc_instant(start).date().isoformat()}; it stays on record and answers for earlier dates.',
                     replaces_version_id=target, candidate_source=dict(source_id=label, rank=rank, status=status),
                     assessments=[], conflicts=[])
-    candidate_scope = _scope_key(applicability)
+    candidate_scope = scope_key(applicability)
     claims = _related_claims(cur, scope, claim_id, candidate_scope)
     cur.execute("""SELECT id,claim_id,statement,valid_from,valid_to,kind,typed_value FROM claim_versions
         WHERE organization_id=%s AND workspace_id=%s AND claim_id=ANY(%s) AND retracted_at IS NULL

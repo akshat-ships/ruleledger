@@ -19,12 +19,12 @@ access-checked: an owner sees a finding only if they can read the evidence on bo
 """
 
 from datetime import datetime
-import json
 from uuid import uuid4
 
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.domain.values import compare_values
 from ruleledger.persistence.actors import workspace_actor
+from ruleledger.persistence.authority import scope_key
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.audit import record as audit
 
@@ -35,10 +35,6 @@ MAX_VERSIONS = 5000
 
 class FindingUnavailable(ValueError):
     pass
-
-
-def _scope_key(applicability) -> str:
-    return json.dumps(dict(sorted((applicability or {}).items())), sort_keys=True, separators=(',', ':'))
 
 
 def _current_versions(cur, scope, now):
@@ -94,7 +90,7 @@ def _disagreements(cur, scope, versions):
             seen.add(pair)
             o_start, o_end = other[3], other[4]
             overlaps = (end is None or o_start < end) and (o_end is None or start < o_end)
-            if overlaps and _scope_key(applicability) == _scope_key(other[7]) and compare_values(value, other[5]) == 'different':
+            if overlaps and scope_key(applicability) == scope_key(other[7]) and compare_values(value, other[5]) == 'different':
                 found.append(('value_disagreement', pair[0], pair[1],
                               f'Two current rules read as the same rule but set different values: '
                               f'"{by_id[pair[0]][2][:160]}" vs "{by_id[pair[1]][2][:160]}".'))

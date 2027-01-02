@@ -115,7 +115,7 @@ def triage_overview(connection, *, organization_id, workspace_id, identity, sour
     """Every unit of a revision with its label (None while untriaged), for the owner's review."""
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner_with_evidence(cur, scope, identity, source_id, revision_id)
+        _owner_with_evidence(cur, scope, identity, source_id, revision_id)
         found = units(_parsed_blocks(cur, organization_id, source_id, revision_id))
         cur.execute("""SELECT unit,label,reason,question,method,decided_by FROM message_triage
             WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND revision_id=%s""", (*scope, source_id, revision_id))

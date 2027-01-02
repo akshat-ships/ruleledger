@@ -24,13 +24,13 @@ from ruleledger.capabilities import REGISTRY, load
 from ruleledger.capabilities.base import InvalidInput, RuleNotFound, RuleValue
 from ruleledger.domain.intelligence import normalize_label
 from ruleledger.domain.temporal import utc_instant
+from ruleledger.domain.values import NUMERIC
 from ruleledger.ingestion.structure import citation_label
 from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.entities import UnknownClient, resolve_client
 from ruleledger.persistence.audit import record as audit
 
-NUMERIC = frozenset({'percentage', 'money', 'days', 'number'})
 
 
 class CapabilityUnavailable(ValueError):

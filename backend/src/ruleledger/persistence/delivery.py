@@ -9,15 +9,15 @@ a live permission check. Ported in spirit from the legacy MVP (`app/distribute/d
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 import json
 import re
 from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 from ruleledger.persistence import changes
+from ruleledger.persistence.provisioning import EMAIL
 
-EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
 DIGEST_EVERY = timedelta(hours=23)
 DIGEST_MAX_ITEMS = 20
 

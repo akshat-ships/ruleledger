@@ -23,11 +23,11 @@ import re
 import secrets
 from uuid import uuid4
 
+from ruleledger.domain.sender_domains import DOMAIN
 from ruleledger.ingestion.intake import register_revision
 from ruleledger.persistence.actors import workspace_actor
 
 MAX_EMAIL = 16_777_216
-_DOMAIN = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
 EML = 'message/rfc822'
 MAX_ATTACHMENTS = 10
 ATTACHMENT_TYPES = {  # declared type or file extension -> media type; the content must also look like it
@@ -97,7 +97,7 @@ class InboundRejected(ValueError):
 
 
 def domain_ok(domain: str) -> bool:
-    return isinstance(domain, str) and bool(_DOMAIN.match(domain))
+    return isinstance(domain, str) and bool(DOMAIN.match(domain))
 
 
 def sender_allowed(domain: str, allowed: list[str]) -> bool:

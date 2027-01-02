@@ -6,7 +6,7 @@ clock is about the process, not the content; for those the statement is withheld
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from ruleledger.domain import lead_time as clock
 from ruleledger.persistence import approval_chains as chains

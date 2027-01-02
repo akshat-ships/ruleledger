@@ -38,8 +38,7 @@ import sys
 from uuid import UUID
 
 from ruleledger.persistence.audit import record
-
-TEAMS_ISSUER = 'urn:ruleledger:teams:{}'
+from ruleledger.persistence.provisioning import TEAMS_ISSUER
 
 
 class AdminRejected(ValueError):
