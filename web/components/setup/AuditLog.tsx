@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, SkeletonRows } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { fmtDateTime } from "@/lib/format";
 import type { AuditEntry } from "@/lib/types";
 
@@ -35,7 +35,7 @@ export function AuditLog() {
       setEntries(r.entries);
     } catch (e) {
       setEntries(null);
-      setError(e instanceof ApiError ? e.message : "Could not load the audit log.");
+      setError(errorText(e, "Could not load the audit log."));
     } finally {
       setBusy(false);
     }

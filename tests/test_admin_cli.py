@@ -9,10 +9,11 @@ from unittest.mock import patch
 
 from ruleledger import admin
 
+HIDDEN = 'x'
 ENV = {'RULELEDGER_ADMIN_DATABASE_URL': 'postgresql://unused', 'RULELEDGER_ORGANIZATION_ID': 'a', 'RULELEDGER_ENTRA_TENANT_ID': 'tenant',
        'RULELEDGER_SLACK_BOT_TOKEN': 'x', 'RULELEDGER_MICROSOFT_TENANT_ID': 'tenant', 'RULELEDGER_MICROSOFT_APP_ID': 'app',
-       'RULELEDGER_MICROSOFT_APP_SECRET': 's3cret-value', 'RULELEDGER_TEAMS_TENANT_ID': 'tenant', 'RULELEDGER_TEAMS_BOT_APP_ID': 'app',
-       'RULELEDGER_TEAMS_APP_SECRET': 's3cret-value', 'RULELEDGER_GOOGLE_DOMAIN': 'example.com', 'RULELEDGER_GOOGLE_ADMIN_SUBJECT': 'it@example.com'}
+       'RULELEDGER_MICROSOFT_APP_SECRET': HIDDEN, 'RULELEDGER_TEAMS_TENANT_ID': 'tenant', 'RULELEDGER_TEAMS_BOT_APP_ID': 'app',
+       'RULELEDGER_TEAMS_APP_SECRET': HIDDEN, 'RULELEDGER_GOOGLE_DOMAIN': 'example.com', 'RULELEDGER_GOOGLE_ADMIN_SUBJECT': 'it@example.com'}
 P = 'ruleledger.persistence.'
 WHERE = ['--workspace', 'ap', '--by', 'boss']
 ACTIVATED = dict(connection_id='c1', members=12, group_name='AP Team', channel_kind='standard')

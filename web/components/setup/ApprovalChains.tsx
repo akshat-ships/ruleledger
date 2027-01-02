@@ -7,11 +7,10 @@ import { Select, TextInput } from "@/components/ui/Fields";
 import { MEMBERS_FROM } from "@/components/review/Approvals";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, ErrorNote, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
 import type { ChainDefinition, ChainStepDefinition, ChangeSize, ClientApprover, MembersFrom, Reviewer, Setup } from "@/lib/types";
 
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 const SIZES: { value: ChangeSize; label: string }[] = [
   { value: "new", label: "New rules" },
   { value: "change", label: "Changes to what a rule says" },
@@ -122,7 +121,7 @@ function ChainEditor({ risk, title, current, people, names, reload }: {
       setEditing(false);
       reload();
     } catch (e) {
-      setError(message(e, "Could not save the chain."));
+      setError(errorText(e, "Could not save the chain."));
     } finally {
       setBusy(false);
     }
@@ -211,7 +210,7 @@ export function ApprovalChains({ setup }: { setup: Setup }) {
   const [names, setNames] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<{ chains: ChainDefinition[] }>("/governance/approval-chains").then((r) => setChains(r.chains), (e) => setError(message(e, "Could not load the chains.")));
+    api<{ chains: ChainDefinition[] }>("/governance/approval-chains").then((r) => setChains(r.chains), (e) => setError(errorText(e, "Could not load the chains.")));
     api<{ approvers: ClientApprover[] }>("/governance/client-approvers").then((r) => setClients(r.approvers), () => setClients([]));
     api<{ reviewers: Reviewer[] }>("/governance/reviewers").then((r) => setNames(Object.fromEntries(r.reviewers.filter((x) => x.name).map((x) => [x.reviewer_id, x.name as string]))),
       () => setNames({}));

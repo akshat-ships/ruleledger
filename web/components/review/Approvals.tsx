@@ -7,7 +7,7 @@ import { useMe } from "@/components/shell/Me";
 import { TextArea } from "@/components/ui/Fields";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, Empty, ErrorNote, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { cx, fmtDate, fmtDateTime, locatorLabel } from "@/lib/format";
 import type { ApprovalItem, ApprovalPreview, ChainProgress as Progress, MembersFrom } from "@/lib/types";
 
@@ -18,8 +18,6 @@ export const MEMBERS_FROM: Record<MembersFrom, string> = {
   skip_manager: "The proposer's manager's manager",
   department: "Reviewers in the proposer's department",
 };
-
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 const STEP_ICON = { waiting: Circle, active: Clock, approved: CheckCircle2, rejected: XCircle };
 const STEP_TEXT = { waiting: "Waiting", active: "In progress", approved: "Approved", rejected: "Rejected" };
@@ -40,7 +38,7 @@ function ShareLink({ candidateId, step, person, name }: { candidateId: string; s
         method: "POST", body: { step, principal_id: person } });
       setLink({ url: `${window.location.origin}/approve#t=${r.token}`, expires: r.expires_at });
     } catch (e) {
-      setError(message(e, "Could not make a link."));
+      setError(errorText(e, "Could not make a link."));
     } finally {
       setBusy(false);
     }
@@ -128,7 +126,7 @@ function ApprovalDecision({ id, onDone }: { id: string; onDone: () => void }) {
   const [delegateTo, setDelegateTo] = useState("");
   const load = useCallback(() => {
     api<ApprovalPreview>(`/governance/approvals/${encodeURIComponent(id)}`).then((r) => { setError(""); setPreview(r); },
-      (e) => setError(message(e, "Could not load this approval.")));
+      (e) => setError(errorText(e, "Could not load this approval.")));
   }, [id]);
   useEffect(load, [load]);
   if (error && !preview) return <ErrorNote message={error} onRetry={load} />;
@@ -147,7 +145,7 @@ function ApprovalDecision({ id, onDone }: { id: string; onDone: () => void }) {
       }
       onDone();
     } catch (e) {
-      setError(message(e, "Could not save your decision."));
+      setError(errorText(e, "Could not save your decision."));
       setPreview(null);
       load();
     } finally {
@@ -210,7 +208,7 @@ export function Approvals() {
     api<{ approvals: ApprovalItem[] }>("/governance/approvals").then((r) => {
       setItems(r.approvals);
       setSelected((s) => (s && r.approvals.some((a) => a.candidate_id === s) ? s : r.approvals[0]?.candidate_id ?? null));
-    }, (e) => setError(message(e, "Could not load your approvals.")));
+    }, (e) => setError(errorText(e, "Could not load your approvals.")));
   }, []);
   useEffect(load, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;

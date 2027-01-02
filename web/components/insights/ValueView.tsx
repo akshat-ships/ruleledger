@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { duration } from "@/components/insights/LeadTimeView";
 import { Select, TextInput } from "@/components/ui/Fields";
 import { Button, Card, ErrorNote, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { fmtDate } from "@/lib/format";
 import type { ValueComparison, ValueReport } from "@/lib/types";
 
@@ -96,7 +96,7 @@ function BaselineForm({ row, onDone, onCancel }: { row: ValueComparison; onDone:
             toast("Baseline saved");
             onDone();
           } catch (e) {
-            setError(e instanceof ApiError ? e.message : "Could not save the baseline.");
+            setError(errorText(e, "Could not save the baseline."));
           } finally {
             setBusy(false);
           }
@@ -151,7 +151,7 @@ export function ValueView() {
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<ValueReport>(`/governance/value?days=${days}`).then((r) => { setError(""); setReport(r); },
-      (e) => setError(e instanceof ApiError ? e.message : "Could not load the value report."));
+      (e) => setError(errorText(e, "Could not load the value report.")));
   }, [days]);
   useEffect(load, [load]);
   const o = report?.outcomes;

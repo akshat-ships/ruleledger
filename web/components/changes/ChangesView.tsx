@@ -7,7 +7,7 @@ import { useMe } from "@/components/shell/Me";
 import { PageColumns } from "@/components/shell/PageColumns";
 import { Tabs } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { fmtDate, fmtDateTime, personLabel } from "@/lib/format";
 import type { AcknowledgementReport, Change, MyNotification } from "@/lib/types";
 
@@ -90,7 +90,7 @@ function ChangeCard({ change, owner, onAcknowledged }: { change: Change; owner: 
               await api(`/changes/${encodeURIComponent(change.change_id)}/acknowledgement`, { method: "POST", body: {} });
               onAcknowledged(change.change_id);
             } catch (e) {
-              setError(e instanceof ApiError ? e.message : "Could not save.");
+              setError(errorText(e, "Could not save."));
             } finally {
               setBusy(false);
             }
@@ -179,7 +179,7 @@ function ForYou() {
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<{ notifications: MyNotification[] }>("/notifications?limit=100").then((r) => { setError(""); setItems(r.notifications); },
-      (e) => setError(e instanceof ApiError ? e.message : "Could not load your notifications."));
+      (e) => setError(errorText(e, "Could not load your notifications.")));
   }, []);
   useEffect(load, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
@@ -218,7 +218,7 @@ export function ChangesView() {
         setError("");
         setChanges(r.changes);
       },
-      (e) => setError(e instanceof ApiError ? e.message : "Could not load changes."),
+      (e) => setError(errorText(e, "Could not load changes.")),
     );
   }, []);
   useEffect(load, [load]);

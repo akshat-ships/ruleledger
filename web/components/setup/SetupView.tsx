@@ -9,13 +9,9 @@ import { ClientApprovers } from "@/components/setup/ClientApprovers";
 import { useMe } from "@/components/shell/Me";
 import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, useToast } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
-import { personLabel } from "@/lib/format";
+import { api, errorText } from "@/lib/client";
+import { personLabel, roleName } from "@/lib/format";
 import type { Applicability, Entity, Setup, SetupTopic, Suggestion } from "@/lib/types";
-
-const ROLE_NAME = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
-
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 export function scopeText(a: Applicability | Record<string, string>): string {
   if (a === "*") return "whole topic";
@@ -37,7 +33,7 @@ function useSave(reload: () => void) {
       reload();
       return true;
     } catch (e) {
-      setError(message(e, "Could not save."));
+      setError(errorText(e, "Could not save."));
       return false;
     } finally {
       setBusy(false);
@@ -97,7 +93,7 @@ function TopicRow({ topic, people, reload }: { topic: SetupTopic; people: Setup[
           </div>
           <div className="space-y-2">
             <Select label="Add an owner" value={person} onChange={setPerson} placeholder="Choose a person"
-              options={people.filter((p) => p.role !== "employee").map((p) => ({ value: p.principal_id, label: `${personLabel(p.principal_name, p.principal_id)} · ${ROLE_NAME[p.role as keyof typeof ROLE_NAME] ?? p.role}` }))} />
+              options={people.filter((p) => p.role !== "employee").map((p) => ({ value: p.principal_id, label: `${personLabel(p.principal_name, p.principal_id)} · ${roleName(p.role)}` }))} />
             <Select label="For" value={scope} onChange={setScope}
               options={[{ value: "*", label: "The whole topic" }, { value: "general", label: "Only the general rule" }, { value: "client", label: "One client" }]} />
             {scope === "client" && <TextInput label="Client" value={client} onChange={setClient} required />}
@@ -159,7 +155,7 @@ function PersonRow({ member, editing, onEdit, reload }: {
           <p className="text-sm font-medium text-ink">{label}</p>
           {member.principal_name && <p className="font-mono text-[12px] text-muted">{member.principal_id}</p>}
         </td>
-        <td className="block text-sm text-ink md:table-cell md:px-4 md:py-3 md:align-middle">{ROLE_NAME[member.role as keyof typeof ROLE_NAME] ?? member.role}</td>
+        <td className="block text-sm text-ink md:table-cell md:px-4 md:py-3 md:align-middle">{roleName(member.role)}</td>
         <td className="mt-1 block text-sm md:mt-0 md:table-cell md:px-4 md:py-3 md:align-middle">
           {current ? <span className="font-mono text-[12px] text-ink">{current.address}</span> : <span className="text-muted">None: changes reach them only in Ruleledger</span>}
         </td>
@@ -276,7 +272,7 @@ function Entities() {
         setLoadError("");
         setList(r.entities);
       },
-      (e) => setLoadError(message(e, "Could not load names.")),
+      (e) => setLoadError(errorText(e, "Could not load names.")),
     );
   }, [kind]);
   useEffect(load, [load]);
@@ -314,7 +310,7 @@ function Suggestions() {
   const [items, setItems] = useState<Suggestion[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const load = useCallback(() => {
-    api<{ suggestions: Suggestion[] }>("/governance/catalog-suggestions").then((r) => setItems(r.suggestions), (e) => setLoadError(message(e, "Could not load suggestions.")));
+    api<{ suggestions: Suggestion[] }>("/governance/catalog-suggestions").then((r) => setItems(r.suggestions), (e) => setLoadError(errorText(e, "Could not load suggestions.")));
   }, []);
   useEffect(load, [load]);
   const { error, busy, save } = useSave(load);
@@ -352,7 +348,7 @@ export function SetupView() {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<Setup>("/governance/setup").then(setSetup, (e) => setError(message(e, "Could not load the settings.")));
+    api<Setup>("/governance/setup").then(setSetup, (e) => setError(errorText(e, "Could not load the settings.")));
   }, []);
   useEffect(() => { if (me?.role === "owner") load(); }, [me, load]);
   if (me && me.role !== "owner") return <div className="w-full px-4 py-6 md:px-10"><Empty icon={Shield} title="Setup is for process owners" /></div>;

@@ -11,7 +11,7 @@ import { Select, Tabs, TextArea, TextInput } from "@/components/ui/Fields";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SectionLabel, SkeletonRows, useToast } from "@/components/ui/Primitives";
 import { ScanNote } from "@/components/ui/ScanNote";
-import { ApiError, api, download } from "@/lib/client";
+import { ApiError, api, download, errorText } from "@/lib/client";
 import { cx, fmtDate, fmtDateTime, locatorLabel, personLabel } from "@/lib/format";
 import type { Action, ApprovalAlert, CandidatePreview, ChangeRouting, Finding, Hint, Mention, Proposal, QuestionPreview, QueueItem, Submission, UploadPreview } from "@/lib/types";
 
@@ -29,8 +29,6 @@ const ACTION: Record<Action, string> = {
   owner_decision: "Needs the process owner's decision",
   retire: "Retire the rule from this date",
 };
-
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 const SIZE_TEXT: Record<ChangeRouting["change_size"], string> = {
   new: "A new rule",
@@ -70,7 +68,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
         setError("");
         setPreview(r);
       },
-      (e) => setError(message(e, "Could not load this review.")),
+      (e) => setError(errorText(e, "Could not load this review.")),
     );
   }, [id]);
   useEffect(load, [load]);
@@ -100,7 +98,7 @@ function CandidateReview({ id, onDone }: { id: string; onDone: () => void }) {
       onDone();
     } catch (e) {
       // A 404 here usually means the evidence or the rules changed since this page loaded.
-      setError(e instanceof ApiError && e.status === 404 ? "Something changed since you opened this review. It has been reloaded; check it again." : message(e, "Could not save the decision."));
+      setError(e instanceof ApiError && e.status === 404 ? "Something changed since you opened this review. It has been reloaded; check it again." : errorText(e, "Could not save the decision."));
       setPreview(null);
       load();
     } finally {
@@ -216,7 +214,7 @@ function QuestionReview({ id, onDone }: { id: string; onDone: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api<QuestionPreview>(`/governance/questions/${encodeURIComponent(id)}`).then(setQuestion, (e) => setError(message(e, "Could not load this question.")));
+    api<QuestionPreview>(`/governance/questions/${encodeURIComponent(id)}`).then(setQuestion, (e) => setError(errorText(e, "Could not load this question.")));
   }, [id]);
   if (error && !question) return <ErrorNote message={error} />;
   if (!question) return <SkeletonRows rows={2} />;
@@ -227,7 +225,7 @@ function QuestionReview({ id, onDone }: { id: string; onDone: () => void }) {
       await api(path, { method: "POST", body });
       onDone();
     } catch (e) {
-      setError(message(e, "Could not save."));
+      setError(errorText(e, "Could not save."));
     } finally {
       setBusy(false);
     }
@@ -273,7 +271,7 @@ function UploadReview({ uploadId, receiptId, onDone }: { uploadId: string; recei
   const [busy, setBusy] = useState(false);
   const base = `/governance/uploads/${encodeURIComponent(uploadId)}/reviews/${encodeURIComponent(receiptId)}`;
   useEffect(() => {
-    api<UploadPreview>(base).then(setDoc, (e) => setError(message(e, "Could not load this document.")));
+    api<UploadPreview>(base).then(setDoc, (e) => setError(errorText(e, "Could not load this document.")));
   }, [base]);
   if (error && !doc) return <ErrorNote message={error} />;
   if (!doc) return <SkeletonRows rows={3} />;
@@ -284,7 +282,7 @@ function UploadReview({ uploadId, receiptId, onDone }: { uploadId: string; recei
       await api(`${base}/decision`, { method: "POST", body: { approved, rationale: rationale.trim(), reviewed_original: doc.binary && inspected } });
       onDone();
     } catch (e) {
-      setError(message(e, "Could not save the decision."));
+      setError(errorText(e, "Could not save the decision."));
     } finally {
       setBusy(false);
     }
@@ -304,7 +302,7 @@ function UploadReview({ uploadId, receiptId, onDone }: { uploadId: string; recei
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-pending" aria-hidden />
             <span>Open the original only in your organisation&apos;s approved environment for untrusted files. Screening is not a guarantee that it is safe.</span>
           </div>
-          <Button icon={Download} onClick={() => download(`${base}/original`, `review-original.${ext}`).catch((e) => setError(message(e, "Could not download the original.")))}>
+          <Button icon={Download} onClick={() => download(`${base}/original`, `review-original.${ext}`).catch((e) => setError(errorText(e, "Could not download the original.")))}>
             Download the original
           </Button>
           <label className="flex items-center gap-2 text-sm text-ink">
@@ -340,7 +338,7 @@ function Assigned() {
         ...u.reviews.map((r) => ({ kind: "document" as const, id: r.upload_id, receipt: r.receipt_id }))];
       setItems(all);
       setSelected((s) => s ?? all[0] ?? null);
-    }, (e) => setError(message(e, "Could not load your reviews.")));
+    }, (e) => setError(errorText(e, "Could not load your reviews.")));
   }, []);
   useEffect(load, [load]);
   const done = () => { setSelected(null); load(); };
@@ -496,7 +494,7 @@ function StageForm({ proposal, onDone }: { proposal: Proposal; onDone: () => voi
           });
           onDone();
         } catch (e) {
-          setError(message(e, "Could not send it for review."));
+          setError(errorText(e, "Could not send it for review."));
         } finally {
           setBusy(false);
         }
@@ -510,7 +508,7 @@ function Proposals() {
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<{ proposals: Proposal[] }>("/governance/proposals").then((r) => setProposals(r.proposals), (e) => setError(message(e, "Could not load proposals.")));
+    api<{ proposals: Proposal[] }>("/governance/proposals").then((r) => setProposals(r.proposals), (e) => setError(errorText(e, "Could not load proposals.")));
   }, []);
   useEffect(() => {
     load();
@@ -591,7 +589,7 @@ function FindingCard({ finding, onDone }: { finding: Finding; onDone: (note: str
         onDone("Marked as fine");
       }
     } catch (e) {
-      setError(message(e, "Could not save."));
+      setError(errorText(e, "Could not save."));
     } finally {
       setBusy(false);
     }
@@ -647,7 +645,7 @@ function Health() {
   const toast = useToast();
   const load = useCallback(() => {
     api<{ findings: Finding[] }>("/governance/findings").then((r) => { setError(""); setFindings(r.findings); },
-      (e) => setError(message(e, "Could not load rule health.")));
+      (e) => setError(errorText(e, "Could not load rule health.")));
   }, []);
   useEffect(() => {
     load();
@@ -667,7 +665,7 @@ function Submissions() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const load = useCallback(() => {
-    api<{ submissions: Submission[] }>("/governance/submissions").then((r) => setItems(r.submissions), (e) => setError(message(e, "Could not load submissions.")));
+    api<{ submissions: Submission[] }>("/governance/submissions").then((r) => setItems(r.submissions), (e) => setError(errorText(e, "Could not load submissions.")));
   }, []);
   useEffect(load, [load]);
   if (error) return <ErrorNote message={error} onRetry={load} />;
@@ -697,7 +695,7 @@ function Submissions() {
                   await api(`/governance/submissions/${encodeURIComponent(s.submission_id)}/decision`, { method: "POST", body: { accept, rationale: notes[s.submission_id].trim() } });
                   load();
                 } catch (e) {
-                  setError(message(e, "Could not save."));
+                  setError(errorText(e, "Could not save."));
                 }
               }}>{accept ? "Take it in" : "Not needed"}</Button>
             ))}
@@ -741,7 +739,7 @@ function Queue() {
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ reviews: QueueItem[] }>("/governance/review-queue").then((r) => setItems(r.reviews), (e) => setError(message(e, "Could not load the queue.")));
+    api<{ reviews: QueueItem[] }>("/governance/review-queue").then((r) => setItems(r.reviews), (e) => setError(errorText(e, "Could not load the queue.")));
   }, []);
   if (error) return <ErrorNote message={error} />;
   if (!items) return <SkeletonRows rows={3} height="h-12" />;

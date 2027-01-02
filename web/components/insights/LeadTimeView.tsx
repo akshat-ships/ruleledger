@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/Me";
 import { Select } from "@/components/ui/Fields";
 import { Card, Empty, ErrorNote, PageHeader, SectionLabel, SkeletonRows } from "@/components/ui/Primitives";
-import { ApiError, api } from "@/lib/client";
+import { api, errorText } from "@/lib/client";
 import { cx, fmtDate } from "@/lib/format";
 import type { LeadTimeChange, LeadTimeReport } from "@/lib/types";
 
@@ -69,7 +69,7 @@ export function LeadTimeView({ embedded = false }: { embedded?: boolean }) {
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<LeadTimeReport>(`/governance/lead-times?days=${days}`).then((r) => { setError(""); setReport(r); },
-      (e) => setError(e instanceof ApiError ? e.message : "Could not load lead times."));
+      (e) => setError(errorText(e, "Could not load lead times.")));
   }, [days]);
   useEffect(load, [load]);
   if (me && me.role !== "owner") return <Empty icon={Timer} title="For process owners">Lead times are shown to process owners.</Empty>;
