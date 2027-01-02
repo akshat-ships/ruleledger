@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
@@ -10,6 +12,8 @@ test.beforeEach(async () => {
   await sql`TRUNCATE access_requests, onboarding, console_sign_in_failures, console_audit CASCADE`;
 });
 test.afterAll(async () => { await sql.end(); });
+const closers: (() => Promise<void>)[] = [];
+test.afterEach(async () => { while (closers.length) await closers.pop()!(); });
 
 async function accessible(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -44,6 +48,15 @@ test("homepage: the answer changes with the date, and the page is accessible", a
 });
 
 test("request access: says what's wrong, saves once, and a repeat looks the same", async ({ page }) => {
+  // The operators' webhook (playwright.config sets NEW_REQUEST_WEBHOOK_URL to this address).
+  const pings: { text: string }[] = [];
+  const hook = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => { pings.push(JSON.parse(body)); res.end("ok"); });
+  });
+  await new Promise<void>((done) => hook.listen(3299, "127.0.0.1", done));
+  closers.push(() => new Promise<void>((done) => (hook.listening ? hook.close(() => done()) : done())));
   await page.goto("/request-access");
   await accessible(page);
   await page.getByRole("button", { name: "Send request" }).click();
@@ -57,7 +70,7 @@ test("request access: says what's wrong, saves once, and a repeat looks the same
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Send request" }).click();
   await expect(page.getByRole("status")).toContainText("Thanks, we have your request");
-  const rows = await sql`SELECT work_email,company,personal_email,privacy_version,status,address_tag FROM access_requests`;
+  const rows = await sql`SELECT id,work_email,company,personal_email,privacy_version,status,address_tag FROM access_requests`;
   expect(rows.length).toBe(1);
   expect(rows[0]).toMatchObject({ work_email: "asha@northwind.example", company: "Northwind Traders", personal_email: false, status: "new" });
   expect(rows[0].address_tag).toMatch(/^[0-9a-f]{32}$/);
@@ -68,6 +81,10 @@ test("request access: says what's wrong, saves once, and a repeat looks the same
   await page.getByRole("button", { name: "Send request" }).click();
   await expect(page.getByRole("status")).toContainText("Thanks, we have your request");
   expect((await sql`SELECT count(*)::int AS n FROM access_requests`)[0].n).toBe(1);
+  await expect.poll(() => pings.length).toBeGreaterThan(0);  // sent after the reply
+  // One ping for the new request, none for the repeat; the company and a console link, never the person.
+  expect(pings).toEqual([{ text: `New access request: Northwind Traders (250 to 1,000 people, Microsoft 365). Open the console: https://nekora.app/console/requests/${rows[0].id}` }]);
+  expect(JSON.stringify(pings)).not.toMatch(/asha/i);
 });
 
 test("the form API refuses other sites, bots and junk", async ({ page, request }) => {

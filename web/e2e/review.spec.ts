@@ -123,6 +123,10 @@ test("what you sent: each item and each change followed to where it is", async (
   await expect(changes.getByRole("listitem").filter({ hasText: "is 9%" })).toContainText("Not approved on 17 Dec 2026: The memo says 3%, not 9%.");
   // A change built from a source this person can't open: its stage, never its wording.
   await expect(changes.getByRole("listitem").filter({ hasText: "You can't open its source" })).toContainText("With Ravi Kumar for the final review.");
+  const backs = changes.getByRole("listitem").filter({ hasText: "need a PO" });
+  await expect(backs).toContainText("Backs a rule");
+  await expect(backs).toContainText("It states a rule already in force, so it was added to that rule as evidence on 17 Dec 2026.");
+  await expect(sent.getByRole("listitem").filter({ hasText: "see you Monday" })).toContainText("Read. No rule or rule change was found in it.");
   await expect(sent.getByRole("listitem").filter({ hasText: "thanks all" })).toContainText("Not taken in by Asha Mehta on 15 Dec 2026: Not a rule");
   await expect(sent.getByRole("listitem").filter({ hasText: "Northwind weekly" })).toContainText("Meeting transcript");
   await expect(sent.getByRole("listitem").filter({ hasText: "Northwind weekly" })).toContainText("Waiting for the process owner to take it in.");

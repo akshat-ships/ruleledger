@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
+import { after } from "next/server";
 
 import { addressTag } from "@/lib/auth";
+import { pingOperators } from "@/lib/notify";
 import { saveRequest } from "@/lib/store";
 import { checkRequest } from "@/lib/validate";
 
@@ -20,8 +22,10 @@ export async function POST(req: Request) {
   if (!checked.ok) return Response.json({ errors: checked.errors }, { status: 422 });
   const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "unknown";
   try {
-    const outcome = await saveRequest(checked.value, addressTag(ip));
-    if (outcome === "busy") return Response.json({ error: "Too many requests from your network. Try again in an hour." }, { status: 429 });
+    const saved = await saveRequest(checked.value, addressTag(ip));
+    // Only a new request, never a repeat; after the reply, so how long it takes doesn't tell the sender which it was.
+    if (saved.outcome === "saved") after(() => pingOperators(checked.value, saved.id));
+    if (saved.outcome === "busy") return Response.json({ error: "Too many requests from your network. Try again in an hour." }, { status: 429 });
     return Response.json({ received: true });
   } catch (e) {
     console.error("access request not saved", e instanceof Error ? e.message : e);

@@ -25,6 +25,8 @@ WORKER_READ = ('extraction_policies', 'source_authority', 'claim_catalog', 'work
                'approval_chain_steps', 'approval_chain_members', 'candidate_chains', 'candidate_approval_votes',
                'candidate_approval_delegations', 'external_approvers', 'source_audiences', 'candidate_step_members',
                'connection_sender_filters', 'knowledge_submissions',
+               # Which submission a released source came from, to tell its sender that no rule was found in it (M58).
+               'quarantine_releases',
                # Where a change's evidence is, to check before naming its rule in an update to the proposer (M53); never content.
                'candidate_evidence')
 

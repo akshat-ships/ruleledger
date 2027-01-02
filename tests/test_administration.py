@@ -146,6 +146,10 @@ class AdministrationTests(ChangeFixture, unittest.TestCase):
         self.assertEqual(role(), ('reviewer', True))
         listed = admin.groups(self.db, organization_id='a', identity=self.me())
         self.assertEqual(listed['groups'][0]['mappings'], [{'workspace_id': 'ap', 'role': 'reviewer'}])
+        name = self.db.execute("SELECT name FROM workspaces WHERE organization_id='a' AND id='ap'").fetchone()[0]
+        self.assertEqual(listed['workspace_names']['ap'], name)  # Admin shows workspace names, not IDs
+        person = next(p for p in admin.people(self.db, organization_id='a', identity=self.me()) if p['principal_id'] == kiran)
+        self.assertEqual(person['workspaces'][0]['workspace_name'], name)
         admin.set_group_role(self.db, organization_id='a', identity=self.me(), tenant_id=TENANT, workspace_id='ap', group_name='AP Reviewers',
                              role=None)
         self.assertEqual(role()[1], False)
@@ -163,6 +167,30 @@ class AdministrationTests(ChangeFixture, unittest.TestCase):
         self.assertEqual((saved['answer_days'], saved['set_by']), (365, 'priya'))
         ops = admin.operations(self.db, organization_id='a', identity=self.me())
         self.assertEqual(ops['answers_queued'], 0)
+
+    def test_ai_processing_says_which_model_ran_where(self):
+        """From metered calls only: stage, model, provider and location; old calls and unknown IDs are not guessed (ADR-127)."""
+        from ruleledger.persistence import administration as admin
+        self.db.execute("INSERT INTO inference_budgets(organization_id,monthly_limit,calls_per_minute) VALUES ('a',1000000000,30) ON CONFLICT DO NOTHING")
+        calls = [('extract', 'claude-sonnet-5-5', 'completed', 1), ('extract', 'claude-sonnet-5-5', 'uncertain', 2),
+                 ('verify', 'claude-haiku-5-5', 'completed', 1), ('generate', 'in.anthropic.claude-sonnet-5', 'completed', 3),
+                 ('embedding', 'amazon.titan-embed-text-v2:0', 'completed', 4), ('rerank', 'mystery-model', 'completed', 5),
+                 ('generate', 'apac.anthropic.claude-sonnet-5', 'completed', 45)]
+        for stage, model, status, days_ago in calls:
+            self.db.execute('''INSERT INTO inference_usage(organization_id,id,created_at,stage,model_id,reserved,charged,status)
+                VALUES ('a',%s,clock_timestamp()-make_interval(days=>%s),%s,%s,10,5,%s)''', (uuid4().hex, days_ago, stage, model, status))
+        seen = admin.ai_processing(self.db, organization_id='a', identity=self.me())
+        rows = {(m['stage'], m['model_id']): m for m in seen['models']}
+        self.assertEqual(seen['days'], 30)
+        self.assertNotIn(('generate', 'apac.anthropic.claude-sonnet-5'), rows)  # older than 30 days
+        extract = rows[('extract', 'claude-sonnet-5-5')]
+        self.assertEqual((extract['calls'], extract['failed'], extract['provider'], extract['location']),
+                         (2, 1, 'Microsoft Foundry', 'United States (US Data Zone)'))
+        self.assertEqual(rows[('generate', 'in.anthropic.claude-sonnet-5')]['location'], 'India')
+        self.assertEqual(rows[('embedding', 'amazon.titan-embed-text-v2:0')]['provider'], 'Amazon Bedrock')
+        self.assertEqual((rows[('rerank', 'mystery-model')]['provider'], rows[('rerank', 'mystery-model')]['location']), (None, None))
+        with self.assertRaises(admin.AdminDenied):
+            admin.ai_processing(self.db, organization_id='a', identity=self.who['owner'])
 
     def connection(self):
         from ruleledger.persistence.connectors import create_connection
@@ -227,6 +255,8 @@ class AdministrationTests(ChangeFixture, unittest.TestCase):
             admin.set_retention(self.db, **kw, answer_days=365, notification_days=90, rejected_upload_days=30)
             admin.set_retention(self.db, **kw, answer_days=400, notification_days=90, rejected_upload_days=30)
             admin.operations(self.db, **kw)
+            admin.ai_processing(self.db, **kw)
+            admin.groups(self.db, **kw)
             for forbidden in ('SELECT count(*) FROM canonical_blocks', 'SELECT question FROM answer_jobs', 'SELECT collection_id FROM connector_connections',
                               'SELECT allowed_domains FROM inbound_addresses',
                               "UPDATE organization_admins SET active=true", "DELETE FROM principals"):

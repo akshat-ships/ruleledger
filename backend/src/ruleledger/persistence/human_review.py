@@ -148,6 +148,8 @@ def corroborate_candidate(connection, *, organization_id,workspace_id,identity,c
         cur.execute("""UPDATE candidate_reviews SET status='corroborated',corroborated_version_id=%s
             WHERE organization_id=%s AND workspace_id=%s AND candidate_id=%s""",(version_id,*scope,candidate_id))
         _event(cur,scope,candidate_id,actor,actor,'corroborated',rationale,digest)
+        from ruleledger.persistence.proposal_updates import change_corroborated
+        change_corroborated(cur,scope,candidate_id,actor)  # the people who sent it in hear their material backs the rule (M58)
         return version_id
 
 

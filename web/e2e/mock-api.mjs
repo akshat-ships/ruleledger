@@ -25,7 +25,7 @@ const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();  // he
 const fresh = () => ({
   people: [
     { principal_id: "owner", active: true, suspended: false, suspension_reason: null, suspended_at: null, admin: true, provisioned: false,
-      workspaces: [{ workspace_id: "ap", role: "owner", active: true }], accounts: [] },
+      workspaces: [{ workspace_id: "ap", workspace_name: "Accounts payable", role: "owner", active: true }], accounts: [] },
     { principal_id: "ravi", active: true, suspended: false, suspension_reason: null, suspended_at: null, admin: false, provisioned: true,
       workspaces: [{ workspace_id: "ap", role: "employee", active: true }],
       accounts: [{ kind: "entra", scope: null, subject: "ravi-oid", active: true },
@@ -33,7 +33,7 @@ const fresh = () => ({
     { principal_id: "meena", active: true, suspended: false, suspension_reason: null, suspended_at: null, admin: false, provisioned: false,
       workspaces: [{ workspace_id: "ap", role: "reviewer", active: true }], accounts: [] },
   ],
-  groups: { workspaces: ["ap"], groups: [{ group_id: "g-1", name: "AP Reviewers", members: 4, mappings: [] }] },
+  groups: { workspaces: ["ap"], workspace_names: { ap: "Accounts payable" }, groups: [{ group_id: "g-1", name: "AP Reviewers", members: 4, mappings: [] }] },
   retention: null,
   sourceRetention: [
     { kind: "connection", target_id: "conn-mail", workspace_id: "ap", label: "AP shared inbox", source_kind: "Shared mailbox folder", active: true,
@@ -300,6 +300,11 @@ createServer(async (req, res) => {
         ? { ...s, unused_days: days, set_by: "owner", set_at: "2026-12-18T10:00:00+00:00" } : s);
       return send(res, 200, { sources: state.sourceRetention });
     }
+    if (p === "/v1/admin/ai-processing") return send(res, 200, { ai_processing: { days: 30, models: [
+      { stage: "extract", model_id: "claude-sonnet-5-5", calls: 412, failed: 3, last_used_at: "2026-12-22T09:12:00+00:00", provider: "Microsoft Foundry", location: "United States (US Data Zone)" },
+      { stage: "verify", model_id: "claude-haiku-5-5", calls: 88, failed: 0, last_used_at: "2026-12-22T09:10:00+00:00", provider: "Microsoft Foundry", location: "United States (US Data Zone)" },
+      { stage: "embedding", model_id: "text-embedding-3-large", calls: 230, failed: 0, last_used_at: "2026-12-22T09:11:00+00:00", provider: "Microsoft Foundry", location: "United States (US Data Zone)" },
+    ] } });
     if (p === "/v1/admin/operations") return send(res, 200, { operations: { answers_queued: 2, answers_oldest_queued_seconds: 14, answers_1h: 31,
       answers_failed_1h: 0, ingestion_backlog: 1, ingestion_failed: 1, extraction_backlog: 0, extraction_failed: 0, index_backlog: 3,
       notifications_pending: 0, teams_replies_failed_1h: 0, model_calls_1h: 120, model_calls_uncertain_1h: 4, budget_used_ratio: 0.42 } });
@@ -649,7 +654,11 @@ createServer(async (req, res) => {
           { candidate_id: "c2", statement: "Northwind price tolerance is 9%.", retirement: false, size: "change", proposed_at: "2026-12-16T12:00:00Z",
             stage: "not_approved", waiting_on: [], due_at: null, reason: "The memo says 3%, not 9%.", at: "2026-12-17T10:00:00Z", new: state.unseen > 0 },
           { candidate_id: "c3", statement: null, retirement: false, size: null, proposed_at: "2026-12-16T12:00:00Z",
-            stage: "final_review", waiting_on: ["Ravi Kumar"], due_at: null, reason: null, at: null }] },
+            stage: "final_review", waiting_on: ["Ravi Kumar"], due_at: null, reason: null, at: null },
+          { candidate_id: "c4", statement: "Northwind invoices need a PO.", retirement: false, size: "change", proposed_at: "2026-12-16T12:00:00Z",
+            stage: "corroborated", waiting_on: [], due_at: null, reason: null, at: "2026-12-17T11:00:00Z" }] },
+      { id: "fwd-3", kind: "message", title: "From Teams: see you Monday", sent_at: "2026-12-15T09:20:00Z", status: "read", extraction: "done",
+        decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-15T09:40:00Z", note: null, found_waiting: 0, changes: [] },
       { id: "fwd-2", kind: "message", title: "From Teams: thanks all", sent_at: "2026-12-15T10:20:00Z", status: "not_taken",
         decided_by: "owner", decided_by_name: "Asha Mehta", decided_at: "2026-12-15T11:00:00Z", note: "Not a rule", found_waiting: 0, new: state.unseen > 0, changes: [] },
       { id: "mtg-1", kind: "meeting", title: "Meeting: Northwind weekly", sent_at: "2026-12-14T10:20:00Z", status: "waiting_owner",

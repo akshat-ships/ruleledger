@@ -17,20 +17,20 @@ function db() {
 
 export const LIMITS = { perAddressPerHour: 5, perEmailPerDay: 1, signInFailures: 8, signInWindowMinutes: 15, declinedKeptDays: 180 };
 
-export type Received = "saved" | "repeat" | "busy";
+export type Received = { outcome: "saved"; id: string } | { outcome: "repeat" | "busy" };
 
 /** Saves a request. A repeat from the same address within a day, or a burst from one network, is not saved but looks
  *  the same to the sender (so the form can't be used to learn whether an address has asked before). */
 export async function saveRequest(r: AccessRequest, addressTag: string): Promise<Received> {
   const sql = db();
   const [{ burst }] = await sql`SELECT count(*)::int AS burst FROM access_requests WHERE address_tag=${addressTag} AND created_at>now()-interval '1 hour'`;
-  if (burst >= LIMITS.perAddressPerHour) return "busy";
+  if (burst >= LIMITS.perAddressPerHour) return { outcome: "busy" };
   const [{ repeat }] = await sql`SELECT count(*)::int AS repeat FROM access_requests WHERE work_email=${r.work_email} AND created_at>now()-interval '1 day'`;
-  if (repeat >= LIMITS.perEmailPerDay) return "repeat";
-  await sql`INSERT INTO access_requests (name,work_email,company,role_title,company_size,team,suite,message,personal_email,privacy_version,address_tag)
+  if (repeat >= LIMITS.perEmailPerDay) return { outcome: "repeat" };
+  const [{ id }] = await sql`INSERT INTO access_requests (name,work_email,company,role_title,company_size,team,suite,message,personal_email,privacy_version,address_tag)
     VALUES (${r.name},${r.work_email},${r.company},${r.role_title},${r.company_size},${r.team},${r.suite},${r.message},
-            ${personalDomain(r.work_email)},${PRIVACY_VERSION},${addressTag})`;
-  return "saved";
+            ${personalDomain(r.work_email)},${PRIVACY_VERSION},${addressTag}) RETURNING id`;
+  return { outcome: "saved", id };
 }
 
 /* ------------------------------------------------------------------ console */

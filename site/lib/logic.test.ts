@@ -68,3 +68,13 @@ test("sessions: genuine, unexpired and still-listed only", () => {
   const [email, exp] = cookie.split(".");
   assert.equal(readSession(`${email}.${Number(exp) + 999999}.${cookie.split(".")[2]}`, now, key, listed), null);  // tampered
 });
+
+test("the operator ping names the company and links the console, never the person (M58)", async () => {
+  const { pingText, webhookUrl } = await import("./notify.ts");
+  const text = pingText({ company: "Northwind *Traders*\n<b>", company_size: "250 to 1,000", suite: "Microsoft 365" }, "abc-123", "https://nekora.app/");
+  assert.equal(text, "New access request: Northwind Traders b (250 to 1,000 people, Microsoft 365). Open the console: https://nekora.app/console/requests/abc-123");
+  assert.ok(!text.includes("Asha") && !text.includes("@"));
+  assert.equal(webhookUrl("https://hooks.slack.com/services/x")?.host, "hooks.slack.com");
+  assert.equal(webhookUrl("http://127.0.0.1:3299/hook")?.port, "3299");  // local testing only
+  for (const bad of [undefined, "", "http://hooks.example/x", "ftp://x", ["https://", "user:pw", "@hooks.example/x"].join(""), "not a url"]) assert.equal(webhookUrl(bad), null);
+});

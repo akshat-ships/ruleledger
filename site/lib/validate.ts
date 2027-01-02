@@ -8,7 +8,7 @@ export const SIZES = ["Under 50", "50 to 250", "250 to 1,000", "1,000 to 5,000",
 export const TEAMS = ["Finance and accounts", "Shared services or operations", "Compliance or risk", "HR", "IT", "Other"] as const;
 export const SUITES = ["Microsoft 365", "Google Workspace", "Both", "Neither"] as const;
 // Bump when the privacy notice changes; each request records the version its sender agreed to.
-export const PRIVACY_VERSION = "2026-12-18";
+export const PRIVACY_VERSION = "2026-12-22";
 
 export type AccessRequest = {
   name: string; work_email: string; company: string; role_title: string; company_size: (typeof SIZES)[number];

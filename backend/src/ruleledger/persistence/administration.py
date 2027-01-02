@@ -48,6 +48,10 @@ def _kind(issuer: str) -> str:
     return 'other'
 
 
+def _workspace_names(cur, organization_id):
+    return dict(cur.execute('SELECT id,name FROM workspaces WHERE organization_id=%s ORDER BY id', (organization_id,)).fetchall())
+
+
 def people(connection, *, organization_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _admin(cur, organization_id, identity)
@@ -63,11 +67,12 @@ def people(connection, *, organization_id, identity):
                                (organization_id,)).fetchall()
         from ruleledger.persistence.people import profiles
         known = profiles(cur, organization_id, [r[0] for r in rows])
+        names = _workspace_names(cur, organization_id)
     out = []
     for pid, active, reason, since, admin, provisioned in rows:
         out.append(dict(principal_id=pid, name=(known.get(pid) or {}).get('name'), active=active, suspended=reason is not None, suspension_reason=reason, suspended_at=since,
                         admin=admin, provisioned=provisioned,
-                        workspaces=[dict(workspace_id=w, role=r, active=a) for p, w, r, a in memberships if p == pid],
+                        workspaces=[dict(workspace_id=w, workspace_name=names.get(w, w), role=r, active=a) for p, w, r, a in memberships if p == pid],
                         accounts=[dict(kind=_kind(i), scope=i.rsplit(':', 1)[-1] if _kind(i) in ('teams', 'slack') else None, subject=s, active=a)
                                   for p, i, s, a in bindings if p == pid]))
     return out
@@ -106,8 +111,8 @@ def groups(connection, *, organization_id, identity):
         found = cur.execute('''SELECT g.id,g.display_name,(SELECT count(*) FROM scim_group_members m WHERE (m.organization_id,m.group_id)=(g.organization_id,g.id))
             FROM scim_groups g WHERE g.organization_id=%s AND g.deleted_at IS NULL ORDER BY lower(g.display_name)''', (organization_id,)).fetchall()
         maps = cur.execute('''SELECT group_id,workspace_id,role FROM group_role_mappings WHERE organization_id=%s AND active''', (organization_id,)).fetchall()
-        workspaces = [r[0] for r in cur.execute('SELECT id FROM workspaces WHERE organization_id=%s ORDER BY id', (organization_id,)).fetchall()]
-    return dict(workspaces=workspaces, groups=[dict(group_id=g, name=n, members=c, mappings=[dict(workspace_id=w, role=r) for gid, w, r in maps if gid == g])
+        names = _workspace_names(cur, organization_id)
+    return dict(workspaces=sorted(names), workspace_names=names, groups=[dict(group_id=g, name=n, members=c, mappings=[dict(workspace_id=w, role=r) for gid, w, r in maps if gid == g])
                                                for g, n, c in found])
 
 
@@ -202,10 +207,12 @@ def source_retention(connection, *, organization_id, identity):
                     WHERE organization_id=%s ORDER BY workspace_id,label,id''', (organization_id,)).fetchall()]
         from ruleledger.persistence.people import profiles
         known = profiles(cur, organization_id, sorted({r[1] for r in rules.values()}))
+        names = _workspace_names(cur, organization_id)
     out = []
     for kind, target, workspace, label, what, live in rows:
         days, by, at = rules.get((kind, target), (None, None, None))
-        out.append(dict(kind=kind, target_id=target, workspace_id=workspace, label=label, source_kind=what, active=live,
+        out.append(dict(kind=kind, target_id=target, workspace_id=workspace, workspace_name=names.get(workspace, workspace), label=label,
+                        source_kind=what, active=live,
                         unused_days=days, set_by=by, set_by_name=(known.get(by) or {}).get('name') if by else None, set_at=at))
     return out
 
@@ -236,6 +243,21 @@ def operations(connection, *, organization_id, identity):
     with connection.transaction(), connection.cursor() as cur:
         _admin(cur, organization_id, identity)
     return snapshot(connection, organization_id)
+
+
+def ai_processing(connection, *, organization_id, identity, days=30):
+    """Each AI step's models in the last `days` days with call counts, provider and processing location.
+
+    Read from metered calls (stage, model ID, time, status), so it shows what actually ran, including both providers
+    for a while after a switch. No prompt, answer or document text is read.
+    """
+    from ruleledger.ai.location import where
+    with connection.transaction(), connection.cursor() as cur:
+        _admin(cur, organization_id, identity)
+        rows = cur.execute('''SELECT stage,model_id,count(*),count(*) FILTER (WHERE status IN ('uncertain','overrun')),max(created_at)
+            FROM inference_usage WHERE organization_id=%s AND created_at>clock_timestamp()-make_interval(days=>%s)
+            GROUP BY stage,model_id ORDER BY stage,max(created_at) DESC''', (organization_id, days)).fetchall()
+    return dict(days=days, models=[dict(stage=s, model_id=m, calls=n, failed=f, last_used_at=at, **where(m)) for s, m, n, f, at in rows])
 
 
 # --- people from Microsoft Entra (directory sync, M37)
