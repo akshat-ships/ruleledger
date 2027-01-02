@@ -187,7 +187,8 @@ def google_key_info():
         return json.load(handle)
 
 
-def main(argv=None):
+def _parser():
+    """Every command and its options."""
     parser = argparse.ArgumentParser(prog='python -m ruleledger.admin', description='Ruleledger administrator commands')
     commands = parser.add_subparsers(dest='command', required=True)
     for name in ('map-group', 'unmap-group'):
@@ -297,6 +298,11 @@ def main(argv=None):
     cmd.add_argument('--evidence', required=True, help='where to write the evidence JSON (no secrets)')
     verify = commands.add_parser('verify-audit')
     verify.add_argument('file')
+    return parser
+
+
+def main(argv=None):
+    parser = _parser()
     args = parser.parse_args(argv)
     if args.command == 'verify-audit':
         from pathlib import Path
@@ -313,156 +319,168 @@ def main(argv=None):
     import psycopg
     try:
         with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
-            if args.command in ('suspend-person', 'lift-suspension'):
-                from ruleledger.persistence import suspension
-                try:
-                    if args.command == 'suspend-person':
-                        result = suspension.suspend_person(conn, organization_id=org, principal_id=args.principal, actor=args.by,
-                                                           reason=args.reason, reference=args.reference)
-                        print(f"Suspended: {result['bindings']} identity links and {result['memberships']} memberships turned off.")
-                    else:
-                        result = suspension.lift_suspension(conn, organization_id=org, principal_id=args.principal, actor=args.by, reason=args.reason)
-                        print('Lifted; previous access restored.' if result['restored'] else
-                              'Lifted, but Entra has deactivated this person, so they stay inactive.')
-                except suspension.SuspensionRejected as exc:
-                    print(str(exc), file=sys.stderr)
-                    return 1
-                return 0
-            if args.command in ('grant-admin', 'revoke-admin'):
-                try:
-                    grant_admin(conn, organization_id=org, principal_id=args.principal, actor=args.by, active=args.command == 'grant-admin')
-                except AdminRejected as exc:
-                    print(str(exc), file=sys.stderr)
-                    return 1
-                print('Granted.' if args.command == 'grant-admin' else 'Revoked.')
-                return 0
-            if args.command in ('provision-roles', 'verify-roles'):
-                import json
-                from pathlib import Path
-                from ruleledger import role_provisioning as rp
-                try:
-                    passwords = rp.load_passwords(Path(args.passwords_file).expanduser())
-                    if args.command == 'provision-roles':
-                        print(json.dumps(rp.provision(conn, passwords), indent=2))
-                    else:
-                        evidence = rp.verify_all(url, passwords, organization_id=org)
-                        rp.write_evidence(evidence, Path(args.evidence).expanduser())
-                        print(f"Verified {len(evidence['roles'])} roles; evidence written to {args.evidence}")
-                except (rp.ProvisioningRejected, RuntimeError) as exc:
-                    print(str(exc), file=sys.stderr)
-                    return 1
-                return 0
-            if args.command == 'export-corrections':
-                import json
-                from datetime import UTC, datetime
-                from pathlib import Path
-                from ruleledger.persistence import corrections
-                try:
-                    since, until = (datetime.fromisoformat(v).replace(tzinfo=UTC) for v in (args.since, args.until))
-                    suite = corrections.export_corrections(conn, organization_id=org, workspace_id=args.workspace, actor=args.by,
-                                                           since=since, until=until)
-                    print(json.dumps(corrections.write(suite, Path(args.out).expanduser()), indent=2))
-                except corrections.CorrectionsRejected as exc:
-                    print(str(exc), file=sys.stderr)
-                    return 1
-                return 0
-            if args.command == 'ops-status':
-                import json
-                from ruleledger.persistence.ops_metrics import snapshot
-                print(json.dumps(snapshot(conn, org), indent=2))
-                return 0
-            if args.command in ('purge-source', 'erase-person', 'delete-objects', 'set-retention', 'apply-retention', 'export-audit'):
-                return _data_command(conn, org, args)
-            if args.command in ('map-group', 'unmap-group'):
-                from ruleledger.persistence.provisioning import ScimError, map_group
-                tenant = os.environ.get('RULELEDGER_ENTRA_TENANT_ID') or None
-                try:
-                    with conn.cursor() as cur:
-                        _actor(cur, org, args.workspace, args.by)
-                    map_group(conn, organization_id=org, tenant_id=tenant, workspace_id=args.workspace, group_name=args.group,
-                              role=getattr(args, 'role', 'employee'), actor=args.by, active=args.command == 'map-group')
-                except ScimError as exc:
-                    raise AdminRejected(exc.detail) from None
-                print('Mapped.' if args.command == 'map-group' else 'Unmapped.')
-                return 0
-            if args.command in ('link-slack', 'unlink-slack'):
-                link_slack(conn, organization_id=org, workspace_id=args.workspace, actor=args.by, principal_id=getattr(args, 'principal', None),
-                           team=args.team, user=args.user, replace=getattr(args, 'replace', False), active=args.command == 'link-slack')
-                print('Linked the Slack account.' if args.command == 'link-slack' else 'Unlinked the Slack account.')
-                return 0
-            if args.command == 'activate-slack':
-                from ruleledger.ingestion.slack import SlackClient
-                from ruleledger.persistence.slack_activation import activate_slack
-                token = os.environ.get('RULELEDGER_SLACK_BOT_TOKEN')
-                try:
-                    client = SlackClient(token_provider=lambda: token, enabled=bool(token))
-                    result = activate_slack(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request, client=client)
-                except Exception as exc:
-                    raise AdminRejected(f'Slack activation failed: {exc}'[:300]) from None
-                print(f"Activated: connection {result['connection_id']}, {result['members']} channel members.")
-                return 0
-            if args.command in ('link-google', 'unlink-google'):
-                try:
-                    link_google(conn, organization_id=org, workspace_id=args.workspace, actor=args.by, principal_id=getattr(args, 'principal', None),
-                                account=args.account, replace=getattr(args, 'replace', False), active=args.command == 'link-google')
-                except AdminRejected as exc:
-                    print(str(exc), file=sys.stderr)
-                    return 1
-                print('Linked.' if args.command == 'link-google' else 'Unlinked.')
-                return 0
-            if args.command == 'activate-google-connection':
-                from ruleledger.persistence.google_activation import activate_google_connection
-                try:
-                    result = activate_google_connection(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
-                                                        domain=os.environ.get('RULELEDGER_GOOGLE_DOMAIN'), group=args.readers_group,
-                                                        key_info=google_key_info(), admin_subject=os.environ.get('RULELEDGER_GOOGLE_ADMIN_SUBJECT'),
-                                                        actor=args.by, statement=args.statement)
-                except Exception as exc:
-                    print(f'Activation failed: {exc}'[:300], file=sys.stderr)
-                    return 1
-                print(f"Activated: connection {result['connection_id']}; the {result['members']} members of {result['group_name']} "
-                      'can see what it brings in.')
-                return 0
-            if args.command == 'activate-group-connection':
-                from ruleledger.ingestion.microsoft_transport import EntraApplicationToken
-                from ruleledger.persistence.group_activation import activate_group_connection
-                tenant, app = os.environ.get('RULELEDGER_MICROSOFT_TENANT_ID'), os.environ.get('RULELEDGER_MICROSOFT_APP_ID')
-                secret = os.environ.get('RULELEDGER_MICROSOFT_APP_SECRET')
-                try:
-                    token = EntraApplicationToken(tenant_id=tenant, client_id=app, secret_provider=lambda: secret, enabled=bool(secret))
-                    result = activate_group_connection(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
-                                                       tenant_id=tenant, group_id=args.readers_group, token_source=token, actor=args.by,
-                                                       statement=args.statement, download_hosts=frozenset(h.lower() for h in args.download_host))
-                except Exception as exc:
-                    raise AdminRejected(f'Activation failed: {exc}'[:300]) from None
-                print(f"Activated: connection {result['connection_id']}; the {result['members']} members of {result['group_name']} "
-                      'can see what it brings in.')
-                return 0
-            if args.command == 'activate-teams-channel':
-                from ruleledger.ingestion.microsoft_transport import EntraApplicationToken
-                from ruleledger.persistence.teams_activation import activate_teams_channel
-                tenant, app = os.environ.get('RULELEDGER_TEAMS_TENANT_ID'), os.environ.get('RULELEDGER_TEAMS_BOT_APP_ID')
-                secret = os.environ.get('RULELEDGER_TEAMS_APP_SECRET')
-                try:
-                    token = EntraApplicationToken(tenant_id=tenant, client_id=app, secret_provider=lambda: secret, enabled=bool(secret))
-                    result = activate_teams_channel(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
-                                                    tenant_id=tenant, token_source=token)
-                except Exception as exc:
-                    raise AdminRejected(f'Teams channel activation failed: {exc}'[:300]) from None
-                print(f"Activated: connection {result['connection_id']}, {result['channel_kind']} channel, "
-                      f"{result['members']} members in your organization can see what it brings in.")
-                return 0
-            common = dict(organization_id=org, workspace_id=args.workspace, actor=args.by, tenant_id=args.tenant, object_id=args.object_id)
-            if args.command == 'link-teams':
-                link_teams(conn, principal_id=args.principal, replace=args.replace, **common)
-                print(f'Linked the Teams account to {args.principal}.')
-            else:
-                unlink_teams(conn, **common)
-                print('Unlinked the Teams account.')
+            return _run(conn, url, org, args)
     except AdminRejected as exc:
         print(str(exc), file=sys.stderr)
         return 1
+
+
+def _run(conn, url, org, args):
+    """Carry out one command on an open connection; returns the exit code."""
+    if args.command in ('suspend-person', 'lift-suspension'):
+        from ruleledger.persistence import suspension
+        try:
+            if args.command == 'suspend-person':
+                result = suspension.suspend_person(conn, organization_id=org, principal_id=args.principal, actor=args.by,
+                                                   reason=args.reason, reference=args.reference)
+                print(f"Suspended: {result['bindings']} identity links and {result['memberships']} memberships turned off.")
+            else:
+                result = suspension.lift_suspension(conn, organization_id=org, principal_id=args.principal, actor=args.by, reason=args.reason)
+                print('Lifted; previous access restored.' if result['restored'] else
+                      'Lifted, but Entra has deactivated this person, so they stay inactive.')
+        except suspension.SuspensionRejected as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
+    if args.command in ('grant-admin', 'revoke-admin'):
+        try:
+            grant_admin(conn, organization_id=org, principal_id=args.principal, actor=args.by, active=args.command == 'grant-admin')
+        except AdminRejected as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print('Granted.' if args.command == 'grant-admin' else 'Revoked.')
+        return 0
+    if args.command in ('provision-roles', 'verify-roles'):
+        import json
+        from pathlib import Path
+        from ruleledger import role_provisioning as rp
+        try:
+            passwords = rp.load_passwords(Path(args.passwords_file).expanduser())
+            if args.command == 'provision-roles':
+                print(json.dumps(rp.provision(conn, passwords), indent=2))
+            else:
+                evidence = rp.verify_all(url, passwords, organization_id=org)
+                rp.write_evidence(evidence, Path(args.evidence).expanduser())
+                print(f"Verified {len(evidence['roles'])} roles; evidence written to {args.evidence}")
+        except (rp.ProvisioningRejected, RuntimeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
+    if args.command == 'export-corrections':
+        import json
+        from datetime import UTC, datetime
+        from pathlib import Path
+        from ruleledger.persistence import corrections
+        try:
+            since, until = (datetime.fromisoformat(v).replace(tzinfo=UTC) for v in (args.since, args.until))
+            suite = corrections.export_corrections(conn, organization_id=org, workspace_id=args.workspace, actor=args.by,
+                                                   since=since, until=until)
+            print(json.dumps(corrections.write(suite, Path(args.out).expanduser()), indent=2))
+        except corrections.CorrectionsRejected as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
+    if args.command == 'ops-status':
+        import json
+        from ruleledger.persistence.ops_metrics import snapshot
+        print(json.dumps(snapshot(conn, org), indent=2))
+        return 0
+    if args.command in ('purge-source', 'erase-person', 'delete-objects', 'set-retention', 'apply-retention', 'export-audit'):
+        return _data_command(conn, org, args)
+    if args.command in ('map-group', 'unmap-group'):
+        from ruleledger.persistence.provisioning import ScimError, map_group
+        tenant = os.environ.get('RULELEDGER_ENTRA_TENANT_ID') or None
+        try:
+            with conn.cursor() as cur:
+                _actor(cur, org, args.workspace, args.by)
+            map_group(conn, organization_id=org, tenant_id=tenant, workspace_id=args.workspace, group_name=args.group,
+                      role=getattr(args, 'role', 'employee'), actor=args.by, active=args.command == 'map-group')
+        except ScimError as exc:
+            raise AdminRejected(exc.detail) from None
+        print('Mapped.' if args.command == 'map-group' else 'Unmapped.')
+        return 0
+    if args.command in ('link-slack', 'unlink-slack'):
+        link_slack(conn, organization_id=org, workspace_id=args.workspace, actor=args.by, principal_id=getattr(args, 'principal', None),
+                   team=args.team, user=args.user, replace=getattr(args, 'replace', False), active=args.command == 'link-slack')
+        print('Linked the Slack account.' if args.command == 'link-slack' else 'Unlinked the Slack account.')
+        return 0
+    if args.command in ('link-google', 'unlink-google'):
+        try:
+            link_google(conn, organization_id=org, workspace_id=args.workspace, actor=args.by, principal_id=getattr(args, 'principal', None),
+                        account=args.account, replace=getattr(args, 'replace', False), active=args.command == 'link-google')
+        except AdminRejected as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print('Linked.' if args.command == 'link-google' else 'Unlinked.')
+        return 0
+    if args.command.startswith('activate-'):
+        return _activate(conn, org, args)
+    common = dict(organization_id=org, workspace_id=args.workspace, actor=args.by, tenant_id=args.tenant, object_id=args.object_id)
+    if args.command == 'link-teams':
+        link_teams(conn, principal_id=args.principal, replace=args.replace, **common)
+        print(f'Linked the Teams account to {args.principal}.')
+    else:
+        unlink_teams(conn, **common)
+        print('Unlinked the Teams account.')
     return 0
+
+
+def _activate(conn, org, args):
+    """Turn an approved connection request on. The checks and the reason for a failure come from the provider's module."""
+    if args.command == 'activate-slack':
+        from ruleledger.ingestion.slack import SlackClient
+        from ruleledger.persistence.slack_activation import activate_slack
+        token = os.environ.get('RULELEDGER_SLACK_BOT_TOKEN')
+        try:
+            client = SlackClient(token_provider=lambda: token, enabled=bool(token))
+            result = activate_slack(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request, client=client)
+        except Exception as exc:
+            raise AdminRejected(f'Slack activation failed: {exc}'[:300]) from None
+        print(f"Activated: connection {result['connection_id']}, {result['members']} channel members.")
+        return 0
+    if args.command == 'activate-google-connection':
+        from ruleledger.persistence.google_activation import activate_google_connection
+        try:
+            result = activate_google_connection(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
+                                                domain=os.environ.get('RULELEDGER_GOOGLE_DOMAIN'), group=args.readers_group,
+                                                key_info=google_key_info(), admin_subject=os.environ.get('RULELEDGER_GOOGLE_ADMIN_SUBJECT'),
+                                                actor=args.by, statement=args.statement)
+        except Exception as exc:
+            print(f'Activation failed: {exc}'[:300], file=sys.stderr)
+            return 1
+        print(f"Activated: connection {result['connection_id']}; the {result['members']} members of {result['group_name']} "
+              'can see what it brings in.')
+        return 0
+    if args.command == 'activate-group-connection':
+        from ruleledger.ingestion.microsoft_transport import EntraApplicationToken
+        from ruleledger.persistence.group_activation import activate_group_connection
+        tenant, app = os.environ.get('RULELEDGER_MICROSOFT_TENANT_ID'), os.environ.get('RULELEDGER_MICROSOFT_APP_ID')
+        secret = os.environ.get('RULELEDGER_MICROSOFT_APP_SECRET')
+        try:
+            token = EntraApplicationToken(tenant_id=tenant, client_id=app, secret_provider=lambda: secret, enabled=bool(secret))
+            result = activate_group_connection(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
+                                               tenant_id=tenant, group_id=args.readers_group, token_source=token, actor=args.by,
+                                               statement=args.statement, download_hosts=frozenset(h.lower() for h in args.download_host))
+        except Exception as exc:
+            raise AdminRejected(f'Activation failed: {exc}'[:300]) from None
+        print(f"Activated: connection {result['connection_id']}; the {result['members']} members of {result['group_name']} "
+              'can see what it brings in.')
+        return 0
+    if args.command == 'activate-teams-channel':
+        from ruleledger.ingestion.microsoft_transport import EntraApplicationToken
+        from ruleledger.persistence.teams_activation import activate_teams_channel
+        tenant, app = os.environ.get('RULELEDGER_TEAMS_TENANT_ID'), os.environ.get('RULELEDGER_TEAMS_BOT_APP_ID')
+        secret = os.environ.get('RULELEDGER_TEAMS_APP_SECRET')
+        try:
+            token = EntraApplicationToken(tenant_id=tenant, client_id=app, secret_provider=lambda: secret, enabled=bool(secret))
+            result = activate_teams_channel(conn, organization_id=org, workspace_id=args.workspace, request_id=args.request,
+                                            tenant_id=tenant, token_source=token)
+        except Exception as exc:
+            raise AdminRejected(f'Teams channel activation failed: {exc}'[:300]) from None
+        print(f"Activated: connection {result['connection_id']}, {result['channel_kind']} channel, "
+              f"{result['members']} members in your organization can see what it brings in.")
+        return 0
+    raise AssertionError(args.command)  # a new activate- command needs its own branch above
 
 
 def _data_command(conn, org, args):

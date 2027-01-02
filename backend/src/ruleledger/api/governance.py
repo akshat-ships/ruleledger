@@ -30,7 +30,7 @@ from ruleledger.persistence.quarantine import submit_upload,submit_binary_upload
 from ruleledger.persistence.quarantine_review import assign_upload_review,preview_upload_review,decide_upload_review,list_upload_reviews,download_review_original
 from ruleledger.persistence.quarantine_release import release_upload
 from ruleledger.api.release_database import release_connection
-from ruleledger.api.upload_stream import parse_metadata,read_binary_stream
+from ruleledger.api.upload_stream import parse_metadata,read_binary_stream,read_bounded_body
 from ruleledger.persistence.multipart import start_upload,upload_status,put_part,complete_upload,PART_SIZE
 
 
@@ -629,11 +629,7 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
         async def binary_upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
             if request.headers.get('content-type','').split(';')[0].lower()!='application/json' or request.headers.get('content-encoding','identity').lower()!='identity':
                 raise HTTPException(415,'Unsupported upload encoding')
-            raw=bytearray()
-            async for chunk in request.stream():
-                if len(raw)+len(chunk)>22375000:
-                    raise HTTPException(413,'Upload request too large')
-                raw.extend(chunk)
+            raw=await read_bounded_body(request,22375000)
             try:
                 body=BinaryUpload.model_validate_json(raw).model_dump()
                 payload=b64decode(body.pop('payload_base64'),validate=True)
@@ -687,16 +683,11 @@ def governance_router(settings,verified_identity,connection_factory,*,release_ob
 
     @router.post('/uploads',status_code=202)
     async def upload(workspace_id:str,request:Request,identity=Depends(verified_identity)):
-        # Bound the actual received bytes, not just a client-supplied Content-Length.
         if request.headers.get('content-type','').split(';')[0].lower()!='application/json':
             raise HTTPException(415,'Only JSON text submissions are supported')
         if request.headers.get('content-encoding','identity').lower()!='identity':
             raise HTTPException(415,'Compressed submissions are not supported')
-        raw=bytearray()
-        async for chunk in request.stream():
-            if len(raw)+len(chunk)>400000:
-                raise HTTPException(413,'Upload request too large')
-            raw.extend(chunk)
+        raw=await read_bounded_body(request,400000)
         try:
             body=UploadRequest.model_validate_json(raw)
         except ValidationError:
