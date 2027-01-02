@@ -141,49 +141,16 @@ jobs:
           PYTHONPATH: backend/src
           RULELEDGER_TEST_DATABASE_URL: postgresql://ruleledger_test:local-ci-test-only@localhost:5432/ruleledger_test
         run: |
-          python -m unittest discover -s tests -p 'test_publication_db.py' -v
-          python -m unittest discover -s tests -p 'test_authority_db.py' -v
-          python -m unittest discover -s tests -p 'test_metadata_versions.py' -v
-          python -m unittest discover -s tests -p 'test_parse_lease.py' -v
-          python -m unittest discover -s tests -p 'test_extraction_drops.py' -v
-          python -m unittest discover -s tests -p 'test_corrections.py' -v
-          python -m unittest discover -s tests -p 'test_answer_trust.py' -v
-          python -m unittest discover -s tests -p 'test_knowledge_scan.py' -v
-          python -m unittest discover -s tests -p 'test_capabilities_db.py' -v
-          python -m unittest discover -s tests -p 'test_review_policy.py' -v
-          python -m unittest discover -s tests -p 'test_review_operations.py' -v
-          python -m unittest discover -s tests -p 'test_schema_suggestions.py' -v
-          python -m unittest discover -s tests -p 'test_triage.py' -v
-          python -m unittest discover -s tests -p 'test_microsoft_conversations.py' -v
-          python -m unittest discover -s tests -p 'test_changes.py' -v
-          python -m unittest discover -s tests -p 'test_delivery.py' -v
-          python -m unittest discover -s tests -p 'test_capture.py' -v
-          python -m unittest discover -s tests -p 'test_teams.py' -v
-          python -m unittest discover -s tests -p 'test_provisioning.py' -v
-          python -m unittest discover -s tests -p 'test_directory_sync.py' -v
-          python -m unittest discover -s tests -p 'test_access_matrix.py' -v
-          python -m unittest discover -s tests -p 'test_erasure.py' -v
-          python -m unittest discover -s tests -p 'test_embedding_index.py' -v
-          python -m unittest discover -s tests -p 'test_answer_leases.py' -v
-          python -m unittest discover -s tests -p 'test_observability.py' -v
-          python -m unittest discover -s tests -p 'test_suspension.py' -v
-          python -m unittest discover -s tests -p 'test_change_cases.py' -v
-          python -m unittest discover -s tests -p 'test_approval_chain.py' -v
-          python -m unittest discover -s tests -p 'test_client_approvers.py' -v
-          python -m unittest discover -s tests -p 'test_structure_approvals.py' -v
-          python -m unittest discover -s tests -p 'test_teams_channels.py' -v
-          python -m unittest discover -s tests -p 'test_lead_time.py' -v
-          python -m unittest discover -s tests -p 'test_slack.py' -v
-          python -m unittest discover -s tests -p 'test_connections.py' -v
-          python -m unittest discover -s tests -p 'test_sender_filters.py' -v
-          python -m unittest discover -s tests -p 'test_teams_membership.py' -v
-          python -m unittest discover -s tests -p 'test_tenant_fence.py' -v
-          python -m unittest discover -s tests -p 'test_source_audience.py' -v
-          python -m unittest discover -s tests -p 'test_inbound_email.py' -v
-          python -m unittest discover -s tests -p 'test_ocr.py' -v
-          python -m unittest discover -s tests -p 'test_group_access.py' -v
-          python -m unittest discover -s tests -p 'test_google_workspace.py' -v
-          python -m unittest discover -s tests -p 'test_administration.py' -v
+          # Every test file, each in its own process, so a new one is never missed. test_evaluation has its own job.
+          failed=""
+          for file in tests/test_*.py; do
+            name=$(basename "$file")
+            [ "$name" = test_evaluation.py ] && continue
+            echo "::group::$name"
+            python -m unittest discover -s tests -p "$name" -v || failed="$failed $name"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
   evaluation:
     runs-on: ubuntu-latest
     services:
