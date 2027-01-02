@@ -9,7 +9,7 @@ question text, no names, nothing about who rated what.
 from datetime import timedelta
 import statistics
 
-from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.actors import workspace_actor
 
 MAX_DAYS = 366
 
@@ -28,7 +28,7 @@ def answer_trust(connection, *, organization_id, workspace_id, identity, days=90
         raise ValueError('days must be between 1 and 366')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, scope, identity, ('owner',))
+        workspace_actor(cur, scope, identity, ('owner',))
         if now is None:
             cur.execute('SELECT clock_timestamp()')
             now = cur.fetchone()[0]

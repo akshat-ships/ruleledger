@@ -16,12 +16,13 @@ from ruleledger.domain import dates
 from ruleledger.ingestion.extraction import ExtractionRejected
 from ruleledger.ingestion.proposals import stage_candidate
 from ruleledger.persistence import answer_trust, approval_chains, my_proposals, proposal_updates, people, value, approval_delivery, connections as connection_requests, inbound_email, knowledge_scan, lead_time, source_audience
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.catalog import register_catalog_claim,mapping_hints
 from ruleledger.persistence.connector_scheduler import health
 from ruleledger.persistence.connector_onboarding import request_microsoft_collection,list_microsoft_requests,list_admin_reviews,decide_admin_review
 from ruleledger.persistence.extraction_jobs import pending_proposals
-from ruleledger.persistence.human_review import (_actor,assign_candidate,preview_candidate,decide_candidate,corroborate_candidate,list_pending,
+from ruleledger.persistence.human_review import (assign_candidate,preview_candidate,decide_candidate,corroborate_candidate,list_pending,
     escalate_question,preview_question,close_question)
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.source_inventory import list_revisions
@@ -246,13 +247,13 @@ class UploadRelease(Body):
 
 def _catalog(conn,*,organization_id,workspace_id,identity,**data):
     with conn.transaction(),conn.cursor() as cur:
-        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        owner=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         return register_catalog_claim(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,**data)
 
 
 def _hints(conn,*,organization_id,workspace_id,identity,proposal_id):
     with conn.transaction(),conn.cursor() as cur:
-        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        owner=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         return mapping_hints(conn,organization_id=organization_id,workspace_id=workspace_id,owner_id=owner,proposal_id=proposal_id)
 
 
@@ -265,7 +266,7 @@ def start_of_day(cur,scope,day):
 def _stage_and_assign(conn,*,organization_id,workspace_id,identity,proposal_id,reviewer_id,rationale,wording_only=False,**data):
     """Atomic mapping and independent assignment: no externally created unassigned candidate."""
     with conn.transaction(),conn.cursor() as cur:
-        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        owner=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         day=data.pop('valid_from_date',None)
         if day is not None:
             data['valid_from']=start_of_day(cur,(organization_id,workspace_id),day)
@@ -289,7 +290,7 @@ def _retire_and_assign(conn,*,organization_id,workspace_id,identity,finding_id,v
 def _reviewers(conn,*,organization_id,workspace_id,identity):
     """Reviewers and owners, with their names and departments; people in the caller's department first."""
     with conn.transaction(),conn.cursor() as cur:
-        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        actor=workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
         found=people.search_members(cur,(organization_id,workspace_id),actor,limit=100)
         return [{'reviewer_id':p['principal_id'],'role':p['role'],'name':p['name'],'department':p['department'],'job_title':p['job_title']}
                 for p in found]
@@ -298,7 +299,7 @@ def _reviewers(conn,*,organization_id,workspace_id,identity):
 def _people(conn,*,organization_id,workspace_id,identity,text,department,roles):
     """A picker's search: workspace members by name, email or job title, optionally one department."""
     with conn.transaction(),conn.cursor() as cur:
-        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        actor=workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
         scope=(organization_id,workspace_id)
         return {'people':people.search_members(cur,scope,actor,text=text,department=department,roles=roles),
                 'departments':people.departments(cur,scope)}
@@ -307,7 +308,7 @@ def _people(conn,*,organization_id,workspace_id,identity,text,department,roles):
 def _names(conn,*,organization_id,workspace_id,identity,ids):
     """Names for principal IDs shown on screen (members and client approvers of this workspace only)."""
     with conn.transaction(),conn.cursor() as cur:
-        _actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
+        workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer','employee'))
         cur.execute('''SELECT principal_id FROM workspace_memberships WHERE organization_id=%s AND workspace_id=%s AND principal_id=ANY(%s)
             UNION SELECT principal_id FROM external_approvers WHERE organization_id=%s AND workspace_id=%s AND principal_id=ANY(%s)''',
                     (organization_id,workspace_id,ids,organization_id,workspace_id,ids))

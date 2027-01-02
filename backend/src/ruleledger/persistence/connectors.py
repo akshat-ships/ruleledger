@@ -7,7 +7,7 @@ from uuid import uuid4
 from ruleledger.ingestion.connector_contract import AccessRevoked, ChangePage, ConnectorRejected, ConnectorThrottled, ResourceSnapshot, identifier
 from ruleledger.ingestion.intake import register_revision
 from ruleledger.ingestion.evidence_objects import ObjectRef
-from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.actors import workspace_actor
 
 
 def _idle(connection):
@@ -19,7 +19,7 @@ def create_connection(connection, *, organization_id,workspace_id,identity,provi
     for value in (provider,collection_id,identity_issuer):
         identifier(value)
     with connection.transaction(),connection.cursor() as cur:
-        owner=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        owner=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         connection_id=str(uuid4())
         cur.execute('''INSERT INTO connector_connections (organization_id,id,workspace_id,provider,collection_id,identity_issuer,approved_by)
             VALUES (%s,%s,%s,%s,%s,%s,%s)''',(organization_id,connection_id,workspace_id,provider,collection_id,identity_issuer,owner))
@@ -44,7 +44,7 @@ def _revoke(cur,org,connection_id):
 def disconnect(connection, *, organization_id,workspace_id,identity,connection_id):
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
-        _actor(cur,scope,identity,('owner',))
+        workspace_actor(cur,scope,identity,('owner',))
         cur.execute("""UPDATE connector_connections SET status='disconnected',generation=generation+1
             WHERE organization_id=%s AND workspace_id=%s AND id=%s RETURNING id""",(*scope,connection_id))
         if not cur.fetchone():

@@ -24,6 +24,7 @@ from uuid import uuid4
 
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.domain.values import compare_values
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.audit import record as audit
 
@@ -131,11 +132,6 @@ def scan_organization(connection, *, organization_id):
     return {ws: scan_workspace(connection, organization_id=organization_id, workspace_id=ws) for ws in workspaces}
 
 
-def _actor(cur, scope, identity, roles):
-    from ruleledger.persistence.human_review import _actor as actor
-    return actor(cur, scope, identity, roles)
-
-
 def _evidence(cur, scope, *version_ids):
     items = []
     for version_id in version_ids:
@@ -151,7 +147,7 @@ def list_findings(connection, *, organization_id, workspace_id, identity, status
         raise FindingUnavailable('Invalid finding query')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner', 'reviewer'))
+        actor = workspace_actor(cur, scope, identity, ('owner', 'reviewer'))
         cur.execute("""SELECT f.id,f.kind,f.version_id,f.other_version_id,f.reason,f.first_seen,f.last_seen,v.claim_id,v.statement,f.rationale,
                 v.valid_from,v.valid_to,v.retracted_at IS NULL,o.statement,o.valid_from,o.valid_to,o.retracted_at IS NULL,
                 (SELECT c.label FROM claim_catalog c WHERE (c.organization_id,c.workspace_id,c.claim_id)=(v.organization_id,v.workspace_id,v.claim_id))
@@ -184,7 +180,7 @@ def propose_retirement(connection, *, organization_id, workspace_id, identity, f
     retire_at = utc_instant(retire_at)
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner',))
+        actor = workspace_actor(cur, scope, identity, ('owner',))
         if finding_id is None:
             row = (version_id, None)
             if not evidence_accessible(cur, organization_id, actor, _evidence(cur, scope, version_id)):
@@ -230,7 +226,7 @@ def decide_finding(connection, *, organization_id, workspace_id, identity, findi
         raise FindingUnavailable('Explicit decision and rationale required')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner',))
+        actor = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT version_id,other_version_id FROM knowledge_findings WHERE organization_id=%s AND workspace_id=%s
             AND id=%s AND status IN ('open','cleared') FOR UPDATE""", (*scope, finding_id))
         row = cur.fetchone()

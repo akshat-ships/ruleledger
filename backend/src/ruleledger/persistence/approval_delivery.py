@@ -22,6 +22,7 @@ from uuid import uuid4
 from ruleledger.domain import approval_chain as rules
 from ruleledger.domain.temporal import utc_instant
 from ruleledger.persistence import approval_chains as chains
+from ruleledger.persistence.actors import workspace_actor, workspace_owner
 from ruleledger.persistence.approval_chains import ChainUnavailable
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.delivery import EMAIL, _app_link
@@ -62,7 +63,7 @@ def add_client_approver(connection, *, organization_id, workspace_id, identity, 
         raise ChainUnavailable('Name, company and a valid e-mail address are required')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = chains._actor(cur, scope, identity, ('owner',))
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""SELECT 1 FROM external_approvers WHERE organization_id=%s AND workspace_id=%s AND lower(email)=lower(%s) AND active""",
                     (*scope, email.strip()))
         if cur.fetchone():
@@ -83,7 +84,7 @@ def _mask(email):
 def list_client_approvers(connection, *, organization_id, workspace_id, identity):
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        chains._actor(cur, scope, identity)
+        workspace_actor(cur, scope, identity, ('owner', 'reviewer'))
         cur.execute("""SELECT principal_id,display_name,company,email,added_at FROM external_approvers WHERE organization_id=%s AND workspace_id=%s
             AND active ORDER BY company,display_name""", scope)
         return [dict(principal_id=p, display_name=n, company=c, email=_mask(e), added_at=a) for p, n, c, e, a in cur.fetchall()]
@@ -94,7 +95,7 @@ def remove_client_approver(connection, *, organization_id, workspace_id, identit
     _clean(rationale, 2000)
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = chains._actor(cur, scope, identity, ('owner',))
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""UPDATE external_approvers SET active=false WHERE organization_id=%s AND workspace_id=%s AND principal_id=%s AND active
             RETURNING principal_id""", (*scope, principal_id))
         if cur.fetchone() is None:
@@ -141,7 +142,7 @@ def share_link(connection, *, organization_id, workspace_id, identity, candidate
     The vote it carries is recorded as cast through a link an owner shared."""
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = chains._actor(cur, scope, identity, ('owner',))
+        owner = workspace_owner(cur, scope, identity)
         loaded = chains._load(cur, scope, candidate_id, lock=True)
         target = next(((s, m) for s, m in (_open_client_steps(loaded) if loaded else ()) if s.step.name == step and m == principal_id), None)
         if target is None or _client(cur, scope, principal_id) is None:

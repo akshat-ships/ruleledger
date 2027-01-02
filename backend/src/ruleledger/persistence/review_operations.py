@@ -9,6 +9,7 @@ can read. Exporting the audit is itself audited.
 
 from ruleledger.domain.review_targets import DEFAULTS, add_working_days
 from ruleledger.domain.temporal import utc_instant
+from ruleledger.persistence.actors import workspace_owner
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.review_policy import evaluate as evaluate_policy
@@ -18,11 +19,6 @@ MAX_EXPORT = 10_000
 
 class OperationsUnavailable(ValueError):
     pass
-
-
-def _owner(cur, scope, identity):
-    from ruleledger.persistence.human_review import _actor
-    return _actor(cur, scope, identity, ('owner',))
 
 
 def _targets(cur, scope):
@@ -36,7 +32,7 @@ def set_review_targets(connection, *, organization_id, workspace_id, identity, h
         raise OperationsUnavailable('Targets must be whole working days')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""INSERT INTO review_targets (organization_id,workspace_id,high_risk_days,normal_days,set_by) VALUES (%s,%s,%s,%s,%s)
             ON CONFLICT (organization_id,workspace_id) DO UPDATE SET high_risk_days=EXCLUDED.high_risk_days,normal_days=EXCLUDED.normal_days,
             set_by=EXCLUDED.set_by,set_at=clock_timestamp()""", (*scope, high_risk_days, normal_days, owner))
@@ -48,7 +44,7 @@ def review_queue(connection, *, organization_id, workspace_id, identity, now=Non
     """Pending candidate reviews with risk, due time and whether they are overdue, oldest due first."""
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         cur.execute('SELECT clock_timestamp()')
         now = utc_instant(now) if now is not None else cur.fetchone()[0]
         targets = _targets(cur, scope)
@@ -83,7 +79,7 @@ def export_audit(connection, *, organization_id, workspace_id, identity, since, 
         raise OperationsUnavailable('Invalid audit window')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _owner(cur, scope, identity)
+        owner = workspace_owner(cur, scope, identity)
         cur.execute("""SELECT * FROM (
                 SELECT recorded_at,'governance' AS stream,action,actor_id,subject_type,subject_id,details FROM governance_audit
                     WHERE organization_id=%(o)s AND workspace_id=%(w)s AND recorded_at>=%(s)s AND recorded_at<%(u)s

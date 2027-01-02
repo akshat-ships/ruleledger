@@ -6,6 +6,7 @@ owners can replace an address but do not need to read one back.
 
 import json
 
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.review_operations import _targets
 from ruleledger.persistence.review_policy import _default_risk
 
@@ -18,10 +19,9 @@ def _mask(channel, address):
 
 
 def workspace_setup(connection, *, organization_id, workspace_id, identity):
-    from ruleledger.persistence.human_review import _actor
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, scope, identity, ('owner',))
+        workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT t.id,t.label,p.risk,p.rationale FROM knowledge_topics t LEFT JOIN topic_policies p
             ON (p.organization_id,p.workspace_id,p.topic_id)=(t.organization_id,t.workspace_id,t.id)
             WHERE t.organization_id=%s AND t.workspace_id=%s ORDER BY t.label LIMIT 500""", scope)

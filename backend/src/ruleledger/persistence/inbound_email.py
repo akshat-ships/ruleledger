@@ -24,6 +24,7 @@ import secrets
 from uuid import uuid4
 
 from ruleledger.ingestion.intake import register_revision
+from ruleledger.persistence.actors import workspace_actor
 
 MAX_EMAIL = 16_777_216
 _DOMAIN = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
@@ -112,7 +113,6 @@ def _local_part(label: str) -> str:
 
 def create_address(connection, *, organization_id, workspace_id, identity, label, allowed_domains, audience):
     from ruleledger.persistence.audit import record
-    from ruleledger.persistence.human_review import _actor
     from ruleledger.persistence.source_audience import AUDIENCES
     label = label.strip() if isinstance(label, str) else ''
     domains = sorted({d.strip().lower().lstrip('@') for d in allowed_domains or [] if isinstance(d, str) and d.strip()})
@@ -124,7 +124,7 @@ def create_address(connection, *, organization_id, workspace_id, identity, label
         raise InboundRejected('Choose who can read what arrives')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         address_id, local = str(uuid4()), _local_part(label)
         cur.execute('''INSERT INTO inbound_addresses (organization_id,workspace_id,id,local_part,label,allowed_domains,audience,created_by)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''', (*scope, address_id, local, label, domains, audience, owner))
@@ -134,10 +134,9 @@ def create_address(connection, *, organization_id, workspace_id, identity, label
 
 
 def list_addresses(connection, *, organization_id, workspace_id, identity):
-    from ruleledger.persistence.human_review import _actor
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, scope, identity, ('owner',))
+        workspace_actor(cur, scope, identity, ('owner',))
         cur.execute('''SELECT a.id,a.local_part,a.label,a.allowed_domains,a.audience,a.created_by,a.created_at,a.disabled_at,
                 (SELECT count(*) FROM inbound_email_log l WHERE (l.organization_id,l.workspace_id,l.address_id)=(a.organization_id,a.workspace_id,a.id)
                  AND l.outcome='accepted' AND l.received_at>clock_timestamp()-interval '30 days'),
@@ -154,10 +153,9 @@ def list_addresses(connection, *, organization_id, workspace_id, identity):
 def disable_address(connection, *, organization_id, workspace_id, identity, address_id):
     """Owner: stop accepting mail at this address. What already arrived stays, with its audience."""
     from ruleledger.persistence.audit import record
-    from ruleledger.persistence.human_review import _actor
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute('''UPDATE inbound_addresses SET disabled_at=clock_timestamp(),disabled_by=%s
             WHERE organization_id=%s AND workspace_id=%s AND id=%s AND disabled_at IS NULL''', (owner, *scope, address_id))
         if cur.rowcount != 1:

@@ -13,6 +13,7 @@ from datetime import timedelta
 import json
 from uuid import uuid4
 
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import evidence_accessible
 
 RECALL_DAYS = 30
@@ -24,10 +25,9 @@ class ChangeUnavailable(LookupError):
 
 
 def _member(cur, scope, identity, roles=('employee', 'reviewer', 'owner')):
-    from ruleledger.persistence.human_review import _actor
     from ruleledger.persistence.publication import PublicationRejected
     try:
-        return _actor(cur, scope, identity, roles)
+        return workspace_actor(cur, scope, identity, roles)
     except PublicationRejected:
         raise ChangeUnavailable('Change unavailable') from None
 

@@ -4,7 +4,7 @@ from hashlib import sha256
 import re
 from uuid import uuid4
 
-from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.quarantine import _admit,validate_upload,submit_binary_upload,BINARY_MEDIA,MAX_BINARY_BYTES,UploadConflict
 from ruleledger.ingestion.evidence_objects import ObjectStorageError
@@ -48,7 +48,7 @@ def _status(cur,scope,actor):
 
 def upload_status(connection,*,organization_id,workspace_id,identity,upload_id):
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,(organization_id,workspace_id),identity,('owner',))
+        actor=workspace_actor(cur,(organization_id,workspace_id),identity,('owner',))
         return _status(cur,(organization_id,workspace_id,upload_id),actor)
 
 
@@ -61,7 +61,7 @@ def put_part(connection,*,organization_id,workspace_id,identity,upload_id,part_i
     scope=(organization_id,workspace_id,upload_id)
     if not isinstance(payload,bytes) or sha256(payload).hexdigest()!=content_sha256:raise ValueError('Invalid part digest')
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,scope[:2],identity,('owner',))
+        actor=workspace_actor(cur,scope[:2],identity,('owner',))
         cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('ruleledger:multipart:'+':'.join(scope),))
         row=_reservation(cur,scope,actor)
         if len(payload)!=_expected(row[3],part_index):raise ValueError('Invalid part size')
@@ -79,7 +79,7 @@ def put_part(connection,*,organization_id,workspace_id,identity,upload_id,part_i
 def complete_upload(connection,*,organization_id,workspace_id,identity,upload_id,object_store=None,require_object_storage=False):
     scope=(organization_id,workspace_id,upload_id)
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,scope[:2],identity,('owner',))
+        actor=workspace_actor(cur,scope[:2],identity,('owner',))
         row=_reservation(cur,scope,actor)
         status=_status(cur,scope,actor)
         if status['status']!='pending':return status

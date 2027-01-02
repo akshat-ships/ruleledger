@@ -2,13 +2,13 @@
 
 from ruleledger.ingestion.intake import register_revision
 from ruleledger.ingestion.evidence_objects import ObjectRef,ObjectStorageError
-from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.publication import PublicationRejected
 from ruleledger.persistence.quarantine_review import _active,_eligible,_lock
 
 
 def _authorize(cur,scope,identity,receipt_id,reviewer_access):
-    owner=_actor(cur,scope[:2],identity,('owner',))
+    owner=workspace_actor(cur,scope[:2],identity,('owner',))
     _lock(cur,scope)
     cur.execute('''SELECT receipt_id,released_by,source_id,revision_id,reviewer_access FROM quarantine_releases
             WHERE (organization_id,workspace_id,upload_id)=(%s,%s,%s)''',scope)

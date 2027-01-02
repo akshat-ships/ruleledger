@@ -14,6 +14,7 @@ import difflib
 import json
 import re
 
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.source_inventory import source_names
@@ -128,12 +129,11 @@ def draft_edits(connection, organization_id, *, route, model, limit=5):
 
 def list_edit_drafts(connection, *, organization_id, workspace_id, identity, status='pending'):
     """Owner view: drafts for passages the owner can read, with a word diff."""
-    from ruleledger.persistence.human_review import _actor
     if status not in ('pending', 'applied', 'dismissed'):
         raise ValueError('Invalid status')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute('''SELECT publication_id,source_id,revision_id,locator,original_text,proposed_text,summary,problems,created_at FROM document_edit_drafts
             WHERE organization_id=%s AND workspace_id=%s AND status=%s ORDER BY created_at,source_id,locator LIMIT 200''', (*scope, status))
         out = []
@@ -146,14 +146,14 @@ def list_edit_drafts(connection, *, organization_id, workspace_id, identity, sta
 
 
 def decide_edit_draft(connection, *, organization_id, workspace_id, identity, change_id, source_id, revision_id, locator, applied, rationale):
-    from ruleledger.persistence.human_review import _actor, _reason
+    from ruleledger.persistence.human_review import _reason
     from ruleledger.persistence.publication import PublicationRejected
     _reason(rationale)
     if type(applied) is not bool:
         raise PublicationRejected('Explicit decision required')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         if not evidence_accessible(cur, organization_id, owner, [(source_id, revision_id, locator)]):
             raise PublicationRejected('Draft unavailable')
         cur.execute('''UPDATE document_edit_drafts SET status=%s,decided_by=%s,decided_at=clock_timestamp(),rationale=%s

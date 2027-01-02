@@ -2,7 +2,7 @@
 import re
 from uuid import uuid4
 
-from ruleledger.persistence.human_review import _actor
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.publication import PublicationRejected
 
 
@@ -43,7 +43,7 @@ def request_microsoft_collection(connection, *, organization_id, workspace_id, i
         except ConnectorRejected:
             raise ValueError('Invalid collection identifier for provider') from None
     with connection.transaction(), connection.cursor() as cur:
-        owner = _actor(cur, (organization_id, workspace_id), identity, ('owner',))
+        owner = workspace_actor(cur, (organization_id, workspace_id), identity, ('owner',))
         cur.execute('''INSERT INTO connector_onboarding_requests (organization_id,workspace_id,id,collection_id,requested_by,provider,label)
             VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,collection_id) DO NOTHING''',
             (organization_id,workspace_id,str(uuid4()),collection_id,owner,provider,label))
@@ -66,7 +66,7 @@ def request_microsoft_drive(connection, *, organization_id, workspace_id, identi
 
 def list_microsoft_requests(connection, *, organization_id, workspace_id, identity):
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, (organization_id,workspace_id), identity, ('owner',))
+        workspace_actor(cur, (organization_id,workspace_id), identity, ('owner',))
         cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,d.reviewed_at,d.approved,c.id,c.status,r.provider
             FROM connector_onboarding_requests r LEFT JOIN connector_admin_reviews d
             ON (d.organization_id,d.workspace_id,d.request_id)=(r.organization_id,r.workspace_id,r.id)
@@ -81,7 +81,7 @@ def list_admin_reviews(connection, *, organization_id,workspace_id,identity,admi
     if identity.issuer!=admin_issuer or identity.subject not in admin_subjects:
         return {'enabled':False,'requests':[]}
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer'))
+        actor=workspace_actor(cur,(organization_id,workspace_id),identity,('owner','reviewer'))
         cur.execute('''SELECT r.id,r.collection_id,r.requested_by,r.requested_at,r.provider,r.label,f.domains FROM connector_onboarding_requests r
             LEFT JOIN connection_sender_filters f ON (f.organization_id,f.workspace_id,f.request_id)=(r.organization_id,r.workspace_id,r.id)
             WHERE r.organization_id=%s AND r.workspace_id=%s AND r.requested_by<>%s AND NOT EXISTS
@@ -104,7 +104,7 @@ def decide_admin_review(connection, *, organization_id,workspace_id,identity,adm
         raise ValueError('Complete the external verification checklist')
     scope=(organization_id,workspace_id)
     with connection.transaction(),connection.cursor() as cur:
-        actor=_actor(cur,scope,identity,('owner','reviewer'))
+        actor=workspace_actor(cur,scope,identity,('owner','reviewer'))
         cur.execute('''SELECT r.requested_by FROM connector_onboarding_requests r JOIN workspace_memberships m
             ON (m.organization_id,m.workspace_id,m.principal_id)=(r.organization_id,r.workspace_id,r.requested_by)
             JOIN principals p ON (p.organization_id,p.id)=(m.organization_id,m.principal_id)

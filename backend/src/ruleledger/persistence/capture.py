@@ -12,6 +12,7 @@ carries the question as its thread context.
 import json
 from uuid import uuid4
 
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.audit import record as audit
 from ruleledger.persistence.publication import PublicationRejected
 
@@ -47,14 +48,13 @@ def _message(message_id, author, content, reply_to=None):
 
 def capture_know_how(connection, *, organization_id, workspace_id, identity, answers):
     """Any member records a habit or workaround in five answers; returns the submission ID."""
-    from ruleledger.persistence.human_review import _actor
     if not isinstance(answers, dict) or set(answers) - {k for k, *_ in QUESTIONS}:
         raise PublicationRejected('Unknown interview answers')
     values = {k: _text(answers.get(k), 200 if k == 'subject' else MAX_ANSWER, required) for k, _, _, required in QUESTIONS}
     content = '\n'.join(f'{label}: {values[k]}' for k, label, _, _ in QUESTIONS if values[k])
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        author = _actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
+        author = workspace_actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
         submission = str(uuid4())
         payload = {'value': [_message('1', author, content)]}
         cur.execute('''INSERT INTO knowledge_submissions (organization_id,workspace_id,id,kind,author_id,title,payload)
@@ -69,7 +69,6 @@ def forward_message(connection, *, organization_id, workspace_id, identity, requ
     `request_key` (the Teams activity ID) makes a resend of the same action return the same submission.
     """
     from hashlib import sha256
-    from ruleledger.persistence.human_review import _actor
     text = _text(text, 4000)
     note = _text(note, 1000, required=False)
     author_name = _text(author_name, 200, required=False) or 'Someone'
@@ -78,7 +77,7 @@ def forward_message(connection, *, organization_id, workspace_id, identity, requ
     scope = (organization_id, workspace_id)
     submission = 'fwd-' + sha256(f'{organization_id}\0{workspace_id}\0{request_key}'.encode()).hexdigest()[:32]
     with connection.transaction(), connection.cursor() as cur:
-        sender = _actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
+        sender = workspace_actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
         first = _message('1', author_name, text)
         if sent_at:
             first['createdDateTime'] = sent_at
@@ -112,12 +111,11 @@ def reply_to_question(connection, *, organization_id, workspace_id, identity, jo
 
 
 def list_submissions(connection, *, organization_id, workspace_id, identity, status='pending'):
-    from ruleledger.persistence.human_review import _actor
     if status not in ('pending', 'accepted', 'rejected'):
         raise ValueError('Invalid status')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        _actor(cur, scope, identity, ('owner',))
+        workspace_actor(cur, scope, identity, ('owner',))
         cur.execute('''SELECT id,kind,job_id,author_id,title,payload,submitted_at,upload_id FROM knowledge_submissions
             WHERE organization_id=%s AND workspace_id=%s AND status=%s ORDER BY submitted_at,id LIMIT 200''', (*scope, status))
         from ruleledger.persistence.people import name_fields
@@ -147,14 +145,13 @@ def _preview(kind, payload):
 
 def decide_submission(connection, *, organization_id, workspace_id, identity, submission_id, accept, rationale, object_store=None):
     """Owner acceptance puts the submission into quarantine as the owner's upload; rejection keeps it as a record."""
-    from ruleledger.persistence.human_review import _actor
     from ruleledger.persistence.quarantine import submit_binary_upload
     if type(accept) is not bool:
         raise PublicationRejected('Explicit decision required')
     rationale = _text(rationale, 2000)
     scope = (organization_id, workspace_id)
     with connection.cursor() as cur:
-        owner = _actor(cur, scope, identity, ('owner',))
+        owner = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute('''SELECT title,payload,status,upload_id,kind FROM knowledge_submissions WHERE organization_id=%s AND workspace_id=%s AND id=%s''',
                     (*scope, submission_id))
         row = cur.fetchone()
@@ -196,10 +193,9 @@ def _as_upload(kind, payload):
 
 def my_escalations(connection, *, organization_id, workspace_id, identity):
     """The asker's escalated questions: who has them, and whether an expert replied and an owner took it in."""
-    from ruleledger.persistence.human_review import _actor
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        me = _actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
+        me = workspace_actor(cur, scope, identity, ('employee', 'reviewer', 'owner'))
         cur.execute('''SELECT j.id,j.question,q.reviewer_id,q.status,q.assigned_at,s.status FROM question_reviews q
             JOIN answer_jobs j ON (j.organization_id,j.workspace_id,j.id)=(q.organization_id,q.workspace_id,q.job_id)
             LEFT JOIN knowledge_submissions s ON (s.organization_id,s.workspace_id,s.kind,s.job_id)=(q.organization_id,q.workspace_id,'expert_reply',q.job_id)

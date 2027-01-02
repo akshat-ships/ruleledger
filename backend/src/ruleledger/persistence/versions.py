@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from ruleledger.domain.versions import DocumentIdentity, match
 from ruleledger.ingestion.metadata import infer
+from ruleledger.persistence.actors import workspace_actor
 from ruleledger.persistence.authorization import evidence_accessible
 from ruleledger.persistence.audit import record as audit
 
@@ -61,11 +62,6 @@ def record_revision_metadata(cur, *, organization_id, source_id, revision_id, me
     return proposed
 
 
-def _actor(cur, scope, identity, roles):
-    from ruleledger.persistence.human_review import _actor as actor
-    return actor(cur, scope, identity, roles)
-
-
 def _readable(cur, organization_id, actor, *revisions):
     return evidence_accessible(cur, organization_id, actor, [(s, r, '') for s, r in revisions])
 
@@ -75,7 +71,7 @@ def list_version_proposals(connection, *, organization_id, workspace_id, identit
         raise VersionUnavailable('Invalid proposal query')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner', 'reviewer'))
+        actor = workspace_actor(cur, scope, identity, ('owner', 'reviewer'))
         cur.execute("""SELECT id,newer_source_id,newer_revision_id,older_source_id,older_revision_id,basis,reason,
                 effective_from,proposed_at,decided_by,rationale
             FROM source_version_proposals WHERE organization_id=%s AND workspace_id=%s AND status=%s
@@ -94,7 +90,7 @@ def revision_metadata(connection, *, organization_id, workspace_id, identity, so
     """Inferred fields with their evidence locators, for an owner or reviewer who can read the revision."""
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner', 'reviewer'))
+        actor = workspace_actor(cur, scope, identity, ('owner', 'reviewer'))
         cur.execute('SELECT 1 FROM workspace_sources WHERE organization_id=%s AND workspace_id=%s AND source_id=%s', (*scope, source_id))
         if cur.fetchone() is None or not _readable(cur, organization_id, actor, (source_id, revision_id)):
             raise VersionUnavailable('Revision unavailable')
@@ -108,7 +104,7 @@ def decide_version_proposal(connection, *, organization_id, workspace_id, identi
         raise VersionUnavailable('Explicit decision and rationale required')
     scope = (organization_id, workspace_id)
     with connection.transaction(), connection.cursor() as cur:
-        actor = _actor(cur, scope, identity, ('owner',))
+        actor = workspace_actor(cur, scope, identity, ('owner',))
         cur.execute("""SELECT newer_source_id,newer_revision_id,older_source_id,older_revision_id,reason FROM source_version_proposals
             WHERE organization_id=%s AND workspace_id=%s AND id=%s AND status='pending' FOR UPDATE""", (*scope, proposal_id))
         row = cur.fetchone()
