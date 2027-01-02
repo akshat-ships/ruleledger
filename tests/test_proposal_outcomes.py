@@ -86,6 +86,22 @@ class NothingFoundTests(_base.ExtractionRateLimitTests):
         self.assertNotIn('nothing_found', [u[0] for u in self.updates()])
         self.assertEqual(self.mine()['sent'][0]['found_waiting'], 1)
 
+    def test_no_update_when_a_later_run_repeats_what_is_already_waiting(self):
+        """A new model reads the message again: the rule it finds is already with the owner, so the new run stores nothing."""
+        from ruleledger.ai.governance import Route
+        from ruleledger.persistence.extraction_jobs import configure, discover, process_one
+        self.sent_by_ravi()
+        self.extract(OneRuleModel())
+        newer = OneRuleModel()
+        newer.model_id = 'newer-model'
+        configure(self.db, organization_id='a', workspace_id='ap', identity=self.owner, model_id=newer.model_id, enabled=True)
+        discover(self.db, 'a')
+        while process_one(self.db, 'a', route=Route(newer.model_id, 1000, 1000, 1, 1), model=newer):
+            pass
+        self.assertEqual(self.db.execute("SELECT count(*) FROM extraction_jobs WHERE status='ready'").fetchone()[0], 2)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM extraction_proposals').fetchone()[0], 1)
+        self.assertNotIn('nothing_found', [u[0] for u in self.updates()])
+
 
 if __name__ == '__main__':
     unittest.main()

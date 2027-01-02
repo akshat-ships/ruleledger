@@ -81,6 +81,7 @@ test("request access: says what's wrong, saves once, and a repeat looks the same
   await page.getByRole("button", { name: "Send request" }).click();
   await expect(page.getByRole("status")).toContainText("Thanks, we have your request");
   expect((await sql`SELECT count(*)::int AS n FROM access_requests`)[0].n).toBe(1);
+  await expect.poll(() => pings.length).toBeGreaterThan(0);  // sent after the reply
   // One ping for the new request, none for the repeat; the company and a console link, never the person.
   expect(pings).toEqual([{ text: `New access request: Northwind Traders (250 to 1,000 people, Microsoft 365). Open the console: https://nekora.app/console/requests/${rows[0].id}` }]);
   expect(JSON.stringify(pings)).not.toMatch(/asha/i);

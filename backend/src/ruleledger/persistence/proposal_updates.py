@@ -52,12 +52,14 @@ def submission_decided(cur, scope, submission_id, actor, accepted):
         _add(cur, scope, {row[0]}, 'taken_in' if accepted else 'not_taken', 'submission', submission_id, actor)
 
 
-def nothing_found(cur, scope, source_id, run_id):
-    """Extraction of a revision finished with no possible rule and nothing for the owner to check: tell whoever sent it
-    in (a message, transcript, expert reply or know-how they submitted). Documents uploaded directly are not covered."""
-    cur.execute("""SELECT 1 FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND run_id=%s
-        UNION ALL SELECT 1 FROM extraction_drops WHERE organization_id=%s AND workspace_id=%s AND run_id=%s LIMIT 1""",
-                (*scope, run_id, *scope, run_id))
+def nothing_found(cur, scope, source_id):
+    """Extraction finished and the source has never given a possible rule or anything for the owner to check: tell whoever
+    sent it in (a message, transcript, expert reply or know-how they submitted). Documents uploaded directly are not covered.
+
+    Looks at every run, not only the latest: a re-run does not store again what is already waiting for the owner."""
+    cur.execute("""SELECT 1 FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND source_id=%s
+        UNION ALL SELECT 1 FROM extraction_drops WHERE organization_id=%s AND workspace_id=%s AND source_id=%s LIMIT 1""",
+                (*scope, source_id) * 2)
     if cur.fetchone() is not None:
         return
     cur.execute("""SELECT s.id,s.author_id FROM quarantine_releases r

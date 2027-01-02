@@ -129,7 +129,7 @@ def finish(connection,lease,status,run_id=None):
             (status,status,run_id,*lease.key))
         if status=='ready':
             from ruleledger.persistence.proposal_updates import nothing_found
-            nothing_found(cur,(lease.organization_id,lease.workspace_id),lease.source_id,run_id)  # tell the sender (M58)
+            nothing_found(cur,(lease.organization_id,lease.workspace_id),lease.source_id)  # tell the sender (M58)
         return True
 
 
