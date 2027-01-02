@@ -22,6 +22,7 @@ test("only administrators see Administration", async ({ page, request }) => {
 test("an administrator suspends with a reason, sees it, and lifts it", async ({ page }) => {
   await page.goto("/admin");
   await page.getByRole("tab", { name: "Access" }).click();
+  await expect(page.getByRole("button", { name: "Person owner" })).toContainText("Process owner in Accounts payable");
   await page.getByRole("button", { name: "Person ravi" }).click();
   const access = page.getByRole("region", { name: "Access" });
   const suspend = access.getByRole("button", { name: "Suspend now" });
@@ -70,7 +71,7 @@ test("group roles, retention and service health", async ({ page }) => {
   const group = page.getByLabel("Group AP Reviewers");
   await group.getByLabel("Role").selectOption("reviewer");
   await group.getByRole("button", { name: "Save" }).click();
-  await expect(group).toContainText("Reviewer in ap");
+  await expect(group).toContainText("Reviewer in Accounts payable");  // the workspace by name, not ID
   await page.getByRole("tab", { name: "Retention" }).click();
   await expect(page.getByText("Not set: nothing is removed automatically")).toBeVisible();
   const save = page.getByRole("region", { name: "Retention periods" }).getByRole("button", { name: "Save" });
@@ -100,6 +101,9 @@ test("group roles, retention and service health", async ({ page }) => {
   await page.getByRole("tab", { name: "Service health" }).click();
   await expect(page.getByText("Needs a look: documents that failed; AI calls that failed, last hour.")).toBeVisible();
   await expect(page.getByText("42%")).toBeVisible();
+  const where = page.getByRole("region", { name: "Where AI runs" });
+  await expect(where).toContainText("text was processed in United States (US Data Zone)");
+  await expect(where.getByRole("row", { name: /Finding rules in documents claude-sonnet-5-5 Microsoft Foundry/ })).toContainText("412 (3 failed)");
 });
 
 test("people come from Microsoft: sync, health, departments, search and groups", async ({ page }) => {

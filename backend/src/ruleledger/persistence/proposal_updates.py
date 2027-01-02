@@ -9,6 +9,10 @@ Who hears about a change: whoever staged it, and whoever sent in the material it
 message, transcript, know-how or upload, once it was taken in and read). The person who made the decision is never
 told about their own decision.
 
+Two outcomes are not decisions (M58): Ruleledger read what someone sent and found no rule in it ("nothing found", no
+actor), and a reviewer found that a change from it states a rule already in force and added the material to that rule
+as evidence ("corroborated").
+
 What leaves Ruleledger: what happened, who decided, the date, and for a rule change the topic and rule name if the
 person may still read its evidence. Never the rule text and never the reason, which may quote it: both are shown in the
 app, after a permission check.
@@ -30,9 +34,11 @@ def _add(cur, scope, principals, event, subject_type, subject_id, actor):
     recipients = sorted(p for p in principals if p and p != actor)
     if not recipients:
         return
-    from ruleledger.persistence.people import names
-    # The worker that sends the update can't read the directory, so the decider's name is kept as it is now.
-    actor_name = (names(cur, scope[0], scope[1], {actor}).get(actor) or '')[:200] or None
+    actor_name = None
+    if actor is not None:
+        from ruleledger.persistence.people import names
+        # The worker that sends the update can't read the directory, so the decider's name is kept as it is now.
+        actor_name = (names(cur, scope[0], scope[1], {actor}).get(actor) or '')[:200] or None
     for principal in recipients:
         cur.execute("""INSERT INTO proposal_updates (organization_id,workspace_id,id,principal_id,event,subject_type,subject_id,actor_id,actor_name)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (organization_id,workspace_id,principal_id,event,subject_id) DO NOTHING""",
@@ -44,6 +50,21 @@ def submission_decided(cur, scope, submission_id, actor, accepted):
     row = cur.fetchone()
     if row is not None:
         _add(cur, scope, {row[0]}, 'taken_in' if accepted else 'not_taken', 'submission', submission_id, actor)
+
+
+def nothing_found(cur, scope, source_id, run_id):
+    """Extraction of a revision finished with no possible rule and nothing for the owner to check: tell whoever sent it
+    in (a message, transcript, expert reply or know-how they submitted). Documents uploaded directly are not covered."""
+    cur.execute("""SELECT 1 FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND run_id=%s
+        UNION ALL SELECT 1 FROM extraction_drops WHERE organization_id=%s AND workspace_id=%s AND run_id=%s LIMIT 1""",
+                (*scope, run_id, *scope, run_id))
+    if cur.fetchone() is not None:
+        return
+    cur.execute("""SELECT s.id,s.author_id FROM quarantine_releases r
+        JOIN knowledge_submissions s ON (s.organization_id,s.workspace_id,s.upload_id)=(r.organization_id,r.workspace_id,r.upload_id)
+        WHERE r.organization_id=%s AND r.workspace_id=%s AND r.source_id=%s""", (*scope, source_id))
+    for submission_id, author in cur.fetchall():
+        _add(cur, scope, {author}, 'nothing_found', 'submission', submission_id, None)
 
 
 def proposers(cur, scope, candidate_id):
@@ -66,6 +87,10 @@ def change_decided(cur, scope, candidate_id, actor, published):
     _add(cur, scope, proposers(cur, scope, candidate_id), 'published' if published else 'not_approved', 'change', candidate_id, actor)
 
 
+def change_corroborated(cur, scope, candidate_id, actor):
+    _add(cur, scope, proposers(cur, scope, candidate_id), 'corroborated', 'change', candidate_id, actor)
+
+
 def message(cur, scope, principal, event, subject_type, subject_id, actor, actor_name):
     """What may be said outside Ruleledger about one update, for this person, now."""
     from ruleledger.domain.dates import day_label
@@ -74,6 +99,10 @@ def message(cur, scope, principal, event, subject_type, subject_id, actor, actor
         cur.execute('SELECT kind,submitted_at FROM knowledge_submissions WHERE organization_id=%s AND workspace_id=%s AND id=%s', (*scope, subject_id))
         kind, sent_at = cur.fetchone()
         what = f'The {KIND_NAMES.get(kind, "item")} you sent on {day_label(sent_at.date())}'
+        if event == 'nothing_found':
+            return dict(subject=f'No rule found in the {KIND_NAMES.get(kind, "item")} you sent'[:150],
+                        lines=[f'Ruleledger read {what[0].lower() + what[1:]} and found no rule or rule change in it.',
+                               'If it does change how work is done, add it as know-how in Capture and say what changed; the process owner will look at it.'])
         if event == 'taken_in':
             return dict(subject=f'{what} was taken in'[:150],
                         lines=[f'{what} was taken in by {who}.',
@@ -90,6 +119,9 @@ def message(cur, scope, principal, event, subject_type, subject_id, actor, actor
     evidence = cur.fetchall()
     named = label is not None and bool(evidence) and evidence_accessible(cur, scope[0], principal, evidence)
     what = f'A rule change you proposed ({label[0]}: {label[1]})' if named else 'A rule change you proposed'
+    if event == 'corroborated':
+        return dict(subject=('Backs an existing rule: ' + (f'{label[0]}: {label[1]}' if named else 'a rule change you proposed'))[:150],
+                    lines=[f'{what} states a rule already in force.', f'{who} added what you sent to that rule as evidence; the rule is unchanged.'])
     if event == 'published':
         return dict(subject=('Published: ' + (f'{label[0]}: {label[1]}' if named else 'a rule change you proposed'))[:150],
                     lines=[f'{what} was approved by {who} and published.'])

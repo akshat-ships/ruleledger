@@ -33,6 +33,7 @@ export default defineConfig({
       CONSOLE_OPERATORS: `${OPERATOR.email}=${hashPassword(OPERATOR.password)}`,
       NEXT_PUBLIC_CONTACT_EMAIL: "hello@rule.example",
       NEXT_TELEMETRY_DISABLED: "1",
+      NEW_REQUEST_WEBHOOK_URL: "http://127.0.0.1:3299/hook",  // site.spec.ts listens here in one test; elsewhere nothing does
     },
   },
 });

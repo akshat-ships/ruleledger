@@ -20,7 +20,7 @@ SELECT_ONLY = {  # column-level reads for operations counts
     'claim_embeddings': ('organization_id', 'workspace_id', 'version_id'),
     'notifications': ('organization_id', 'status', 'created_at'),
     'teams_replies': ('organization_id', 'status', 'created_at'),
-    'inference_usage': ('organization_id', 'status', 'created_at', 'charged'),
+    'inference_usage': ('organization_id', 'status', 'created_at', 'charged', 'stage', 'model_id'),  # model per stage: where AI runs
     'inference_budgets': ('organization_id', 'monthly_limit'),
     # Which connections and forwarding addresses exist, by name, to set retention per source (M55); never their content.
     'connector_connections': ('organization_id', 'workspace_id', 'id', 'provider', 'status'),
@@ -205,5 +205,10 @@ def administration_router(settings, verified_identity, connection_factory):
     @router.get('/operations')
     def operations(identity=Depends(verified_identity)):
         return {'operations': invoke(admin.operations, identity)}
+
+    @router.get('/ai-processing')
+    def ai_processing(identity=Depends(verified_identity)):
+        """Which model each AI step used in the last 30 days, its provider and where it was processed (ADR-127)."""
+        return {'ai_processing': invoke(admin.ai_processing, identity)}
 
     return router

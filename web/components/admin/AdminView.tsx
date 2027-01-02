@@ -9,7 +9,7 @@ import { Select, Tabs, TextInput } from "@/components/ui/Fields";
 import { Button, Card, Empty, ErrorNote, PageHeader, Pill, SkeletonRows, Stat, useToast } from "@/components/ui/Primitives";
 import { ApiError, WORKSPACE, adminApi } from "@/lib/client";
 import { cx, fmtDateTime, personLabel } from "@/lib/format";
-import type { AdminAccount, AdminGroups, AdminPerson, Operations, RetentionPolicy, SourceRetention } from "@/lib/types";
+import type { AdminAccount, AdminGroups, AdminPerson, AiProcessing, Operations, RetentionPolicy, SourceRetention } from "@/lib/types";
 
 type Tab = "directory" | "people" | "groups" | "retention" | "operations";
 
@@ -18,7 +18,7 @@ const TITLE: Record<Tab, string> = {
   people: "Who can sign in, their linked accounts, and suspensions.",
   groups: "Which Microsoft groups give which role in each workspace.",
   retention: "How long questions, notifications, rejected uploads and unused source content are kept.",
-  operations: "Queues, failures and the model budget, as counts only.",
+  operations: "Queues, failures, the model budget and where AI runs, as counts only.",
 };
 const ROLE = { employee: "Team member", reviewer: "Reviewer", owner: "Process owner" } as const;
 const ACCOUNT: Record<AdminAccount["kind"], string> = { teams: "Teams", slack: "Slack", google: "Google", entra: "Microsoft sign-in", other: "Sign-in" };
@@ -115,7 +115,7 @@ function PersonRow({ person: p, open, onToggle, onChanged }: { person: AdminPers
           {p.provisioned && <Pill tone="outline">From Microsoft</Pill>}
         </span>
         <span className="w-full text-xs text-muted sm:w-auto sm:min-w-[12rem]">
-          {roles.length ? roles.map((w) => `${ROLE[w.role]} in ${w.workspace_id}`).join(" · ") : "No workspace"}
+          {roles.length ? roles.map((w) => `${ROLE[w.role]} in ${w.workspace_name ?? w.workspace_id}`).join(" · ") : "No workspace"}
         </span>
         <span className="w-full text-xs text-muted sm:w-auto sm:min-w-[8rem] sm:text-right">
           {linked.length ? [...new Set(linked.map((a) => ACCOUNT[a.kind]))].join(", ") : "No linked accounts"}
@@ -272,13 +272,13 @@ function Groups() {
     <div className="space-y-4">
       <p className="text-sm text-muted">Members of a mapped group get that role in the workspace. If someone is in several groups, the highest role applies. Changes apply at once.</p>
       <Card as="div" className="divide-y divide-hairline">
-        {data.groups.map((g) => <GroupRow key={g.group_id} group={g} workspaces={data.workspaces} onChanged={load} />)}
+        {data.groups.map((g) => <GroupRow key={g.group_id} group={g} workspaces={data.workspaces} names={data.workspace_names ?? {}} onChanged={load} />)}
       </Card>
     </div>
   );
 }
 
-function GroupRow({ group: g, workspaces, onChanged }: { group: AdminGroups["groups"][number]; workspaces: string[]; onChanged: () => void }) {
+function GroupRow({ group: g, workspaces, names, onChanged }: { group: AdminGroups["groups"][number]; workspaces: string[]; names: Record<string, string>; onChanged: () => void }) {
   const toast = useToast();
   const [workspace, setWorkspace] = useState(workspaces.includes(WORKSPACE) ? WORKSPACE : workspaces[0] ?? "");
   const current = g.mappings.find((m) => m.workspace_id === workspace)?.role ?? "";
@@ -307,11 +307,11 @@ function GroupRow({ group: g, workspaces, onChanged }: { group: AdminGroups["gro
         <p className="font-medium text-ink">{g.name}</p>
         <p className="text-xs text-muted">
           {g.members} {g.members === 1 ? "member" : "members"}
-          {g.mappings.length > 0 && " · " + g.mappings.map((m) => `${ROLE[m.role]} in ${m.workspace_id}`).join(" · ")}
+          {g.mappings.length > 0 && " · " + g.mappings.map((m) => `${ROLE[m.role]} in ${names[m.workspace_id] ?? m.workspace_id}`).join(" · ")}
         </p>
       </div>
       {workspaces.length > 1 && (
-        <div className="w-40"><Select label="Workspace" value={workspace} onChange={setWorkspace} options={workspaces.map((w) => ({ value: w, label: w }))} /></div>
+        <div className="w-40"><Select label="Workspace" value={workspace} onChange={setWorkspace} options={workspaces.map((w) => ({ value: w, label: names[w] ?? w }))} /></div>
       )}
       <div className="w-44">
         <Select label="Role" value={role} onChange={setRole} placeholder="No role"
@@ -425,7 +425,7 @@ function SourceRow({ s, onSaved }: { s: SourceRetention; onSaved: (all: SourceRe
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-[12rem] flex-1">
           <p className="text-sm font-medium text-ink">{s.label}{!s.active && <span className="font-normal text-muted"> (no longer connected)</span>}</p>
-          <p className="text-xs text-muted">{s.source_kind} · workspace {s.workspace_id}
+          <p className="text-xs text-muted">{s.source_kind} · {s.workspace_name ?? s.workspace_id}
             {s.set_at && ` · set by ${personLabel(s.set_by_name, s.set_by)}, ${fmtDateTime(s.set_at)}`}</p>
         </div>
         <div className="w-56"><Select label="Unused content" value={value} onChange={(v) => { setValue(v); setConfirming(false); }} options={UNUSED} /></div>
@@ -533,7 +533,66 @@ function Health() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {HEALTH.map((h) => <Stat key={h.key} label={h.label} value={show(ops[h.key], h)} />)}
       </div>
+      <WhereAiRuns />
       <p className="text-xs text-muted">Counts only; no questions, documents or rule text are shown here.</p>
     </div>
+  );
+}
+
+const STAGE: Record<AiProcessing["models"][number]["stage"], string> = {
+  extract: "Finding rules in documents", generate: "Writing answers", verify: "Checking answers", rerank: "Ranking sources", embedding: "Search index",
+};
+const STAGE_ORDER = Object.keys(STAGE) as AiProcessing["models"][number]["stage"][];
+
+/** What actually ran, from metered calls: after a provider switch both show until the older one ages out (ADR-127). */
+function WhereAiRuns() {
+  const [data, setData] = useState<AiProcessing | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    adminApi<{ ai_processing: AiProcessing }>("/ai-processing").then((r) => { setData(r.ai_processing); setError(""); },
+      (e) => setError(message(e, "Could not load where AI runs.")));
+  }, []);
+  useEffect(load, [load]);
+  if (error) return <ErrorNote message={error} onRetry={load} />;
+  if (!data) return <SkeletonRows rows={2} height="h-10" />;
+  const places = [...new Set(data.models.map((m) => m.location ?? "Unknown"))];
+  const rows = [...data.models].sort((a, b) => STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage));
+  return (
+    <section aria-labelledby="where-ai-runs" className="space-y-2 pt-2">
+      <h2 id="where-ai-runs" className="text-[15px] font-semibold text-ink">Where AI runs</h2>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted">No AI calls in the last {data.days} days.</p>
+      ) : (
+        <>
+          <p className="text-sm text-muted">
+            In the last {data.days} days, text was processed in {places.join(" and ")}. Identifiers are masked before any text is sent.
+          </p>
+          <Card as="div" className="overflow-x-auto">
+            <table className="w-full min-w-[36rem] text-left text-sm">
+              <caption className="sr-only">AI steps, the model each used, its provider and where it was processed</caption>
+              <thead className="text-xs text-muted">
+                <tr className="border-b border-hairline">
+                  <th scope="col" className="px-4 py-2 font-medium">Step</th><th scope="col" className="px-4 py-2 font-medium">Model</th>
+                  <th scope="col" className="px-4 py-2 font-medium">Provider</th><th scope="col" className="px-4 py-2 font-medium">Processed in</th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">Calls</th><th scope="col" className="px-4 py-2 font-medium">Last used</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {rows.map((m) => (
+                  <tr key={`${m.stage}:${m.model_id}`}>
+                    <td className="px-4 py-2 text-ink">{STAGE[m.stage]}</td>
+                    <td className="px-4 py-2 font-mono text-[12px] text-ink">{m.model_id}</td>
+                    <td className="px-4 py-2 text-ink">{m.provider ?? "Unknown"}</td>
+                    <td className="px-4 py-2 text-ink">{m.location ?? "Unknown"}</td>
+                    <td className="px-4 py-2 text-right tabular-nums text-ink">{m.calls.toLocaleString("en-IN")}{m.failed > 0 && <span className="text-muted"> ({m.failed} failed)</span>}</td>
+                    <td className="px-4 py-2 text-muted">{fmtDateTime(m.last_used_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </>
+      )}
+    </section>
   );
 }

@@ -85,9 +85,16 @@ def _uploads(cur, scope, me, since):
 
 def _from_source(cur, scope, me, source_id, now, named, seen):
     """What came out of a source once it was read: possible rules still waiting for the owner, and changes made from it."""
-    cur.execute("""SELECT count(*) FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND source_id=%s
-        AND candidate_id IS NULL""", (*scope, source_id))
-    waiting = cur.fetchone()[0]
+    cur.execute("""SELECT (SELECT count(*) FROM extraction_proposals WHERE organization_id=%s AND workspace_id=%s AND source_id=%s
+            AND candidate_id IS NULL)
+          + (SELECT count(*) FROM extraction_drops WHERE organization_id=%s AND workspace_id=%s AND source_id=%s AND decided_at IS NULL)""",
+                (*scope, source_id) * 2)
+    waiting = cur.fetchone()[0]  # possible rules, and items the model couldn't check, both waiting for the owner
+    # Whether finding rules in it is still going on (M58), so "nothing came out of it" is said only once it's finished.
+    cur.execute("""SELECT bool_or(status IN ('queued','running')),count(*) FROM extraction_jobs
+        WHERE organization_id=%s AND workspace_id=%s AND source_id=%s""", (*scope, source_id))
+    busy, jobs = cur.fetchone()
+    extraction = 'reading' if busy else 'done' if jobs else None
     cur.execute("""SELECT DISTINCT c.id,c.submitted_at FROM candidates c JOIN candidate_evidence e
         ON (e.organization_id,e.workspace_id,e.candidate_id)=(c.organization_id,c.workspace_id,c.id)
         WHERE c.organization_id=%s AND c.workspace_id=%s AND e.source_id=%s ORDER BY c.submitted_at""", (*scope, source_id))
@@ -95,7 +102,7 @@ def _from_source(cur, scope, me, source_id, now, named, seen):
     for (candidate_id, _at) in cur.fetchall():
         seen.add(candidate_id)
         changes.append(_stage(cur, scope, me, candidate_id, now, named))
-    return dict(found_waiting=waiting, changes=changes)
+    return dict(found_waiting=waiting, changes=changes, extraction=extraction)
 
 
 def _my_changes(cur, scope, me, since, now, named, seen):
@@ -122,6 +129,11 @@ def _stage(cur, scope, me, candidate_id, now, named):
                size=size, proposed_at=submitted_at, waiting_on=[], due_at=None, reason=None, at=None)
     if published_at is not None:
         return {**out, 'stage': 'published', 'at': published_at}
+    if review == 'corroborated':
+        cur.execute("""SELECT recorded_at FROM candidate_review_events WHERE organization_id=%s AND workspace_id=%s
+            AND candidate_id=%s AND action='corroborated' ORDER BY recorded_at DESC LIMIT 1""", (*scope, candidate_id))
+        at = cur.fetchone()
+        return {**out, 'stage': 'corroborated', 'at': at[0] if at else None}
     if review == 'rejected':
         cur.execute("""SELECT rationale,recorded_at FROM candidate_review_events WHERE organization_id=%s AND workspace_id=%s
             AND candidate_id=%s AND action='rejected' ORDER BY recorded_at DESC LIMIT 1""", (*scope, candidate_id))

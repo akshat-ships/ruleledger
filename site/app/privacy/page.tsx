@@ -37,7 +37,8 @@ export default function Page() {
           <section>
             <h2>Who can see them</h2>
             <p>The Rule Ledger team members who review requests. The site and its database are hosted by Vercel and Neon, who store them for us and may do so
-              outside India.</p>
+              outside India. When a request arrives, we may post your company&apos;s name, size and email suite to our own team chat so someone looks
+              at it; your name, email address and message are not included.</p>
           </section>
           <section>
             <h2>How long we keep them</h2>

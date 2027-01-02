@@ -190,6 +190,19 @@ class AuthorityDatabaseTests(unittest.TestCase):
                                          (faq,)).fetchone(), ('corroborated', version))
         self.assertEqual(self.db.execute("SELECT action FROM candidate_review_events WHERE candidate_id=%s ORDER BY recorded_at",
                                          (faq,)).fetchall(), [('assigned',), ('corroborated',)])
+        # Whoever put it forward hears that it backs the rule already in force, and "What you sent" says so (M58).
+        self.assertEqual(self.db.execute("SELECT event,subject_type,actor_id FROM proposal_updates WHERE principal_id='owner' AND subject_id=%s",
+                                         (faq,)).fetchall(), [('corroborated', 'change', 'reviewer')])
+        from ruleledger.persistence.my_proposals import my_proposals
+        mine = {c['candidate_id']: c for c in my_proposals(self.db, **scope, identity=self.owner)['changes']}
+        self.assertEqual(mine[faq]['stage'], 'corroborated')
+        self.assertIsNotNone(mine[faq]['at'])
+        from ruleledger.persistence.proposal_updates import message
+        with self.db.cursor() as cur:
+            content = message(cur, ('a', 'ap'), 'owner', 'corroborated', 'change', faq, 'reviewer', 'Rhea Reviewer')
+        self.assertTrue(content['subject'].startswith('Backs an existing rule: '))
+        self.assertEqual(content['lines'][1], 'Rhea Reviewer added what you sent to that rule as evidence; the rule is unchanged.')
+        self.assertNotIn('1%', json.dumps(content))  # never the rule text
 
     def test_corroboration_refused_when_values_differ(self):
         from ruleledger.persistence.human_review import assign_candidate, corroborate_candidate, preview_candidate

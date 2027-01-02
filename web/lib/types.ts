@@ -551,12 +551,13 @@ export interface AdminPerson {
   suspended_at: string | null;
   admin: boolean;
   provisioned: boolean;
-  workspaces: { workspace_id: string; role: "employee" | "reviewer" | "owner"; active: boolean }[];
+  workspaces: { workspace_id: string; workspace_name?: string; role: "employee" | "reviewer" | "owner"; active: boolean }[];
   accounts: AdminAccount[];
 }
 
 export interface AdminGroups {
   workspaces: string[];
+  workspace_names?: Record<string, string>;
   groups: { group_id: string; name: string; members: number; mappings: { workspace_id: string; role: "employee" | "reviewer" | "owner" }[] }[];
 }
 
@@ -565,6 +566,7 @@ export interface SourceRetention {
   kind: "connection" | "forwarding_address";
   target_id: string;
   workspace_id: string;
+  workspace_name?: string;
   label: string;
   source_kind: string;
   active: boolean;
@@ -584,6 +586,13 @@ export interface RetentionPolicy {
 }
 
 export type Operations = Record<string, number | null>;
+
+/** Which model each AI step used recently, its provider and where it was processed, from metered calls (ADR-127). */
+export interface AiProcessing {
+  days: number;
+  models: { stage: "embedding" | "rerank" | "generate" | "verify" | "extract"; model_id: string; calls: number; failed: number;
+    last_used_at: string; provider: string | null; location: string | null }[];
+}
 
 /** An item the model proposed that could not be checked against the text (ADR-105). */
 export interface ExtractionDrop {
@@ -666,7 +675,7 @@ export interface DirectoryPerson {
 }
 
 /** M49: what happened to what I sent in, and to the changes I put forward. */
-export type ProposalStage = "waiting_to_send" | "in_approval" | "final_review" | "published" | "not_approved";
+export type ProposalStage = "waiting_to_send" | "in_approval" | "final_review" | "published" | "not_approved" | "corroborated";
 
 export interface ProposalChange {
   candidate_id: string;
@@ -694,6 +703,7 @@ export interface SentItem {
   decided_at: string | null;
   note: string | null;
   found_waiting: number;
+  extraction?: "reading" | "done" | null;  // whether finding rules in it is still going on (M58)
   changes: ProposalChange[];
   new?: boolean;
 }

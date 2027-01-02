@@ -26,13 +26,16 @@ access requests from the form, onboarding progress, and the console's audit trai
    - `CONSOLE_OPERATORS`: the line from step 3 (comma-separate several operators)
    - `NEXT_PUBLIC_CONTACT_EMAIL`: the address shown in the footer and privacy notice
    - `SITE_URL`: `https://nekora.app`
+   - `NEW_REQUEST_WEBHOOK_URL` (optional): an incoming webhook that takes `{"text": "..."}`, such as a Slack
+     incoming webhook. Each new request pings it with the company, its size and suite, and a console link; never the
+     person's name, email or message.
 5. **Domain.** In Vercel, Domains: add `nekora.app` and follow its DNS instructions at your registrar.
 6. **Check.** Open `/request-access`, send a test request, sign in at `/console`, decline it with a note.
 
 ## Day to day
 
-- New requests appear at `/console/requests`. The site doesn't email you; check it, or tell us if you want
-  notifications.
+- New requests appear at `/console/requests`. With `NEW_REQUEST_WEBHOOK_URL` set you also get a ping in that
+  channel for each new one (a repeat from the same person within a day doesn't ping). The site sends no email.
 - Declining needs a note for the record (they never see it). Declined requests are deleted 180 days after the
   decision, as the privacy notice says.
 - The reply templates under each decision open in your own email; the site sends nothing.

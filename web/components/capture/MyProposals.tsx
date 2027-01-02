@@ -27,6 +27,7 @@ export function stageText(c: ProposalChange): string {
     case "final_review": return `With ${names(c.waiting_on)} for the final review.`;
     case "published": return `Published on ${fmtDate(c.at!)}. It is now the rule people get.`;
     case "not_approved": return `Not approved${c.at ? ` on ${fmtDate(c.at)}` : ""}${c.reason ? `: ${c.reason}` : "."}`;
+    case "corroborated": return `It states a rule already in force, so it was added to that rule as evidence${c.at ? ` on ${fmtDate(c.at)}` : ""}. The rule is unchanged.`;
   }
 }
 
@@ -36,6 +37,7 @@ const STAGE_PILL: Record<ProposalChange["stage"], { label: string; tone: "neutra
   final_review: { label: "Final review", tone: "pending" },
   published: { label: "Published", tone: "current" },
   not_approved: { label: "Not approved", tone: "struck" },
+  corroborated: { label: "Backs a rule", tone: "current" },
 };
 
 /** Marks an item whose news the person hasn't seen before this visit. */
@@ -72,7 +74,10 @@ function status(item: SentItem) {
     case "read": return { icon: CheckCircle2,
       text: item.found_waiting > 0
         ? `Read. ${item.found_waiting} possible ${item.found_waiting === 1 ? "rule is" : "rules are"} waiting for the process owner.`
-        : item.changes.length ? "Read." : "Read. No rule change has come out of it so far." };
+        : item.changes.length ? "Read."
+        : item.extraction === "reading" ? "Read. Ruleledger is looking for rules in it."
+        : item.extraction === "done" ? "Read. No rule or rule change was found in it. If it does change how work is done, add it as know-how and say what changed."
+        : "Read. No rule change has come out of it so far." };
   }
 }
 
